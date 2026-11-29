@@ -1,0 +1,958 @@
+# ASTREIA — Contrat Réseau Officiel (`NetworkContract.md`)
+
+> **Public cible :** Claude Code (développement exclusif dans `src/client/`) et Antigravity (développement serveur dans `src/server/`).
+> **Source de vérité :** Ce document est strictement synchronisé avec [`default.project.json`](../../default.project.json), [`Types.luau`](./Types.luau), [`Config.luau`](./Config.luau) et [`Remotes.luau`](./Remotes.luau).
+
+---
+
+## 1. Hiérarchie Rojo & `ReplicatedStorage`
+
+Tous les modules partagés et tous les Remotes sont créés automatiquement par Rojo (`default.project.json`). **Aucune création dynamique de Remote n'est nécessaire au runtime** (zéro race condition).
+
+```text
+ReplicatedStorage
+├── Shared                         # -> src/shared/
+│   ├── Types                      # ModuleScript (--!strict)
+│   ├── Config                     # ModuleScript (--!strict, table.freeze profond)
+│   └── Remotes                    # ModuleScript (--!strict, registre + getters typés)
+├── AstreiaWorld                   # -> src/world/ (optionnel : Rojo 7.4+ "$path": { "optional": "src/world" })
+└── Remotes                        # Folder (19 RemoteFunctions + 13 RemoteEvents = 32 Remotes)
+    ├── [RemoteFunction] GetPlayerProfile
+    ├── [RemoteFunction] GetWorldState
+    ├── [RemoteFunction] RequestCatchStart
+    ├── [RemoteFunction] RequestCatchComplete
+    ├── [RemoteFunction] RequestGachaRoll
+    ├── [RemoteFunction] RequestBuyEquipment
+    ├── [RemoteFunction] RequestEquipItem
+    ├── [RemoteFunction] RequestEquipAura
+    ├── [RemoteFunction] RequestSellStars
+    ├── [RemoteFunction] RequestToggleStarLock
+    ├── [RemoteFunction] RequestClaimDailyQuest
+    ├── [RemoteFunction] RequestClaimIndexMilestone
+    ├── [RemoteFunction] RequestEquipTitle
+    ├── [RemoteFunction] RequestEquipCompanion
+    ├── [RemoteFunction] GetLeaderboards
+    ├── [RemoteFunction] GetSocialRoster
+    ├── [RemoteFunction] GetMonetizationState
+    ├── [RemoteFunction] RequestPromptPurchase
+    ├── [RemoteFunction] RequestRedeemCode
+    ├── [RemoteEvent]    ProfileUpdated
+    ├── [RemoteEvent]    StarSpawned
+    ├── [RemoteEvent]    StarDespawned
+    ├── [RemoteEvent]    WeatherChanged
+    ├── [RemoteEvent]    RareDiscoveryAnnounced
+    ├── [RemoteEvent]    PlayerAuraChanged
+    ├── [RemoteEvent]    CatchCancelled
+    ├── [RemoteEvent]    DailyQuestUpdated
+    ├── [RemoteEvent]    IndexMilestoneUnlocked
+    ├── [RemoteEvent]    PlayerTitleChanged
+    ├── [RemoteEvent]    PlayerCompanionChanged
+    ├── [RemoteEvent]    GlobalAnnouncement
+    └── [RemoteEvent]    MonetizationUpdated
+
+Workspace
+├── FloatingIslands                # Folder (modèles d'îles créés dans Studio)
+└── SpawnedStars                   # Folder (ancres/instances d'étoiles générées par le serveur)
+```
+
+---
+
+## 2. Règles d'import des modules partagés côté Client
+
+Dans `src/client/`, importe toujours les modules partagés via `ReplicatedStorage:WaitForChild("Shared")` et accède aux remotes via `Remotes.GetFunction(...)` / `Remotes.GetEvent(...)` (ou `GetAllFunctions()` / `GetAllEvents()`).
+
+```luau
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Types = require(Shared:WaitForChild("Types"))
+local Remotes = require(Shared:WaitForChild("Remotes"))
+
+local GetPlayerProfile = Remotes.GetFunction("GetPlayerProfile")
+local ProfileUpdated = Remotes.GetEvent("ProfileUpdated")
+```
+
+> **Interdiction :** Ne jamais modifier les tables retournées par `Config` (elles sont gelées récursivement via `table.freeze`). Ne jamais faire `FindFirstChild` sans vérifier ou utiliser `Remotes.GetFunction`/`GetEvent`.
+
+---
+
+## 3. Enveloppe de réponse standardisée (`ApiResponse<T>`)
+
+**Toutes** les `RemoteFunction` retournent systématiquement une table conforme à `Types.ApiResponse<T>` :
+
+```luau
+export type ApiResponse<T> = {
+	ok: boolean,
+	data: T?,
+	errorCode: ErrorCode?,
+	message: string?,
+}
+```
+
+- Si `ok == true` : `data` contient le résultat typé `T`, `errorCode` est `nil`.
+- Si `ok == false` : `data` est `nil`, `errorCode` contient l'un des codes standardisés `ERR_*` (voir Section 5) et `message` fournit un texte lisible en français exploitable directement pour un toast UI.
+
+---
+
+## 4. Spécification complète des Remotes
+
+### Domaine A — Profil Joueur & État Initial du Monde
+
+#### A1. `GetPlayerProfile`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** aucune (`nil`)
+- **Réponse :** `ApiResponse<Types.PlayerProfile>` (**Schema v2** : `Config.Gameplay.SchemaVersion = 2`)
+  ```luau
+  {
+      SchemaVersion: number,                                        -- 2 (V2)
+      Stardust: number,
+      PityCounter: number,
+      HardPityCounter: number,
+      EquippedAura: Types.StarId?,
+      EquippedCompanion: Types.StarId?,                             -- compagnon étoile orbital équipé (V2 Phase 5, optionnel) ou nil
+      UnlockedAuras: { [Types.StarId]: number },
+      DiscoveredMutations: { [Types.MutationId]: number },
+      StarInventory: { Types.CaughtStarEntry },
+      Equipment: Types.PlayerEquipmentState,
+      Stats: Types.PlayerStats,
+      -- Champs ajoutés en Schema v2 (100 % rétrocompatibles avec V1) :
+      EquippedTitle: Types.TitleId?,                                -- titre équipé (ex: "NoviceWatcher") ou nil
+      UnlockedTitles: { [Types.TitleId]: boolean },                 -- titres débloqués par le joueur
+      ClaimedIndexMilestones: { [Types.IndexMilestoneId]: boolean }, -- paliers Codex réclamés ("Index25" | "Index50" | "Index100")
+      DailyQuests: Types.PlayerDailyQuestState,                     -- { DayKey: string, Quests: { DailyQuestProgress }, AllCompletedBonusClaimed: boolean }
+  }
+  ```
+- **Validation & Cooldown :** Attend jusqu'à 10 s que le DataStore termine le chargement au join ; retourne `ERR_PROFILE_NOT_LOADED` sinon. Cooldown : `1.0 s`.
+- **Exemple client :**
+```luau
+local res = Remotes.GetFunction("GetPlayerProfile"):InvokeServer() :: Types.ApiResponse<Types.PlayerProfile>
+if res.ok and res.data then
+	local profile = res.data
+	print("Stardust:", profile.Stardust, "Filet:", profile.Equipment.EquippedNet, "Titre:", profile.EquippedTitle)
+end
+```
+
+#### A2. `GetWorldState`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** aucune (`nil`)
+- **Réponse :** `ApiResponse<Types.WorldStateData>`
+  ```luau
+  {
+      ServerTime: number,                -- workspace:GetServerTimeNow()
+      Weather: Types.WeatherState,       -- météo globale active
+      ActiveStars: { Types.ActiveStarData }, -- étoiles déjà présentes sur les îles
+  }
+  ```
+- **Validation & Cooldown :** Cooldown `1.0 s`. À appeler une fois au démarrage pour éviter de manquer les étoiles spawnées avant la connexion du joueur.
+- **Exemple client :**
+```luau
+local worldRes = Remotes.GetFunction("GetWorldState"):InvokeServer() :: Types.ApiResponse<Types.WorldStateData>
+if worldRes.ok and worldRes.data then
+	-- Appliquer la météo initiale et afficher toutes les étoiles actives
+end
+```
+
+#### A3. `ProfileUpdated`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client (Single)`
+- **Payload :** `Types.ProfileUpdatedPayload`
+  ```luau
+  {
+      reason: string,              -- ex: "CatchComplete", "GachaRoll", "BuyEquipment", "SellStars", "AdminGrant"
+      profile: Types.PlayerProfile,
+  }
+  ```
+- **Notes :** Émis après toute modification persistante du profil. Le client doit mettre à jour son store UI local depuis cet événement comme source autoritaire.
+- **Exemple client :**
+```luau
+Remotes.GetEvent("ProfileUpdated").OnClientEvent:Connect(function(payload: Types.ProfileUpdatedPayload)
+	-- Mettre à jour HUD Stardust, inventaire, équipement, compteur de pity
+end)
+```
+
+---
+
+### Domaine B — Capture d'Étoiles Filantes
+
+#### B1. `StarSpawned`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client (All)`
+- **Payload :** `Types.ActiveStarData`
+  ```luau
+  {
+      InstanceId: string,        -- UUID unique de l'instance spawnée
+      StarId: Types.StarId,      -- clé dans Config.StarsById
+      IslandId: Types.IslandId,  -- clé dans Config.IslandsById
+      Position: Vector3,         -- position monde sur l'île flottante
+      SpawnedAt: number,         -- server timestamp (s)
+      ExpiresAt: number,         -- server timestamp (s)
+      IsReserved: boolean,       -- false au spawn
+  }
+  ```
+- **Notes :** Permet au client de jouer la traînée d'étoile filante tombant du ciel vers `Position`, créer les particules/lumières locales et le marqueur d'interaction.
+- **Exemple client :**
+```luau
+Remotes.GetEvent("StarSpawned").OnClientEvent:Connect(function(star: Types.ActiveStarData)
+	local cfg = Config.StarsById[star.StarId]
+	-- Lancer VFX de chute vers star.Position avec cfg.AuraColor
+end)
+```
+
+#### B2. `StarDespawned`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client (All)`
+- **Payload :** `Types.StarDespawnedPayload`
+  ```luau
+  {
+      starInstanceId: string,
+      reason: "Caught" | "Expired" | "ServerCleanup",
+      caughtByUserId: number?,
+  }
+  ```
+- **Notes :** Si `reason == "Caught"`, le client peut déclencher une animation d'éclatement stellaire vers le joueur `caughtByUserId`. Si `reason == "Expired"`, faire fondre doucement l'étoile.
+
+#### B3. `RequestCatchStart`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.CatchStartPayload`
+  ```luau
+  {
+      starInstanceId: string,
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.CatchSessionData>`
+  ```luau
+  {
+      sessionId: string,
+      starInstanceId: string,
+      starId: Types.StarId,
+      difficulty: number,              -- 0.15 .. 0.95 (depuis Config.StarsById)
+      minDuration: number,             -- durée minimale autorisée côté serveur (s)
+      maxDuration: number,             -- durée maximale autorisée côté serveur (s)
+      effectiveCatchBonus: number,     -- bonus cumulé Net + Lantern (0.0 .. 0.60)
+      serverStartTime: number,
+      -- Champs additifs V2 (statistiques temps réel des outils équipés) :
+      timingZoneBonus: number?,        -- élargissement cumulé de la zone verte (Net + Lantern, 0.0 .. 0.50)
+      catchSpeedMultiplier: number?,   -- vitesse cumulée de remplissage (Net * Lantern, 1.0 .. 1.74)
+      equippedNet: Types.EquipmentId?, -- filet actif pour adapter VFX/animations du mini-jeu
+      equippedLantern: Types.EquipmentId?, -- lanterne active pour adapter VFX/animations du mini-jeu
+  }
+  ```
+- **Validation serveur & Anti-triche :**
+  - Vérifie que le joueur n'a pas déjà une session de capture active (`ERR_ALREADY_CATCHING`).
+  - Vérifie le cooldown `Config.Gameplay.CatchCooldownSeconds` (`1.0 s`) (`ERR_COOLDOWN_ACTIVE`).
+  - Vérifie que l'inventaire d'étoiles n'est pas plein (`< Config.Gameplay.MaxInventoryStars`) (`ERR_INVENTORY_FULL`).
+  - Vérifie que l'étoile existe encore (`ERR_STAR_NOT_FOUND`) et n'est pas réservée/expirée (`ERR_STAR_UNAVAILABLE`).
+  - Vérifie la distance 3D entre le `HumanoidRootPart` du joueur et `star.Position` `<= CatchRange + 4 studs` de tolérance latence (`ERR_OUT_OF_RANGE`).
+  - Réserve l'étoile pour le joueur et crée un `sessionId` serveur horodaté.
+- **Exemple client :**
+```luau
+local startRes = Remotes.GetFunction("RequestCatchStart"):InvokeServer({
+	starInstanceId = star.InstanceId,
+}) :: Types.ApiResponse<Types.CatchSessionData>
+
+if startRes.ok and startRes.data then
+	-- Ouvrir le mini-jeu de capture avec startRes.data.difficulty et effectiveCatchBonus
+end
+```
+
+#### B4. `RequestCatchComplete`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.CatchCompletePayload`
+  ```luau
+  {
+      sessionId: string,
+      success: boolean,  -- résultat du mini-jeu côté client
+      accuracy: number,  -- précision normalisée dans [0, 1]
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.CatchResultData>`
+  ```luau
+  {
+      caught: boolean,
+      starId: Types.StarId,
+      mutationId: Types.MutationId?,
+      stardustEarned: number,       -- bonus immédiat à la capture (ou 0 si échec)
+      entry: Types.CaughtStarEntry?, -- entrée ajoutée au sac d'étoiles si caught == true
+      isNewDiscovery: boolean,      -- true si première découverte de cette étoile
+      perfectBonusApplied: boolean, -- true si accuracy >= Config.Gameplay.PerfectAccuracyThreshold
+      newStardustTotal: number,
+  }
+  ```
+- **Validation serveur & Anti-triche :**
+  - Vérifie que `sessionId` existe et appartient au joueur appelant (`ERR_SESSION_NOT_FOUND`).
+  - Vérifie que `accuracy` est un nombre fini dans `[0, 1]` (`ERR_INVALID_ACCURACY`).
+  - Calcule `elapsed = serverNow - session.serverStartTime`.
+  - Si `success == true`, vérifie `elapsed >= session.minDuration - 0.15` (`ERR_INVALID_DURATION` — empêche l'auto-catch instantané) et `elapsed <= session.maxDuration + Config.Gameplay.CatchDurationToleranceSeconds` (`ERR_SESSION_EXPIRED`).
+  - Le serveur tire lui-même la mutation (en fonction de la météo active et de l'équipement), calcule la valeur en Stardust, débloque l'aura correspondante dans `UnlockedAuras`, met à jour `ProfileUpdated` et diffuse `StarDespawned` (et `RareDiscoveryAnnounced` si `Legendary` ou `Mythic`).
+- **Exemple client :**
+```luau
+local completeRes = Remotes.GetFunction("RequestCatchComplete"):InvokeServer({
+	sessionId = session.sessionId,
+	success = true,
+	accuracy = 0.94,
+}) :: Types.ApiResponse<Types.CatchResultData>
+```
+
+#### B5. `CatchCancelled`
+- **Type :** `RemoteEvent`
+- **Direction :** `Client -> Server`
+- **Payload :** `Types.CatchCancelledPayload`
+  ```luau
+  {
+      sessionId: string,
+  }
+  ```
+- **Notes :** À envoyer si le joueur ferme le mini-jeu, meurt ou s'éloigne. Libère immédiatement la réservation de l'étoile côté serveur.
+
+---
+
+### Domaine C — Gacha / Tirages d'Auras & Équipement d'Aura
+
+#### C1. `RequestGachaRoll`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.GachaRollPayload`
+  ```luau
+  {
+      count: number, -- UNIQUEMENT 1 ou 10 (Config.Gacha.MultiRollCount)
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.GachaRollData>`
+  ```luau
+  {
+      results: { Types.GachaRollOutcome },
+      stardustSpent: number,        -- 100 (x1) ou 900 (x10)
+      stardustRefunded: number,     -- remboursement cumulé des auras doublons
+      newStardustTotal: number,
+      pityCounter: number,          -- 0 .. 49 (garantit Epic+ à 50)
+      hardPityCounter: number,      -- 0 .. 199 (garantit Legendary+ à 200)
+  }
+  ```
+- **Validation serveur & Anti-triche :**
+  - `count` doit valoir exactement `1` ou `10` (`ERR_INVALID_COUNT`).
+  - Cooldown : `Config.Gacha.RollCooldownSeconds` (`1.2 s`) (`ERR_COOLDOWN_ACTIVE`).
+  - Solde `Stardust >= cost` (`ERR_INSUFFICIENT_STARDUST`).
+  - Tout le RNG (poids de `Config.Stars`, multiplicateur de chance météo + équipement, mutations, pity `50`, hard pity `200`) est calculé **100 % côté serveur**.
+  - Si un tirage donne une aura déjà possédée, le serveur rembourse `math.floor(BaseStardust * DuplicateAuraStardustRefundRatio)`.
+  - Déclenche `RareDiscoveryAnnounced` si au moins un tirage est `Legendary` ou `Mythic`.
+- **Exemple client :**
+```luau
+local rollRes = Remotes.GetFunction("RequestGachaRoll"):InvokeServer({
+	count = 10,
+}) :: Types.ApiResponse<Types.GachaRollData>
+
+if rollRes.ok and rollRes.data then
+	-- Jouer l'animation de tirage pour chaque outcome dans rollRes.data.results
+end
+```
+
+#### C2. `RequestEquipAura`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.EquipAuraPayload`
+  ```luau
+  {
+      starId: Types.StarId?, -- nil pour déséquiper l'aura active
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.EquipAuraResultData>` (`{ equippedAura: Types.StarId? }`)
+- **Validation serveur :** Si `starId ~= nil`, vérifie son existence dans `Config.StarsById` (`ERR_INVALID_AURA`) et sa possession dans `profile.UnlockedAuras[starId]` (`ERR_NOT_OWNED`). Cooldown `0.5 s`. Diffuse ensuite `PlayerAuraChanged` à tous les clients et met à jour l'attribut `EquippedAura` sur l'instance `Player`.
+
+#### C3. `PlayerAuraChanged`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client (All)`
+- **Payload :** `Types.PlayerAuraChangedPayload`
+  ```luau
+  {
+      userId: number,
+      auraStarId: Types.StarId?, -- nil si déséquipée
+  }
+  ```
+- **Notes :** Le client écoute cet événement (et lit l'attribut `Player:GetAttribute("EquippedAura")` à l'apparition d'un personnage) pour attacher les VFX 3D de l'aura correspondante.
+
+#### C4. `RareDiscoveryAnnounced`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client (All)`
+- **Payload :** `Types.RareDiscoveryPayload`
+  ```luau
+  {
+      userId: number,
+      displayName: string,
+      starId: Types.StarId,
+      rarity: Types.RarityId,
+      mutationId: Types.MutationId?,
+      source: "Catch" | "Gacha",
+  }
+  ```
+- **Notes :** Diffusé globalement à tous les joueurs du serveur pour toute étoile `Legendary` ou `Mythic` (ou toute mutation `Celestial`). Parfait pour une bannière céleste cozy et un carillon global.
+
+---
+
+### Domaine D — Boutique, Équipements & Sac d'Étoiles
+
+#### D1. `RequestBuyEquipment`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.BuyEquipmentPayload` (`{ equipmentId: Types.EquipmentId }`)
+- **Réponse :** `ApiResponse<Types.BuyEquipmentResultData>`
+  ```luau
+  {
+      equipmentId: Types.EquipmentId,
+      category: Types.EquipmentCategory, -- "Net" | "Lantern"
+      stardustSpent: number,
+      newStardustTotal: number,
+      autoEquipped: boolean,             -- true : équipé automatiquement à l'achat
+  }
+  ```
+- **Validation serveur :** Vérifie `Config.EquipmentById[equipmentId]` (`ERR_INVALID_EQUIPMENT`), non déjà possédé (`ERR_ALREADY_OWNED`), `Stardust >= Cost` (`ERR_INSUFFICIENT_STARDUST`). Cooldown `0.5 s`.
+
+#### D2. `RequestEquipItem`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.EquipItemPayload`
+  ```luau
+  {
+      category: "Net" | "Lantern",
+      equipmentId: Types.EquipmentId,
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.EquipItemResultData>`
+- **Validation serveur :** Vérifie cohérence `equipment.Category == category` (`ERR_INVALID_EQUIPMENT`) et possession (`ERR_NOT_OWNED`). Cooldown `0.4 s`. Met à jour les attributs `EquippedNet` / `EquippedLantern` sur `Player`.
+
+#### D3. `RequestSellStars`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.SellStarsPayload`
+  ```luau
+  {
+      entryIds: { string }?,     -- liste précise d'EntryId à vendre
+      sellAllUnlocked: boolean?, -- true pour vendre toutes les étoiles non verrouillées
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.SellStarsResultData>`
+  ```luau
+  {
+      soldCount: number,
+      stardustEarned: number,
+      newStardustTotal: number,
+  }
+  ```
+- **Validation serveur :** Refuse de vendre une étoile verrouillée (`Locked == true`, retourne `ERR_STAR_LOCKED` si ciblée explicitement). Retourne `ERR_NO_STARS_TO_SELL` si aucune étoile éligible. Cooldown `0.5 s`.
+
+#### D4. `RequestToggleStarLock`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.ToggleStarLockPayload` (`{ entryId: string, locked: boolean }`)
+- **Réponse :** `ApiResponse<Types.ToggleStarLockResultData>` (`{ entryId: string, locked: boolean }`)
+- **Validation serveur :** Vérifie que `entryId` existe dans `profile.StarInventory` (`ERR_STAR_NOT_FOUND`). Cooldown `0.25 s`.
+
+---
+
+### Domaine E — Météo & Événements Globaux
+
+#### E1. `WeatherChanged`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client (All)`
+- **Payload :** `Types.WeatherState`
+  ```luau
+  {
+      WeatherId: Types.WeatherId, -- "TwilightCalm" | "MeteorShower" | "AuroraBorealis" | "BloodMoon"
+      StartedAt: number,          -- server timestamp (s)
+      EndsAt: number,             -- server timestamp (s)
+      LuckMultiplier: number,
+      SpawnRateMultiplier: number,
+      MutationMultiplier: number,
+  }
+  ```
+- **Notes :** Émis à chaque transition météo du serveur. Le client peut lire `Config.WeathersById[state.WeatherId]` pour obtenir `DisplayName`, `AtmosphereColor`, `AmbientColor`, `Description` et interpoler doucement `Lighting` / `Atmosphere` / effets de ciel.
+
+---
+
+### Domaine F — Quêtes Journalières, Paliers d'Index & Titres (V2)
+
+#### F1. `RequestClaimDailyQuest`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.ClaimDailyQuestPayload`
+  ```luau
+  {
+      questId: string?,       -- ID de la quête du jour à réclamer (ex: "DailyCatch5")
+      claimAllBonus: boolean?, -- true pour réclamer le bonus global (+500 Stardust) une fois les 3 quêtes terminées
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.ClaimDailyQuestResultData>`
+  ```luau
+  {
+      questId: string?,                     -- quête réclamée (nil si claimAllBonus == true)
+      claimedAllBonus: boolean,             -- true si le bonus de complétion totale a été attribué
+      stardustEarned: number,               -- Stardust gagnés sur cette réclamation
+      newStardustTotal: number,             -- nouveau solde total de Stardust
+      dailyQuests: Types.PlayerDailyQuestState, -- état mis à jour des quêtes journalières
+  }
+  ```
+- **Validation serveur & Anti-triche :**
+  - Si `claimAllBonus == true` : vérifie que toutes les quêtes du jour (`Config.Gameplay.DailyQuestsPerDay = 3`) ont atteint `Progress >= Target` (`ERR_QUEST_INCOMPLETE`) et que `AllCompletedBonusClaimed == false` (`ERR_QUEST_ALREADY_CLAIMED`). Attribue `Config.Gameplay.DailyAllCompletedBonusStardust` (`500`).
+  - Sinon, vérifie que `questId` fait partie des quêtes actives du jour (`ERR_QUEST_NOT_FOUND`), que `Progress >= Target` (`ERR_QUEST_INCOMPLETE`) et que `Claimed == false` (`ERR_QUEST_ALREADY_CLAIMED`).
+  - Cooldown : `0.5 s`. Émet `ProfileUpdated` (`reason = "ClaimDailyQuest"`) et `DailyQuestUpdated`.
+- **Exemple client :**
+```luau
+local claimRes = Remotes.GetFunction("RequestClaimDailyQuest"):InvokeServer({
+	questId = "DailyCatch5",
+}) :: Types.ApiResponse<Types.ClaimDailyQuestResultData>
+
+if claimRes.ok and claimRes.data then
+	print("Récompense quête :", claimRes.data.stardustEarned)
+end
+```
+
+#### F2. `RequestClaimIndexMilestone`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.ClaimIndexMilestonePayload`
+  ```luau
+  {
+      milestoneId: Types.IndexMilestoneId, -- "Index25" | "Index50" | "Index100"
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.ClaimIndexMilestoneResultData>`
+  ```luau
+  {
+      milestoneId: Types.IndexMilestoneId,
+      stardustEarned: number,       -- 350 / 1000 / 3500 selon Config.IndexMilestonesById
+      unlockedTitleId: Types.TitleId, -- "TwilightObserver" | "AstralCartographer" | "CelestialArchivist"
+      newStardustTotal: number,
+      luckMultiplier: number,       -- 1.10 / 1.25 / 1.50 (bonus permanent actif)
+      mutationBonus: number,        -- 0.0 / 0.08 / 0.20 (bonus permanent actif)
+  }
+  ```
+- **Validation serveur & Anti-triche :**
+  - Vérifie que `milestoneId` existe dans `Config.IndexMilestonesById` (`ERR_MILESTONE_NOT_FOUND`).
+  - Vérifie que le nombre d'étoiles distinctes découvertes dans `profile.UnlockedAuras` est `>= milestone.RequiredStars` (`3`, `5` ou `10`) (`ERR_MILESTONE_LOCKED`).
+  - Vérifie que `profile.ClaimedIndexMilestones[milestoneId]` n'est pas déjà `true` (`ERR_MILESTONE_ALREADY_CLAIMED`).
+  - Crédite `RewardStardust`, débloque `RewardTitleId` dans `profile.UnlockedTitles`, met à jour les attributs Codex du joueur et émet `ProfileUpdated` (`reason = "ClaimIndexMilestone"`). Cooldown : `0.5 s`.
+- **Exemple client :**
+```luau
+local msRes = Remotes.GetFunction("RequestClaimIndexMilestone"):InvokeServer({
+	milestoneId = "Index25",
+}) :: Types.ApiResponse<Types.ClaimIndexMilestoneResultData>
+```
+
+#### F3. `RequestEquipTitle`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.EquipTitlePayload`
+  ```luau
+  {
+      titleId: Types.TitleId?, -- nil pour retirer le titre affiché au-dessus du personnage
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.EquipTitleResultData>` (`{ equippedTitle: Types.TitleId? }`)
+- **Validation serveur :**
+  - Si `titleId ~= nil`, vérifie son existence dans `Config.TitlesById` (`ERR_INVALID_TITLE`) et sa possession dans `profile.UnlockedTitles[titleId]` (`ERR_NOT_OWNED`).
+  - Met à jour `profile.EquippedTitle`, l'attribut `EquippedTitle` sur `Player`, émet `ProfileUpdated` (`reason = "EquipTitle"`) et diffuse `PlayerTitleChanged` à tous les clients. Cooldown : `0.4 s`.
+- **Exemple client :**
+```luau
+local titleRes = Remotes.GetFunction("RequestEquipTitle"):InvokeServer({
+	titleId = "AstralCartographer",
+}) :: Types.ApiResponse<Types.EquipTitleResultData>
+```
+
+#### F4. `DailyQuestUpdated`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client (Single)`
+- **Payload :** `Types.DailyQuestUpdatedPayload`
+  ```luau
+  {
+      dailyQuests: Types.PlayerDailyQuestState, -- état complet des quêtes du jour
+      newlyCompletedQuestIds: { string },       -- IDs des quêtes venant tout juste d'atteindre Target (pour toast/notification)
+  }
+  ```
+- **Notes :** Émis dès qu'une action joueur (capture, capture parfaite, étoile Rare+, étoile mutée, tirage Gacha, récolte de comète) fait progresser au moins une quête journalière, ou lors d'une rotation de jour UTC (`DayKey`).
+
+#### F5. `IndexMilestoneUnlocked`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client (Single)`
+- **Payload :** `Types.IndexMilestoneUnlockedPayload`
+  ```luau
+  {
+      milestoneId: Types.IndexMilestoneId, -- palier nouvellement éligible à la réclamation
+      discoveredCount: number,             -- nombre d'étoiles distinctes découvertes
+      totalStars: number,                  -- nombre total d'étoiles dans Config.Stars (10)
+  }
+  ```
+- **Notes :** Émis au joueur dès qu'une nouvelle découverte lui fait franchir le seuil d'un palier du Codex non encore réclamé, afin d'afficher un badge de notification sur le bouton Codex/Index.
+
+#### F6. `PlayerTitleChanged`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client (All)`
+- **Payload :** `Types.PlayerTitleChangedPayload`
+  ```luau
+  {
+      userId: number,
+      titleId: Types.TitleId?, -- nil si le joueur a retiré son titre
+  }
+  ```
+- **Notes :** Diffusé à tous les clients lorsqu'un joueur équipe ou retire un titre. Le client lit `Config.TitlesById[payload.titleId]` (ainsi que `player:GetAttribute("EquippedTitle")` au chargement initial) pour afficher/mettre à jour le `BillboardGui` au-dessus de la tête du personnage.
+
+---
+
+### Domaine G — Social, Flex, Leaderboards & Annonces Globales (V2 Phase 5)
+
+#### G1. `RequestEquipCompanion`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.EquipCompanionPayload`
+  ```luau
+  {
+      starId: Types.StarId?, -- nil pour retirer le compagnon étoile orbital actif
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.EquipCompanionResultData>`
+  ```luau
+  {
+      equippedCompanion: Types.StarId?, -- StarId équipé ou nil si déséquipé
+  }
+  ```
+- **Validation serveur & Anti-triche :**
+  - Si `starId ~= nil`, vérifie son existence dans `Config.StarsById` (`ERR_INVALID_AURA`) et que le joueur a déjà découvert/débloqué cette étoile dans `profile.UnlockedAuras[starId]` (`ERR_NOT_OWNED`).
+  - Cooldown : `0.4 s` (`ERR_COOLDOWN_ACTIVE`).
+  - Met à jour `profile.EquippedCompanion`, met à jour l'attribut `EquippedCompanion` sur l'instance `Player` (`string?`), émet `ProfileUpdated` (`reason = "EquipCompanion"`) au joueur et diffuse `PlayerCompanionChanged` à tous les clients.
+- **Exemple client :**
+```luau
+local compRes = Remotes.GetFunction("RequestEquipCompanion"):InvokeServer({
+	starId = "AstreiaHeart",
+}) :: Types.ApiResponse<Types.EquipCompanionResultData>
+
+if compRes.ok and compRes.data then
+	print("Compagnon actif :", compRes.data.equippedCompanion)
+end
+```
+
+#### G2. `PlayerCompanionChanged`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client (All)`
+- **Payload :** `Types.PlayerCompanionChangedPayload`
+  ```luau
+  {
+      userId: number,
+      companionStarId: Types.StarId?, -- nil si le compagnon est retiré
+  }
+  ```
+- **Notes :** Diffusé à tous les clients lorsqu'un joueur équipe ou retire un compagnon étoile. Le client écoute cet événement (et lit `player:GetAttribute("EquippedCompanion")` ou `GetSocialRoster` à la connexion) pour faire orbiter l'étoile compagnon lumineuse autour de l'épaule du personnage correspondant à `userId`.
+
+#### G3. `GetSocialRoster`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** aucune (`nil`)
+- **Réponse :** `ApiResponse<Types.SocialRosterData>`
+  ```luau
+  {
+      players: {
+          {
+              userId: number,
+              displayName: string,
+              auraStarId: Types.StarId?,      -- aura équipée ou nil
+              companionStarId: Types.StarId?, -- compagnon orbital équipé ou nil
+              titleId: Types.TitleId?,        -- titre équipé ou nil
+              discoveredCount: number,        -- nombre d'étoiles distinctes découvertes dans le Codex
+              bestRarityOrder: number,        -- meilleure rareté atteinte (1 = Common .. 6 = Mythic)
+          }
+      },
+  }
+  ```
+- **Validation & Cooldown :** Cooldown `1.0 s` (`ERR_COOLDOWN_ACTIVE`). Retourne un instantané autoritaire de tous les joueurs actuellement connectés sur le serveur (pratique pour hydrater d'un coup les badges/auras/compagnons/titres et le panneau Social/Flex).
+- **Exemple client :**
+```luau
+local rosterRes = Remotes.GetFunction("GetSocialRoster"):InvokeServer() :: Types.ApiResponse<Types.SocialRosterData>
+if rosterRes.ok and rosterRes.data then
+	for _, entry in rosterRes.data.players do
+		-- Hydrater aura, compagnon, titre et progression Codex du joueur entry.userId
+	end
+end
+```
+
+#### G4. `GetLeaderboards`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** aucune (`nil`)
+- **Réponse :** `ApiResponse<Types.LeaderboardsSnapshotData>`
+  ```luau
+  {
+      updatedAt: number, -- timestamp serveur du dernier rafraîchissement OrderedDataStore / cache
+      stardust: { Types.LeaderboardEntryData }, -- catégorie "Stardust" (TotalStardustEarned)
+      rarity: { Types.LeaderboardEntryData },   -- catégorie "Rarity" (meilleure rareté / score rareté)
+      index: { Types.LeaderboardEntryData },    -- catégorie "Index" (nombre d'étoiles découvertes)
+  }
+  ```
+  Chaque entrée `Types.LeaderboardEntryData` suit le schéma :
+  ```luau
+  {
+      rank: number,        -- 1 .. N
+      userId: number,
+      displayName: string,
+      score: number,       -- valeur numérique triée décroissante
+      label: string,       -- texte formaté prêt pour l'UI (ex: "12 450 ✨", "Mythic", "10/10")
+  }
+  ```
+- **Validation & Cooldown :** Cooldown `2.0 s` (`ERR_COOLDOWN_ACTIVE`). Servi depuis le cache serveur rafraîchi périodiquement depuis les `OrderedDataStore` (avec repli automatique sur les profils actifs du serveur en Studio si les DataStores sont indisponibles).
+- **Exemple client :**
+```luau
+local lbRes = Remotes.GetFunction("GetLeaderboards"):InvokeServer() :: Types.ApiResponse<Types.LeaderboardsSnapshotData>
+if lbRes.ok and lbRes.data then
+	-- Afficher les onglets "Stardust", "Rarity" et "Index" (Types.LeaderboardCategory)
+end
+```
+
+#### G5. `GlobalAnnouncement`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client (All)`
+- **Payload :** `Types.GlobalAnnouncementPayload`
+  ```luau
+  {
+      kind: Types.GlobalAnnouncementKind, -- "MythicDrop" | "LegendaryDrop" | "CelestialMutation" | "IndexComplete" | "CometSpawned" | "WeatherEvent"
+      title: string,                      -- titre court de la bannière (ex: "★ DÉCOUVERTE MYTHIQUE ★")
+      message: string,                    -- message lisible en français prêt à afficher
+      accentColor: Color3,                -- couleur d'accentuation de la bannière/particules
+      crossServer: boolean,               -- true si relayé depuis un autre serveur via MessagingService
+      userId: number?,                    -- joueur à l'origine de l'exploit (nil pour CometSpawned / WeatherEvent)
+      displayName: string?,               -- nom affiché du joueur concerné
+      starId: Types.StarId?,              -- étoile concernée si applicable
+      mutationId: Types.MutationId?,      -- mutation concernée si applicable (ex: "Celestial")
+      rarity: Types.RarityId?,            -- rareté concernée si applicable (ex: "Mythic" | "Legendary")
+  }
+  ```
+- **Notes & Cross-Serveur (`MessagingService`) :**
+  - Émis à tous les joueurs du serveur pour les moments majeurs : captures/tirages `Mythic` (`"MythicDrop"`), `Legendary` (`"LegendaryDrop"`), mutations `Celestial` (`"CelestialMutation"`), complétion 100 % du Codex (`"IndexComplete"`), apparition de comète (`"CometSpawned"`) et événements météo majeurs (`"WeatherEvent"`).
+  - Les annonces **Mythiques** (`"MythicDrop"`, ainsi que les exploits globaux éligibles) sont publiées sur un topic `MessagingService` afin d'être relayées en temps réel sur **tous les serveurs actifs** avec `crossServer = true` (un identifiant de serveur source empêche tout doublon sur le serveur émetteur).
+  - Rétrocompatibilité : `RareDiscoveryAnnounced` reste émis normalement pour les clients V1/V2 existants ; le client Phase 5 peut afficher une bannière céleste unifiée depuis `GlobalAnnouncement` (avec badge « Inter-Serveurs » lorsque `payload.crossServer == true`).
+- **Exemple client :**
+```luau
+Remotes.GetEvent("GlobalAnnouncement").OnClientEvent:Connect(function(payload: Types.GlobalAnnouncementPayload)
+	-- Afficher la bannière céleste avec payload.title, payload.message et payload.accentColor
+	-- Jouer un carillon spécial si payload.kind == "MythicDrop" ou payload.crossServer == true
+end)
+```
+
+---
+
+### Domaine H — Monétisation, Gamepasses, DevProducts & Bonus d'Amis (V2 Phase 6)
+
+Les catalogues immuables sont définis dans `Config.Gamepasses` / `Config.GamepassesByKey` (`Types.GamepassKey`) et `Config.DevProducts` / `Config.DevProductsByKey` (`Types.DevProductKey`), et les constantes sociales dans `Config.Social` (`FriendLuckPerFriend = 0.05`, `MaxFriendLuckBonus = 0.20`, `MaxQueuedWeatherEvents = 5`).
+
+- **Gamepasses (`Types.GamepassKey`) :** `"DoubleLuck"` (`249 R$`, chance x2), `"VIPGolden"` (`399 R$`, chance x1,25, +25 slots, titre `"GoldenVIP"`), `"ExtraStorage50"` (`149 R$`, +50 slots), `"AutoRollGacha"` (`199 R$`, débloque l'Auto-Roll Gacha).
+- **Developer Products (`Types.DevProductKey`) :** `"ServerMeteorShower"` (`99 R$`, météo `MeteorShower` + 1 tirage gratuit), `"ServerAuroraBorealis"` (`149 R$`, météo `AuroraBorealis` + 1 tirage gratuit), `"ServerBloodMoon"` (`249 R$`, météo `BloodMoon` + 2 tirages gratuits), `"StardustPouchSmall"` (`79 R$`, +1 500 Stardust), `"StardustPouchLarge"` (`199 R$`, +5 000 Stardust).
+- Tous les `AssetId` / `ProductId` valent `0` par défaut avant publication Roblox ; tenter un achat sur un produit non configuré (`<= 0`) retourne `ERR_PRODUCT_NOT_CONFIGURED`.
+
+#### H1. `GetMonetizationState`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** aucune (`nil`)
+- **Réponse :** `ApiResponse<Types.PlayerMonetizationState>`
+  ```luau
+  {
+      OwnedGamepasses: { [Types.GamepassKey]: boolean }, -- état de possession par GamepassKey
+      EffectiveMaxInventory: number,                     -- capacité effective du sac (200 + bonus VIP/ExtraStorage50)
+      GamepassLuckMultiplier: number,                    -- multiplicateur combiné des Gamepasses (DoubleLuck * VIPGolden)
+      FriendLuckMultiplier: number,                      -- 1.0 .. 1.20 (+0.05 par ami présent, plafonné à +0.20)
+      FriendCountOnServer: number,                       -- nombre d'amis Roblox présents sur ce serveur
+      HasAutoRoll: boolean,                              -- true si le Gamepass AutoRollGacha est possédé
+      IsVIP: boolean,                                    -- true si le Gamepass VIPGolden est possédé
+      QueuedWeatherCount: number,                        -- nombre d'événements météo serveur actuellement en file (0 .. 5)
+  }
+  ```
+- **Validation & Cooldown :** Cooldown `1.0 s` (`ERR_COOLDOWN_ACTIVE`) et protection anti-spam globale (`ERR_RATE_LIMITED`). Retourne l'état autoritaire synchronisé avec `MarketplaceService` et le graphe d'amis du serveur.
+- **Exemple client :**
+```luau
+local monRes = Remotes.GetFunction("GetMonetizationState"):InvokeServer() :: Types.ApiResponse<Types.PlayerMonetizationState>
+if monRes.ok and monRes.data then
+	local state = monRes.data
+	print("Capacité sac:", state.EffectiveMaxInventory, "Amis:", state.FriendCountOnServer, "AutoRoll:", state.HasAutoRoll)
+end
+```
+
+#### H2. `RequestPromptPurchase`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.PromptPurchasePayload`
+  ```luau
+  {
+      kind: "Gamepass" | "Product", -- type de produit Roblox à ouvrir
+      key: string,                  -- Types.GamepassKey ou Types.DevProductKey dans Config
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.PromptPurchaseResultData>`
+  ```luau
+  {
+      prompted: boolean,            -- true si le prompt MarketplaceService a bien été déclenché côté serveur
+      kind: "Gamepass" | "Product", -- type validé
+      key: string,                  -- clé produit validée
+      assetId: number,              -- AssetId (Gamepass) ou ProductId (DevProduct) utilisé
+  }
+  ```
+- **Validation serveur & Anti-triche :**
+  - Vérifie `kind == "Gamepass" or kind == "Product"` et que `key` existe dans `Config.GamepassesByKey` ou `Config.DevProductsByKey` (`ERR_INVALID_PRODUCT`).
+  - Si `kind == "Gamepass"` et le joueur possède déjà le Gamepass, retourne `ERR_ALREADY_OWNED`.
+  - Si `AssetId <= 0` ou `ProductId <= 0`, retourne `ERR_PRODUCT_NOT_CONFIGURED` (sans appeler `MarketplaceService`).
+  - Pour un DevProduct météo serveur, vérifie que la file d'attente n'excède pas `Config.Social.MaxQueuedWeatherEvents` (`5`).
+  - Cooldown `1.0 s` (`ERR_COOLDOWN_ACTIVE`) + rate-limit serveur (`ERR_RATE_LIMITED`).
+  - Le serveur ouvre le prompt via `MarketplaceService:PromptGamePassPurchase` / `PromptProductPurchase` et valide toutes les récompenses exclusivement via `ProcessReceipt` (idempotent par `PurchaseId`) et `PromptGamePassPurchaseFinished` (vérifié via `UserOwnsGamePassAsync`).
+- **Exemple client :**
+```luau
+local buyRes = Remotes.GetFunction("RequestPromptPurchase"):InvokeServer({
+	kind = "Gamepass",
+	key = "DoubleLuck",
+}) :: Types.ApiResponse<Types.PromptPurchaseResultData>
+
+if not buyRes.ok then
+	-- Afficher buyRes.message (ex: ERR_PRODUCT_NOT_CONFIGURED ou ERR_ALREADY_OWNED)
+end
+```
+
+#### H3. `MonetizationUpdated`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client (Single)`
+- **Payload :** `Types.PlayerMonetizationState`
+  ```luau
+  {
+      OwnedGamepasses: { [Types.GamepassKey]: boolean },
+      EffectiveMaxInventory: number,
+      GamepassLuckMultiplier: number,
+      FriendLuckMultiplier: number,
+      FriendCountOnServer: number,
+      HasAutoRoll: boolean,
+      IsVIP: boolean,
+      QueuedWeatherCount: number,
+  }
+  ```
+- **Notes :** Émis au joueur après l'achat confirmé d'un Gamepass ou DevProduct, lorsque le nombre d'amis présents sur le serveur change (`PlayerAdded` / `PlayerRemoving`), ou lorsque la file météo serveur (`QueuedWeatherCount`) évolue. Le client met à jour la boutique Robux, le bouton Auto-Roll Gacha, le badge Bonus d'Amis et la capacité du sac d'étoiles depuis cet événement.
+- **Exemple client :**
+```luau
+Remotes.GetEvent("MonetizationUpdated").OnClientEvent:Connect(function(state: Types.PlayerMonetizationState)
+	-- Mettre à jour les badges Gamepasses, le bonus d'amis et la file d'événements météo
+end)
+```
+
+---
+
+### Domaine I — Codes Promotionnels de Lancement
+
+Les codes actifs sont configurés dans `Config.PromoCodes` / `Config.PromoCodesByCode` (`ASTREIA2026`, `TWILIGHT`, `STARWATCHER`, `METEOR`). Chaque code est utilisable **1 seule fois par joueur** (persisté dans `ASTREIA_RedeemedCodes_v1`). En plus du remote ci-dessous, les joueurs peuvent aussi taper `/code ASTREIA2026` directement dans le chat !
+
+#### I1. `RequestRedeemCode`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.RedeemCodePayload` (`{ code: string }`)
+- **Réponse :** `ApiResponse<Types.RedeemCodeResultData>`
+  ```luau
+  {
+      code: string,             -- code normalisé en majuscules
+      stardustEarned: number,   -- Stardust crédités
+      newStardustTotal: number,
+      description: string,
+  }
+  ```
+- **Validation & Cooldown :** Cooldown `1.0 s`, rate-limit serveur (`ERR_RATE_LIMITED`), trim + majuscules automatiques, vérification d'existence (`ERR_INVALID_CODE`), d'activité (`ERR_CODE_EXPIRED`) et d'unicité par joueur (`ERR_CODE_ALREADY_REDEEMED`).
+
+---
+
+## 5. Codes d'erreur standardisés (`ERR_*`)
+
+| Code d'erreur | Signification | Action UI recommandée |
+| --- | --- | --- |
+| `ERR_INVALID_PAYLOAD` | Format ou type de paramètre invalide. | Log dev (ne devrait pas arriver en prod). |
+| `ERR_PROFILE_NOT_LOADED` | Profil joueur encore en chargement DataStore. | Afficher spinner d'accueil et réessayer. |
+| `ERR_COOLDOWN_ACTIVE` | Action déclenchée trop rapidement. | Ignorer silencieusement ou griser le bouton. |
+| `ERR_STAR_NOT_FOUND` | Étoile introuvable (déjà disparue ou invalide). | Retirer le marqueur local / toast discret. |
+| `ERR_STAR_UNAVAILABLE` | Étoile déjà capturée ou réservée par un autre joueur. | Toast « Un autre veilleur capture cette étoile ». |
+| `ERR_OUT_OF_RANGE` | Joueur trop loin de l'étoile pour son Filet/Lanterne. | Toast « Approche-toi davantage de l'étoile ». |
+| `ERR_ALREADY_CATCHING` | Une session de capture est déjà en cours. | Empêcher d'ouvrir un second mini-jeu. |
+| `ERR_SESSION_NOT_FOUND` | `sessionId` inconnu ou expiré côté serveur. | Fermer proprement le mini-jeu. |
+| `ERR_SESSION_EXPIRED` | Temps maximal de capture dépassé. | Afficher animation « L'étoile s'est envolée ». |
+| `ERR_INVALID_DURATION` | Capture terminée plus vite que `minDuration`. | Fermer le mini-jeu (protection anti-cheat). |
+| `ERR_INVALID_ACCURACY` | `accuracy` hors de `[0, 1]` ou NaN. | Fermer le mini-jeu (protection anti-cheat). |
+| `ERR_INSUFFICIENT_STARDUST` | Solde de Stardust insuffisant. | Secouer le compteur de Stardust + toast. |
+| `ERR_INVENTORY_FULL` | Sac d'étoiles plein (`MaxInventoryStars = 200`). | Proposer au joueur de vendre des étoiles. |
+| `ERR_ALREADY_OWNED` | Équipement déjà acheté. | Mettre à jour l'état du bouton en « Équiper ». |
+| `ERR_NOT_OWNED` | Équipement, aura ou titre non débloqué(e). | Bloquer l'équipement et afficher le prérequis. |
+| `ERR_INVALID_EQUIPMENT` | ID d'équipement ou catégorie invalide. | Log dev. |
+| `ERR_INVALID_AURA` | ID d'aura introuvable dans `Config.StarsById`. | Log dev. |
+| `ERR_INVALID_COUNT` | Nombre de tirages Gacha différent de `1` ou `10`. | Log dev. |
+| `ERR_STAR_LOCKED` | Tentative de vente d'une étoile verrouillée. | Toast « Déverrouille cette étoile avant de la vendre ». |
+| `ERR_NO_STARS_TO_SELL` | Aucune étoile non verrouillée à vendre. | Toast « Aucune étoile vendable dans ton sac ». |
+| `ERR_QUEST_NOT_FOUND` | Quête journalière introuvable dans les quêtes actives du jour. | Rafraîchir le panneau de quêtes. |
+| `ERR_QUEST_INCOMPLETE` | Objectif de la quête (ou des 3 quêtes du jour) non encore atteint. | Laisser le bouton « Réclamer » désactivé. |
+| `ERR_QUEST_ALREADY_CLAIMED` | Récompense de quête ou bonus journalier déjà réclamé. | Afficher l'état « Réclamé ». |
+| `ERR_MILESTONE_NOT_FOUND` | Palier d'Index inconnu dans `Config.IndexMilestonesById`. | Log dev. |
+| `ERR_MILESTONE_LOCKED` | Nombre d'étoiles découvertes insuffisant pour ce palier. | Afficher la progression restante du Codex. |
+| `ERR_MILESTONE_ALREADY_CLAIMED` | Palier d'Index déjà réclamé. | Afficher le palier comme « Obtenu ». |
+| `ERR_INVALID_TITLE` | ID de titre introuvable dans `Config.TitlesById`. | Log dev. |
+| `ERR_INVALID_PRODUCT` | Clé ou type (`kind`) de Gamepass / DevProduct inconnu dans `Config`. | Log dev / rafraîchir la boutique Robux. |
+| `ERR_PRODUCT_NOT_CONFIGURED` | `AssetId` ou `ProductId` encore à `0` (non publié sur Roblox). | Toast « Produit bientôt disponible ». |
+| `ERR_RATE_LIMITED` | Trop de requêtes réseau envoyées sur une courte fenêtre (anti-spam serveur). | Afficher un toast discret et ralentir les requêtes. |
+| `ERR_AUTO_ROLL_LOCKED` | Tentative d'utilisation d'Auto-Roll Gacha sans posséder le Gamepass `AutoRollGacha`. | Ouvrir la fenêtre d'achat du Gamepass `AutoRollGacha`. |
+| `ERR_INVALID_CODE` | Code promotionnel inconnu. | Secouer le champ texte + toast « Code inconnu ». |
+| `ERR_CODE_ALREADY_REDEEMED` | Code promotionnel déjà utilisé par ce joueur. | Toast « Tu as déjà utilisé ce code ». |
+| `ERR_CODE_EXPIRED` | Code promotionnel désactivé / expiré. | Toast « Ce code a expiré ». |
+| `ERR_INTERNAL` | Erreur interne serveur inattendue. | Toast générique « Une perturbation stellaire est survenue ». |
+
+---
+
+## 6. Notes d'intégration pour Claude Code (`src/client/`)
+
+### 6.1 Séquence de démarrage recommandée
+1. Connecter d'abord les écouteurs `OnClientEvent` (`ProfileUpdated`, `StarSpawned`, `StarDespawned`, `WeatherChanged`, `RareDiscoveryAnnounced`, `PlayerAuraChanged`, `DailyQuestUpdated`, `IndexMilestoneUnlocked`, `PlayerTitleChanged`, `PlayerCompanionChanged`, `GlobalAnnouncement`, `MonetizationUpdated`).
+2. Appeler en parallèle `GetPlayerProfile:InvokeServer()`, `GetWorldState:InvokeServer()`, `GetMonetizationState:InvokeServer()` et (optionnellement) `GetSocialRoster:InvokeServer()` / `GetLeaderboards:InvokeServer()`.
+3. Hydrater l'état client (HUD, inventaire et capacité effective `EffectiveMaxInventory`, équipement, quêtes journalières, paliers d'Index, titres, compagnon, Gamepasses / Auto-Roll / Bonus d'amis, météo courante, étoiles déjà actives dans `WorldStateData.ActiveStars`).
+4. Parcourir `Players:GetPlayers()` et lire `player:GetAttribute("EquippedAura")`, `player:GetAttribute("EquippedCompanion")` ainsi que `player:GetAttribute("EquippedTitle")` (ou utiliser le résultat de `GetSocialRoster`) pour afficher immédiatement les auras, compagnons et titres des joueurs déjà présents.
+
+### 6.2 Conventions d'attributs répliqués par le serveur
+Pour faciliter la lecture visuelle côté client sans appels réseau supplémentaires :
+
+- Sur chaque ancre créée dans `Workspace.SpawnedStars` (nommée `<InstanceId>`) :
+  - `StarInstanceId: string`
+  - `StarId: Types.StarId`
+  - `IslandId: Types.IslandId`
+  - `ExpiresAt: number`
+  - `IsReserved: boolean`
+- Sur chaque instance `Player` :
+  - `EquippedAura: string?` (`StarId` ou `nil`)
+  - `EquippedCompanion: string?` (`StarId` ou `nil`) — compagnon étoile orbital équipé (V2 Phase 5)
+  - `EquippedNet: string` (`EquipmentId`)
+  - `EquippedLantern: string` (`EquipmentId`)
+  - `EquippedTitle: string?` (`TitleId` ou `nil`) — titre V2 affiché au-dessus du personnage
+  - `ToolTimingZoneBonus: number` — bonus combiné de zone de timing (`Net + Lantern`)
+  - `ToolCatchSpeedMultiplier: number` — multiplicateur combiné de vitesse de capture (`Net * Lantern`)
+  - `ToolLuckMultiplier: number` — multiplicateur de chance combiné des outils (`Net * Lantern`)
+  - `ToolCatchRange: number` — portée effective de capture (`BaseCatchRange + Net + Lantern`)
+  - *(Optionnels / bonus Phases 4–5)* `CodexDiscoveredCount: number`, `CodexLuckMultiplier: number`, `CodexTierName: string`
+  - *(Optionnels / bonus Phase 5)* `PerfectCatchStreak: number`, `StreakMutationBonus: number`
+  - *(Optionnels / bonus Phase 5)* `QuestsCompletedCount: number`, `QuestsTotalCount: number`
+  - *(Optionnels / bonus Phase 6)* `CampfireBuffActive: boolean`, `CampfireBuffIsCoop: boolean`, `CampfireBuffEndsAt: number`, `CampfireLuckMultiplier: number`, `CampfireMutationBonus: number`
+  - *(Optionnels / bonus Phase 6)* `DailyStreakDay: number`, `DailyRewardReady: boolean`, `DailyNextClaimAt: number`
+  - *(Monétisation & Amis — V2 Phase 6)* `HasDoubleLuck: boolean` — possession du Gamepass `DoubleLuck`
+  - *(Monétisation & Amis — V2 Phase 6)* `IsVIP: boolean` — possession du Gamepass `VIPGolden`
+  - *(Monétisation & Amis — V2 Phase 6)* `HasAutoRoll: boolean` — possession du Gamepass `AutoRollGacha`
+  - *(Monétisation & Amis — V2 Phase 6)* `MaxInventoryStars: number` — capacité effective du sac d'étoiles (`200` + bonus Gamepasses)
+  - *(Monétisation & Amis — V2 Phase 6)* `FriendCountOnServer: number` — nombre d'amis Roblox présents sur le serveur
+  - *(Monétisation & Amis — V2 Phase 6)* `FriendLuckMultiplier: number` — multiplicateur de chance d'amis (`1.0` .. `1.20`)
+- Sur `Workspace` *(météo live & file d'attente)* :
+  - `CurrentWeather: Types.WeatherId`, `WeatherStartedAt: number`, `WeatherEndsAt: number`
+  - `WeatherLuckMultiplier: number`, `WeatherSpawnRateMultiplier: number`, `WeatherMutationMultiplier: number`
+  - `Workspace.WeatherQueueLength: number` *(attribut `WeatherQueueLength` sur `Workspace` — nombre d'événements météo serveur en attente, V2 Phase 6)*
+
+### 6.3 Frontière Client (simulation/présentation) vs Serveur (autorité)
+
+| Responsabilité | Côté Client (`src/client/`) | Côté Serveur (`src/server/`) |
+| --- | --- | --- |
+| **Mini-jeu de capture** | Affiche la barre/anneau cozy, calcule `accuracy` (`0..1`), joue les sons et effets. | Valide la distance, la réservation, le temps écoulé (`minDuration`..`maxDuration`), décide la mutation et le gain réel. |
+| **Étoiles filantes** | Traînée lumineuse, flottement, particules, ProximityPrompt / interaction. | Décide quand, où et quelle étoile spawn, gère la durée de vie (`75 s`) et le cap (`18`). |
+| **Gacha / Auras** | Animation de constellation, révélation dramatique selon la rareté, VFX 3D autour du personnage. | Déduit les Stardust, tire le RNG avec chance & pity (`50` / `200`), persiste `UnlockedAuras`. |
+| **Météo globale** | Transitions douces de `Lighting`, `Atmosphere`, particules d'aurore ou pluie de météores, musique. | Tire et planifie les cycles météo, applique les multiplicateurs de chance, spawn et mutation. |
+| **Données & Boutique** | Affiche les prix/stats depuis `Config`, propose vente/verrouillage/achat. | Vérifie les fonds, applique les transactions, sauvegarde dans DataStore. |
+| **Monétisation & Amis** | Affiche le catalogue Robux depuis `Config`, appelle `RequestPromptPurchase`, affiche le badge Bonus d'Amis et l'état Auto-Roll. | Valide `MarketplaceService` (`ProcessReceipt` idempotent, `UserOwnsGamePassAsync`), calcule le bonus d'amis, applique le rate-limiting global et met en file les météos serveur. |

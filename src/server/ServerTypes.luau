@@ -1,0 +1,105 @@
+--!strict
+--[[
+	ASTREIA - Internal Server Service Interfaces
+	Shared typed contracts for inter-service calls via Services.luau.
+	ServerScriptService.Server.ServerTypes
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Types = require(Shared:WaitForChild("Types"))
+
+export type DataStoreManagerApi = {
+	WaitForProfile: (player: Player, timeoutSeconds: number?) -> Types.PlayerProfile?,
+	GetProfile: (player: Player) -> Types.PlayerProfile?,
+	GetProfileSnapshot: (player: Player) -> Types.PlayerProfile?,
+	MutateProfile: (
+		player: Player,
+		reason: string,
+		mutator: (profile: Types.PlayerProfile) -> (boolean, Types.ErrorCode?, string?)
+	) -> (boolean, Types.ErrorCode?, string?),
+	PushProfileUpdate: (player: Player, reason: string) -> (),
+	SyncPlayerAttributes: (player: Player, profile: Types.PlayerProfile) -> (),
+	SavePlayerNow: (player: Player) -> boolean,
+}
+
+export type StarSpawnerApi = {
+	GetActiveStar: (instanceId: string) -> Types.ActiveStarData?,
+	GetActiveStars: () -> { Types.ActiveStarData },
+	ReserveStar: (instanceId: string, userId: number) -> (boolean, Types.ErrorCode?),
+	ReleaseStar: (instanceId: string, userId: number) -> (),
+	ConsumeStar: (instanceId: string, reason: Types.StarDespawnReason, caughtByUserId: number?) -> boolean,
+}
+
+export type WeatherSystemApi = {
+	GetCurrentWeatherState: () -> Types.WeatherState,
+	ForceWeather: (weatherId: Types.WeatherId, durationSeconds: number?) -> boolean,
+	QueuePurchasedWeather: (weatherId: Types.WeatherId, sponsorDisplayName: string?) -> (boolean, number),
+	GetQueueLength: () -> number,
+}
+
+export type CometEventApi = {
+	SpawnComet: (islandId: Types.IslandId?) -> boolean,
+	IsCometActive: () -> boolean,
+}
+
+export type QuestEventType = "Catch" | "PerfectCatch" | "CometHarvest" | "GachaRoll"
+
+export type QuestManagerApi = {
+	RecordProgress: (player: Player, eventType: QuestEventType, amount: number?) -> (),
+	ResetPlayerQuests: (player: Player) -> (),
+}
+
+export type CampfireBuffState = {
+	Active: boolean,
+	IsCoop: boolean,
+	EndsAt: number,
+	LuckMultiplier: number,
+	MutationBonus: number,
+}
+
+export type SanctuaryCampfireApi = {
+	GetPlayerBuff: (player: Player) -> CampfireBuffState,
+}
+
+export type DailyRewardShrineApi = {
+	ResetPlayerDaily: (player: Player) -> boolean,
+}
+
+export type ProgressionManagerApi = {
+	RecordDailyEvent: (player: Player, eventType: Types.DailyQuestEventType, amount: number?) -> (),
+	NotifyPossibleIndexUnlock: (player: Player, previousDiscoveredCount: number) -> (),
+	ResetPlayerDailyQuests: (player: Player) -> boolean,
+	EnsureDailyQuestsUpToDate: (player: Player) -> (),
+}
+
+export type SocialManagerApi = {
+	RefreshPlayerOverhead: (player: Player) -> (),
+	AnnounceDrop: (
+		player: Player,
+		starId: Types.StarId,
+		mutationId: Types.MutationId?,
+		source: "Catch" | "Gacha"
+	) -> (),
+	AnnounceIndexComplete: (player: Player) -> (),
+	AnnounceSystemEvent: (
+		kind: Types.GlobalAnnouncementKind,
+		title: string,
+		message: string,
+		accentColor: Color3
+	) -> (),
+}
+
+export type MonetizationManagerApi = {
+	GetPlayerState: (player: Player) -> Types.PlayerMonetizationState,
+	GetEffectiveMaxInventory: (player: Player) -> number,
+	GetCombinedLuckMultiplier: (player: Player) -> number,
+	SimulateGamepassGrant: (player: Player, key: Types.GamepassKey) -> boolean,
+	SimulateDevProductPurchase: (player: Player, key: Types.DevProductKey) -> (boolean, string),
+}
+
+export type AnalyticsTrackerApi = {
+	OnProfileMutated: (player: Player, reason: string) -> (),
+}
+
+return {}

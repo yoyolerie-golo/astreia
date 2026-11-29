@@ -1,0 +1,5 @@
+# Rokit toolchain manifest for ASTREIA
+# Install tools with: rokit install
+
+[tools]
+rojo = "rojo-rbx/rojo@7.4.4"

@@ -1,0 +1,662 @@
+--!strict
+--[[
+	ASTREIA - Shared Luau Types
+	Single source of truth for all data contracts between Server and Client.
+	ReplicatedStorage.Shared.Types
+]]
+
+-- ============================================================================
+-- Identifiers (String Literal Unions)
+-- ============================================================================
+
+export type RarityId =
+	"Common"
+	| "Uncommon"
+	| "Rare"
+	| "Epic"
+	| "Legendary"
+	| "Mythic"
+
+export type StarId =
+	"DawnSpark"
+	| "TwilightMote"
+	| "VesperaTear"
+	| "NimbusWhisper"
+	| "BorealShard"
+	| "SolsticeFlame"
+	| "NebulaVeil"
+	| "EclipseCrown"
+	| "AstralSovereign"
+	| "AstreiaHeart"
+
+export type MutationId =
+	"Lunar"
+	| "Astral"
+	| "Prismatic"
+	| "Celestial"
+
+export type WeatherId =
+	"TwilightCalm"
+	| "MeteorShower"
+	| "AuroraBorealis"
+	| "BloodMoon"
+
+export type IslandId =
+	"SanctuaryIsle"
+	| "WhisperingAtoll"
+	| "CelestialSpire"
+
+export type EquipmentCategory = "Net" | "Lantern"
+
+export type EquipmentId =
+	"StarterNet"
+	| "SilkweaveNet"
+	| "AuroraNet"
+	| "AstreiaNet"
+	| "StarterLantern"
+	| "AmberLantern"
+	| "PrismLantern"
+	| "CelestialLantern"
+
+export type StarDespawnReason = "Caught" | "Expired" | "ServerCleanup"
+
+export type TitleId =
+	"NoviceWatcher"
+	| "TwilightObserver"
+	| "AstralCartographer"
+	| "CelestialArchivist"
+	| "GoldenVIP"
+
+export type IndexMilestoneId =
+	"Index25"
+	| "Index50"
+	| "Index100"
+
+export type DailyQuestEventType =
+	"Catch"
+	| "PerfectCatch"
+	| "CatchRarePlus"
+	| "CatchMutated"
+	| "GachaRoll"
+	| "CometHarvest"
+
+export type LeaderboardCategory = "Stardust" | "Rarity" | "Index"
+
+export type GlobalAnnouncementKind =
+	"MythicDrop"
+	| "LegendaryDrop"
+	| "CelestialMutation"
+	| "IndexComplete"
+	| "CometSpawned"
+	| "WeatherEvent"
+
+export type GamepassKey =
+	"DoubleLuck"
+	| "VIPGolden"
+	| "ExtraStorage50"
+	| "AutoRollGacha"
+
+export type DevProductKey =
+	"ServerMeteorShower"
+	| "ServerAuroraBorealis"
+	| "ServerBloodMoon"
+	| "StardustPouchSmall"
+	| "StardustPouchLarge"
+
+export type ErrorCode =
+	"ERR_INVALID_PAYLOAD"
+	| "ERR_PROFILE_NOT_LOADED"
+	| "ERR_COOLDOWN_ACTIVE"
+	| "ERR_STAR_NOT_FOUND"
+	| "ERR_STAR_UNAVAILABLE"
+	| "ERR_OUT_OF_RANGE"
+	| "ERR_ALREADY_CATCHING"
+	| "ERR_SESSION_NOT_FOUND"
+	| "ERR_SESSION_EXPIRED"
+	| "ERR_INVALID_DURATION"
+	| "ERR_INVALID_ACCURACY"
+	| "ERR_INSUFFICIENT_STARDUST"
+	| "ERR_INVENTORY_FULL"
+	| "ERR_ALREADY_OWNED"
+	| "ERR_NOT_OWNED"
+	| "ERR_INVALID_EQUIPMENT"
+	| "ERR_INVALID_AURA"
+	| "ERR_INVALID_COUNT"
+	| "ERR_STAR_LOCKED"
+	| "ERR_NO_STARS_TO_SELL"
+	| "ERR_QUEST_NOT_FOUND"
+	| "ERR_QUEST_INCOMPLETE"
+	| "ERR_QUEST_ALREADY_CLAIMED"
+	| "ERR_MILESTONE_NOT_FOUND"
+	| "ERR_MILESTONE_LOCKED"
+	| "ERR_MILESTONE_ALREADY_CLAIMED"
+	| "ERR_INVALID_TITLE"
+	| "ERR_INVALID_PRODUCT"
+	| "ERR_PRODUCT_NOT_CONFIGURED"
+	| "ERR_RATE_LIMITED"
+	| "ERR_AUTO_ROLL_LOCKED"
+	| "ERR_INVALID_CODE"
+	| "ERR_CODE_ALREADY_REDEEMED"
+	| "ERR_CODE_EXPIRED"
+	| "ERR_INTERNAL"
+
+-- ============================================================================
+-- Static Configuration Types (Config.luau)
+-- ============================================================================
+
+export type RarityConfig = {
+	Id: RarityId,
+	DisplayName: string,
+	Order: number,
+	Color: Color3,
+	GlowColor: Color3,
+	Weight: number,
+	ValueMultiplier: number,
+	AuraTier: number,
+	AnnounceGlobally: boolean,
+}
+
+export type StarConfig = {
+	Id: StarId,
+	DisplayName: string,
+	Rarity: RarityId,
+	Weight: number,
+	DisplayOdds: string,
+	BaseStardust: number,
+	CatchDifficulty: number,
+	MinCatchDuration: number,
+	MaxCatchDuration: number,
+	AuraColor: Color3,
+	SecondaryColor: Color3,
+	Biomes: { IslandId },
+	PreferredWeather: WeatherId?,
+	Description: string,
+}
+
+export type MutationConfig = {
+	Id: MutationId,
+	DisplayName: string,
+	Chance: number,
+	ValueMultiplier: number,
+	Color: Color3,
+	BoostedByWeather: WeatherId,
+	Description: string,
+}
+
+export type WeatherConfig = {
+	Id: WeatherId,
+	DisplayName: string,
+	DurationSeconds: number,
+	Weight: number,
+	LuckMultiplier: number,
+	SpawnRateMultiplier: number,
+	MutationMultiplier: number,
+	AtmosphereColor: Color3,
+	AmbientColor: Color3,
+	Description: string,
+}
+
+export type EquipmentConfig = {
+	Id: EquipmentId,
+	Category: EquipmentCategory,
+	DisplayName: string,
+	Tier: number,
+	Cost: number,
+	CatchBonus: number,
+	LuckMultiplier: number,
+	MutationBonus: number,
+	RangeBonus: number,
+	TimingZoneBonus: number,
+	CatchSpeedMultiplier: number,
+	Color: Color3,
+	Description: string,
+}
+
+export type IslandConfig = {
+	Id: IslandId,
+	DisplayName: string,
+	Center: Vector3,
+	Radius: number,
+	SpawnWeight: number,
+	Description: string,
+}
+
+export type TitleConfig = {
+	Id: TitleId,
+	DisplayName: string,
+	Color: Color3,
+	GlowColor: Color3,
+	Description: string,
+}
+
+export type IndexMilestoneConfig = {
+	Id: IndexMilestoneId,
+	ThresholdPercent: number,
+	RequiredStars: number,
+	DisplayName: string,
+	RewardStardust: number,
+	RewardTitleId: TitleId,
+	LuckMultiplier: number,
+	MutationBonus: number,
+	Description: string,
+}
+
+export type DailyQuestConfig = {
+	Id: string,
+	Title: string,
+	Description: string,
+	EventType: DailyQuestEventType,
+	Target: number,
+	RewardStardust: number,
+}
+
+export type GamepassConfig = {
+	Key: GamepassKey,
+	AssetId: number,
+	DisplayName: string,
+	PriceRobux: number,
+	Description: string,
+	LuckMultiplier: number?,
+	ExtraInventorySlots: number?,
+	UnlocksAutoRoll: boolean?,
+	RewardTitleId: TitleId?,
+}
+
+export type DevProductConfig = {
+	Key: DevProductKey,
+	ProductId: number,
+	DisplayName: string,
+	PriceRobux: number,
+	Description: string,
+	TriggerWeatherId: WeatherId?,
+	GrantStardust: number?,
+	BonusFreeRolls: number?,
+}
+
+-- ============================================================================
+-- Runtime World & Player Data
+-- ============================================================================
+
+export type ActiveStarData = {
+	InstanceId: string,
+	StarId: StarId,
+	IslandId: IslandId,
+	Position: Vector3,
+	SpawnedAt: number,
+	ExpiresAt: number,
+	IsReserved: boolean,
+}
+
+export type CaughtStarEntry = {
+	EntryId: string,
+	StarId: StarId,
+	MutationId: MutationId?,
+	StardustValue: number,
+	CaughtAt: number,
+	Locked: boolean,
+}
+
+export type PlayerEquipmentState = {
+	EquippedNet: EquipmentId,
+	EquippedLantern: EquipmentId,
+	OwnedEquipment: { [EquipmentId]: boolean },
+}
+
+export type PlayerStats = {
+	TotalStarsCaught: number,
+	TotalGachaRolls: number,
+	TotalStardustEarned: number,
+	BestRarityOrder: number,
+}
+
+export type DailyQuestProgress = {
+	QuestId: string,
+	Progress: number,
+	Target: number,
+	Claimed: boolean,
+}
+
+export type PlayerDailyQuestState = {
+	DayKey: string,
+	Quests: { DailyQuestProgress },
+	AllCompletedBonusClaimed: boolean,
+}
+
+export type PlayerProfile = {
+	SchemaVersion: number,
+	Stardust: number,
+	PityCounter: number,
+	HardPityCounter: number,
+	EquippedAura: StarId?,
+	EquippedCompanion: StarId?,
+	UnlockedAuras: { [StarId]: number },
+	DiscoveredMutations: { [MutationId]: number },
+	StarInventory: { CaughtStarEntry },
+	Equipment: PlayerEquipmentState,
+	Stats: PlayerStats,
+	EquippedTitle: TitleId?,
+	UnlockedTitles: { [TitleId]: boolean },
+	ClaimedIndexMilestones: { [IndexMilestoneId]: boolean },
+	DailyQuests: PlayerDailyQuestState,
+}
+
+export type WeatherState = {
+	WeatherId: WeatherId,
+	StartedAt: number,
+	EndsAt: number,
+	LuckMultiplier: number,
+	SpawnRateMultiplier: number,
+	MutationMultiplier: number,
+}
+
+export type WorldStateData = {
+	ServerTime: number,
+	Weather: WeatherState,
+	ActiveStars: { ActiveStarData },
+}
+
+export type PlayerMonetizationState = {
+	OwnedGamepasses: { [GamepassKey]: boolean },
+	EffectiveMaxInventory: number,
+	GamepassLuckMultiplier: number,
+	FriendLuckMultiplier: number,
+	FriendCountOnServer: number,
+	HasAutoRoll: boolean,
+	IsVIP: boolean,
+	QueuedWeatherCount: number,
+}
+
+-- ============================================================================
+-- Standardized Network Envelope
+-- ============================================================================
+
+export type ApiResponse<T> = {
+	ok: boolean,
+	data: T?,
+	errorCode: ErrorCode?,
+	message: string?,
+}
+
+-- ============================================================================
+-- RemoteFunction Payloads & Responses
+-- ============================================================================
+
+export type CatchStartPayload = {
+	starInstanceId: string,
+}
+
+export type CatchSessionData = {
+	sessionId: string,
+	starInstanceId: string,
+	starId: StarId,
+	difficulty: number,
+	minDuration: number,
+	maxDuration: number,
+	effectiveCatchBonus: number,
+	serverStartTime: number,
+	timingZoneBonus: number?,
+	catchSpeedMultiplier: number?,
+	equippedNet: EquipmentId?,
+	equippedLantern: EquipmentId?,
+}
+
+export type CatchCompletePayload = {
+	sessionId: string,
+	success: boolean,
+	accuracy: number,
+}
+
+export type CatchResultData = {
+	caught: boolean,
+	starId: StarId,
+	mutationId: MutationId?,
+	stardustEarned: number,
+	entry: CaughtStarEntry?,
+	isNewDiscovery: boolean,
+	perfectBonusApplied: boolean,
+	newStardustTotal: number,
+}
+
+export type CatchCancelledPayload = {
+	sessionId: string,
+}
+
+export type GachaRollPayload = {
+	count: number,
+}
+
+export type GachaRollOutcome = {
+	starId: StarId,
+	rarity: RarityId,
+	mutationId: MutationId?,
+	isNewAura: boolean,
+	triggeredPity: boolean,
+	triggeredHardPity: boolean,
+	duplicateRefundStardust: number,
+}
+
+export type GachaRollData = {
+	results: { GachaRollOutcome },
+	stardustSpent: number,
+	stardustRefunded: number,
+	newStardustTotal: number,
+	pityCounter: number,
+	hardPityCounter: number,
+}
+
+export type BuyEquipmentPayload = {
+	equipmentId: EquipmentId,
+}
+
+export type BuyEquipmentResultData = {
+	equipmentId: EquipmentId,
+	category: EquipmentCategory,
+	stardustSpent: number,
+	newStardustTotal: number,
+	autoEquipped: boolean,
+}
+
+export type EquipItemPayload = {
+	category: EquipmentCategory,
+	equipmentId: EquipmentId,
+}
+
+export type EquipItemResultData = {
+	category: EquipmentCategory,
+	equipmentId: EquipmentId,
+}
+
+export type EquipAuraPayload = {
+	starId: StarId?,
+}
+
+export type EquipAuraResultData = {
+	equippedAura: StarId?,
+}
+
+export type SellStarsPayload = {
+	entryIds: { string }?,
+	sellAllUnlocked: boolean?,
+}
+
+export type SellStarsResultData = {
+	soldCount: number,
+	stardustEarned: number,
+	newStardustTotal: number,
+}
+
+export type ToggleStarLockPayload = {
+	entryId: string,
+	locked: boolean,
+}
+
+export type ToggleStarLockResultData = {
+	entryId: string,
+	locked: boolean,
+}
+
+export type ClaimDailyQuestPayload = {
+	questId: string?,
+	claimAllBonus: boolean?,
+}
+
+export type ClaimDailyQuestResultData = {
+	questId: string?,
+	claimedAllBonus: boolean,
+	stardustEarned: number,
+	newStardustTotal: number,
+	dailyQuests: PlayerDailyQuestState,
+}
+
+export type ClaimIndexMilestonePayload = {
+	milestoneId: IndexMilestoneId,
+}
+
+export type ClaimIndexMilestoneResultData = {
+	milestoneId: IndexMilestoneId,
+	stardustEarned: number,
+	unlockedTitleId: TitleId,
+	newStardustTotal: number,
+	luckMultiplier: number,
+	mutationBonus: number,
+}
+
+export type EquipTitlePayload = {
+	titleId: TitleId?,
+}
+
+export type EquipTitleResultData = {
+	equippedTitle: TitleId?,
+}
+
+export type EquipCompanionPayload = {
+	starId: StarId?,
+}
+
+export type EquipCompanionResultData = {
+	equippedCompanion: StarId?,
+}
+
+export type PlayerSocialState = {
+	userId: number,
+	displayName: string,
+	auraStarId: StarId?,
+	companionStarId: StarId?,
+	titleId: TitleId?,
+	discoveredCount: number,
+	bestRarityOrder: number,
+}
+
+export type SocialRosterData = {
+	players: { PlayerSocialState },
+}
+
+export type LeaderboardEntryData = {
+	rank: number,
+	userId: number,
+	displayName: string,
+	score: number,
+	label: string,
+}
+
+export type LeaderboardsSnapshotData = {
+	updatedAt: number,
+	stardust: { LeaderboardEntryData },
+	rarity: { LeaderboardEntryData },
+	index: { LeaderboardEntryData },
+}
+
+export type PromptPurchasePayload = {
+	kind: "Gamepass" | "Product",
+	key: string,
+}
+
+export type PromptPurchaseResultData = {
+	prompted: boolean,
+	kind: "Gamepass" | "Product",
+	key: string,
+	assetId: number,
+}
+
+-- ============================================================================
+-- RemoteEvent Broadcast Payloads
+-- ============================================================================
+
+export type ProfileUpdatedPayload = {
+	reason: string,
+	profile: PlayerProfile,
+}
+
+export type StarDespawnedPayload = {
+	starInstanceId: string,
+	reason: StarDespawnReason,
+	caughtByUserId: number?,
+}
+
+export type RareDiscoveryPayload = {
+	userId: number,
+	displayName: string,
+	starId: StarId,
+	rarity: RarityId,
+	mutationId: MutationId?,
+	source: "Catch" | "Gacha",
+}
+
+export type PlayerAuraChangedPayload = {
+	userId: number,
+	auraStarId: StarId?,
+}
+
+export type DailyQuestUpdatedPayload = {
+	dailyQuests: PlayerDailyQuestState,
+	newlyCompletedQuestIds: { string },
+}
+
+export type IndexMilestoneUnlockedPayload = {
+	milestoneId: IndexMilestoneId,
+	discoveredCount: number,
+	totalStars: number,
+}
+
+export type PlayerTitleChangedPayload = {
+	userId: number,
+	titleId: TitleId?,
+}
+
+export type PlayerCompanionChangedPayload = {
+	userId: number,
+	companionStarId: StarId?,
+}
+
+export type GlobalAnnouncementPayload = {
+	kind: GlobalAnnouncementKind,
+	title: string,
+	message: string,
+	accentColor: Color3,
+	crossServer: boolean,
+	userId: number?,
+	displayName: string?,
+	starId: StarId?,
+	mutationId: MutationId?,
+	rarity: RarityId?,
+}
+
+export type PromoCodeConfig = {
+	Code: string,
+	RewardStardust: number,
+	Active: boolean,
+	Description: string,
+}
+
+export type RedeemCodePayload = {
+	code: string,
+}
+
+export type RedeemCodeResultData = {
+	code: string,
+	stardustEarned: number,
+	newStardustTotal: number,
+	description: string,
+}
+
+return {}

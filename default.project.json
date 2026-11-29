@@ -1,0 +1,160 @@
+{
+  "name": "ASTREIA",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "$ignoreUnknownInstances": true,
+      "Shared": {
+        "$path": "src/shared"
+      },
+      "AstreiaWorld": {
+        "$path": {
+          "optional": "src/world"
+        }
+      },
+      "Remotes": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "GetPlayerProfile": {
+          "$className": "RemoteFunction"
+        },
+        "GetWorldState": {
+          "$className": "RemoteFunction"
+        },
+        "RequestCatchStart": {
+          "$className": "RemoteFunction"
+        },
+        "RequestCatchComplete": {
+          "$className": "RemoteFunction"
+        },
+        "RequestGachaRoll": {
+          "$className": "RemoteFunction"
+        },
+        "RequestBuyEquipment": {
+          "$className": "RemoteFunction"
+        },
+        "RequestEquipItem": {
+          "$className": "RemoteFunction"
+        },
+        "RequestEquipAura": {
+          "$className": "RemoteFunction"
+        },
+        "RequestSellStars": {
+          "$className": "RemoteFunction"
+        },
+        "RequestToggleStarLock": {
+          "$className": "RemoteFunction"
+        },
+        "RequestClaimDailyQuest": {
+          "$className": "RemoteFunction"
+        },
+        "RequestClaimIndexMilestone": {
+          "$className": "RemoteFunction"
+        },
+        "RequestEquipTitle": {
+          "$className": "RemoteFunction"
+        },
+        "RequestEquipCompanion": {
+          "$className": "RemoteFunction"
+        },
+        "GetLeaderboards": {
+          "$className": "RemoteFunction"
+        },
+        "GetSocialRoster": {
+          "$className": "RemoteFunction"
+        },
+        "GetMonetizationState": {
+          "$className": "RemoteFunction"
+        },
+        "RequestPromptPurchase": {
+          "$className": "RemoteFunction"
+        },
+        "RequestRedeemCode": {
+          "$className": "RemoteFunction"
+        },
+        "ProfileUpdated": {
+          "$className": "RemoteEvent"
+        },
+        "StarSpawned": {
+          "$className": "RemoteEvent"
+        },
+        "StarDespawned": {
+          "$className": "RemoteEvent"
+        },
+        "WeatherChanged": {
+          "$className": "RemoteEvent"
+        },
+        "RareDiscoveryAnnounced": {
+          "$className": "RemoteEvent"
+        },
+        "PlayerAuraChanged": {
+          "$className": "RemoteEvent"
+        },
+        "CatchCancelled": {
+          "$className": "RemoteEvent"
+        },
+        "DailyQuestUpdated": {
+          "$className": "RemoteEvent"
+        },
+        "IndexMilestoneUnlocked": {
+          "$className": "RemoteEvent"
+        },
+        "PlayerTitleChanged": {
+          "$className": "RemoteEvent"
+        },
+        "PlayerCompanionChanged": {
+          "$className": "RemoteEvent"
+        },
+        "GlobalAnnouncement": {
+          "$className": "RemoteEvent"
+        },
+        "MonetizationUpdated": {
+          "$className": "RemoteEvent"
+        }
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "$ignoreUnknownInstances": true,
+      "Server": {
+        "$path": "src/server"
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "$ignoreUnknownInstances": true,
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "$ignoreUnknownInstances": true,
+        "Client": {
+          "$path": "src/client"
+        }
+      }
+    },
+    "Workspace": {
+      "$className": "Workspace",
+      "$ignoreUnknownInstances": true,
+      "FloatingIslands": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true
+      },
+      "SpawnedStars": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true
+      }
+    },
+    "Lighting": {
+      "$className": "Lighting",
+      "$ignoreUnknownInstances": true
+    },
+    "StarterGui": {
+      "$className": "StarterGui",
+      "$ignoreUnknownInstances": true
+    },
+    "SoundService": {
+      "$className": "SoundService",
+      "$ignoreUnknownInstances": true
+    }
+  }
+}

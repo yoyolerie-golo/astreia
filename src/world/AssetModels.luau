@@ -1,0 +1,1251 @@
+--!strict
+--[[
+	ASTREIA - AssetModels (World Phase 2)
+	Procedural low-poly models + VFX for the 10 stars of Config.Stars, the
+	4 mutations of Config.Mutations, character auras and the companion spirit.
+	Usable from the server, the client and the Studio Command Bar.
+
+		local AssetModels = require(<AstreiaWorld>.AssetModels)
+
+		AssetModels.BuildStar("BorealShard", { anchored = true, mutationId = "Prismatic" }) -> Model
+		AssetModels.ApplyMutation(model, "Celestial")
+		local aura = AssetModels.AttachAura(character, "AstralSovereign")
+		aura.Update(os.clock())          -- each frame (orbiting wisps)
+		aura.Destroy()
+		local spirit = AssetModels.CreateCompanion(Color3, Color3) -> Companion
+		spirit.Update(rootCFrame, dt, os.clock())   -- each frame (client)
+		AssetModels.BuildShowcase(Vector3)          -- Studio preview row
+
+	Every part is non-colliding and CanQuery = false (never blocks raycasts).
+	Models built relative to the origin, then pivoted; PrimaryPart = "Core".
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")) :: any
+
+local AssetModels = {}
+
+type Props = { [string]: any }
+
+-- ============================================================================
+-- Helpers
+-- ============================================================================
+
+local function make(className: string, props: Props): any
+	local instance = Instance.new(className)
+	local parent = props.Parent
+	for key, value in props do
+		if key ~= "Parent" then
+			(instance :: any)[key] = value
+		end
+	end
+	if instance:IsA("BasePart") then
+		instance.Anchored = true
+		instance.CanCollide = false
+		instance.CanQuery = false
+		instance.CanTouch = false
+		instance.CastShadow = false
+		instance.Massless = true
+		instance.TopSurface = Enum.SurfaceType.Smooth
+		instance.BottomSurface = Enum.SurfaceType.Smooth
+	end
+	instance.Parent = parent
+	return instance
+end
+
+-- Spheres: uniform -> Ball part; non-uniform (ellipsoid) -> Block + SpecialMesh
+-- Sphere, because Roblox forces Ball parts to equal X/Y/Z.
+local function ball(parent: Instance, name: string, size: number | Vector3, color: Color3, cf: CFrame, material: Enum.Material?, transparency: number?): Part
+	local vec = if typeof(size) == "Vector3" then size :: Vector3 else Vector3.one * (size :: number)
+	local uniform = math.abs(vec.X - vec.Y) < 1e-3 and math.abs(vec.Y - vec.Z) < 1e-3
+	local part = make("Part", {
+		Name = name,
+		Shape = if uniform then Enum.PartType.Ball else Enum.PartType.Block,
+		Material = material or Enum.Material.Neon,
+		Color = color,
+		Transparency = transparency or 0,
+		Size = vec,
+		CFrame = cf,
+		Parent = parent,
+	})
+	if not uniform then
+		make("SpecialMesh", { MeshType = Enum.MeshType.Sphere, Parent = part })
+	end
+	return part
+end
+
+local function block(parent: Instance, className: string, name: string, size: Vector3, color: Color3, cf: CFrame, material: Enum.Material?, transparency: number?): BasePart
+	return make(className, {
+		Name = name,
+		Material = material or Enum.Material.Neon,
+		Color = color,
+		Transparency = transparency or 0,
+		Size = size,
+		CFrame = cf,
+		Parent = parent,
+	})
+end
+
+local function light(parent: Instance, color: Color3, range: number, brightness: number)
+	make("PointLight", { Color = color, Range = range, Brightness = brightness, Shadows = false, Parent = parent })
+end
+
+local function emitter(parent: Instance, props: Props): ParticleEmitter
+	local base: Props = {
+		LightEmission = 1,
+		LightInfluence = 0,
+		Lifetime = NumberRange.new(1, 2),
+		Rate = 8,
+		Speed = NumberRange.new(0.5, 1.5),
+		SpreadAngle = Vector2.new(180, 180),
+		Size = NumberSequence.new(0.25, 0),
+		Transparency = NumberSequence.new(0.1, 1),
+		Parent = parent,
+	}
+	for k, v in props do
+		base[k] = v
+	end
+	return make("ParticleEmitter", base)
+end
+
+-- Gem: diamond of 4 corner wedges up + 4 down (low-poly octahedron-ish).
+local function gem(parent: Instance, center: CFrame, width: number, height: number, topColor: Color3, bottomColor: Color3, material: Enum.Material?)
+	for i = 0, 3 do
+		local yaw = i * math.pi / 2
+		block(parent, "CornerWedgePart", "GemTop", Vector3.new(width / 2, height / 2, width / 2), topColor,
+			center * CFrame.new(0, height / 4, 0) * CFrame.Angles(0, yaw, 0) * CFrame.new(-width / 4, 0, width / 4), material)
+		block(parent, "CornerWedgePart", "GemBottom", Vector3.new(width / 2, height / 2, width / 2), bottomColor,
+			center * CFrame.new(0, -height / 4, 0) * CFrame.Angles(math.rad(180), yaw, 0) * CFrame.new(-width / 4, 0, width / 4), material)
+	end
+end
+
+-- Ring of small blocks in the XZ plane of `center`.
+local function ring(parent: Instance, center: CFrame, radius: number, count: number, size: Vector3, color: Color3, name: string?)
+	for i = 1, count do
+		local a = (i / count) * math.pi * 2
+		block(parent, "Part", name or "RingBit", size, color,
+			center * CFrame.new(math.cos(a) * radius, 0, math.sin(a) * radius) * CFrame.Angles(0, -a, 0))
+	end
+end
+
+local function newModel(name: string): (Model, Part)
+	local model = Instance.new("Model")
+	model.Name = name
+	local core = make("Part", {
+		Name = "Core",
+		Shape = Enum.PartType.Ball,
+		Transparency = 1,
+		Size = Vector3.one * 0.5,
+		CFrame = CFrame.identity,
+		Parent = model,
+	})
+	model.PrimaryPart = core
+	return model, core
+end
+
+-- Unanchors everything and welds it to the Core (for attaching to characters).
+local function weldToCore(model: Model)
+	local core = model.PrimaryPart
+	if not core then
+		return
+	end
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = false
+			if d ~= core then
+				make("WeldConstraint", { Part0 = core, Part1 = d, Parent = d })
+			end
+		end
+	end
+end
+
+-- ============================================================================
+-- 1. Star designs (one function per Config star id)
+-- ============================================================================
+
+type StarBuilder = (model: Model, core: Part, star: any) -> ()
+local O = CFrame.identity
+
+local STAR_BUILDERS: { [string]: StarBuilder } = {
+	-- Common: a small peach gem
+	DawnSpark = function(model, core, star)
+		gem(model, O, 1.1, 1.8, star.SecondaryColor, star.AuraColor)
+		ball(model, "Glow", 0.7, star.AuraColor, O)
+		emitter(core, { Color = ColorSequence.new(star.SecondaryColor), Rate = 6, Size = NumberSequence.new(0.18, 0) })
+		light(core, star.AuraColor, 8, 1)
+	end,
+
+	-- Common: three lazy motes
+	TwilightMote = function(model, core, star)
+		ball(model, "Mote", 0.75, star.AuraColor, CFrame.new(0, 0.2, 0))
+		ball(model, "Mote", 0.5, star.SecondaryColor, CFrame.new(0.65, -0.3, 0.2))
+		ball(model, "Mote", 0.4, star.SecondaryColor, CFrame.new(-0.55, -0.35, -0.3))
+		emitter(core, {
+			Color = ColorSequence.new(star.SecondaryColor),
+			Rate = 5,
+			Acceleration = Vector3.new(0, 0.8, 0),
+			Speed = NumberRange.new(0.2, 0.5),
+			Size = NumberSequence.new(0.15, 0),
+			Lifetime = NumberRange.new(2, 3),
+		})
+		light(core, star.AuraColor, 8, 0.9)
+	end,
+
+	-- Uncommon: a teardrop with falling drops
+	VesperaTear = function(model, core, star)
+		ball(model, "Drop", 1.3, star.AuraColor, CFrame.new(0, -0.3, 0))
+		for side = 0, 1 do
+			block(model, "WedgePart", "DropTip", Vector3.new(0.9, 1.2, 0.45), star.SecondaryColor,
+				CFrame.new(0, 0.75, 0) * CFrame.Angles(0, side * math.pi, 0) * CFrame.new(0, 0, 0.225))
+		end
+		ball(model, "Shell", 1.7, star.SecondaryColor, CFrame.new(0, -0.2, 0), Enum.Material.Glass, 0.7)
+		emitter(core, {
+			Color = ColorSequence.new(star.SecondaryColor),
+			Rate = 4,
+			EmissionDirection = Enum.NormalId.Bottom,
+			SpreadAngle = Vector2.new(10, 10),
+			Acceleration = Vector3.new(0, -4, 0),
+			Size = NumberSequence.new(0.2, 0.05),
+		})
+		light(core, star.AuraColor, 10, 1.1)
+	end,
+
+	-- Uncommon: an orb wrapped in three tilted wind arcs + mist
+	NimbusWhisper = function(model, core, star)
+		ball(model, "Orb", 1.1, star.AuraColor, O)
+		for k = 0, 2 do
+			local tilt = CFrame.Angles(math.rad(25 + k * 30), k * 2.1, 0)
+			for i = 1, 6 do
+				local a = (i / 8) * math.pi * 2
+				block(model, "Part", "Arc", Vector3.new(0.18, 0.18, 0.55), star.SecondaryColor,
+					tilt * CFrame.new(math.cos(a) * (1.1 + k * 0.15), 0, math.sin(a) * (1.1 + k * 0.15)) * CFrame.Angles(0, -a, 0))
+			end
+		end
+		emitter(core, {
+			Color = ColorSequence.new(star.SecondaryColor),
+			Rate = 4,
+			Size = NumberSequence.new(0.9, 1.6),
+			Transparency = NumberSequence.new(0.75, 1),
+			Speed = NumberRange.new(0.2, 0.6),
+			Lifetime = NumberRange.new(2, 3),
+		})
+		light(core, star.AuraColor, 10, 1)
+	end,
+
+	-- Rare: a tall aurora crystal shard
+	BorealShard = function(model, core, star)
+		local tilt = CFrame.Angles(0, math.rad(45), math.rad(12))
+		block(model, "Part", "Shard", Vector3.new(0.8, 2.2, 0.8), star.AuraColor, tilt)
+		block(model, "Part", "ShardGlass", Vector3.new(1.05, 2.4, 1.05), star.SecondaryColor, tilt, Enum.Material.Glass, 0.55)
+		gem(model, tilt * CFrame.new(0, 1.6, 0), 0.8, 1.2, star.SecondaryColor, star.AuraColor)
+		gem(model, tilt * CFrame.new(0, -1.6, 0), 0.8, 1.2, star.AuraColor, star.SecondaryColor)
+		block(model, "Part", "SideShard", Vector3.new(0.4, 1.2, 0.4), star.SecondaryColor, CFrame.new(0.7, -0.4, 0.2) * CFrame.Angles(0, 0.4, math.rad(-35)))
+		emitter(core, { Color = ColorSequence.new(star.AuraColor, star.SecondaryColor), Rate = 10, Size = NumberSequence.new(0.22, 0) })
+		light(core, star.AuraColor, 12, 1.3)
+	end,
+
+	-- Rare: a calm solar flame
+	SolsticeFlame = function(model, core, star)
+		ball(model, "Ember", 1.3, star.AuraColor, O)
+		ball(model, "Heart", 0.8, star.SecondaryColor, CFrame.new(0, 0.1, 0))
+		emitter(core, {
+			Name = "Flame",
+			Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, star.SecondaryColor),
+				ColorSequenceKeypoint.new(0.5, star.AuraColor),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 70, 60)),
+			}),
+			Rate = 28,
+			EmissionDirection = Enum.NormalId.Top,
+			SpreadAngle = Vector2.new(18, 18),
+			Speed = NumberRange.new(1.5, 3),
+			Lifetime = NumberRange.new(0.5, 0.9),
+			Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.6),
+				NumberSequenceKeypoint.new(0.4, 0.9),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+			Transparency = NumberSequence.new(0.2, 1),
+		})
+		emitter(core, { Name = "Embers", Color = ColorSequence.new(star.SecondaryColor), Rate = 6, Acceleration = Vector3.new(0, 2, 0) })
+		light(core, star.AuraColor, 14, 1.6)
+	end,
+
+	-- Epic: an orb inside shimmering nebula veils
+	NebulaVeil = function(model, core, star)
+		ball(model, "Orb", 1.2, star.AuraColor, O)
+		ball(model, "Veil", Vector3.new(2.6, 2.0, 2.6), star.SecondaryColor, CFrame.Angles(0.3, 0, 0.2), Enum.Material.ForceField, 0.2)
+		ball(model, "VeilOuter", Vector3.new(3.3, 2.4, 3.0), star.AuraColor, CFrame.Angles(-0.2, 0.8, 0), Enum.Material.ForceField, 0.45)
+		emitter(core, {
+			Color = ColorSequence.new(star.AuraColor, star.SecondaryColor),
+			Rate = 6,
+			Size = NumberSequence.new(1.2, 2.2),
+			Transparency = NumberSequence.new(0.7, 1),
+			Speed = NumberRange.new(0.1, 0.4),
+			Lifetime = NumberRange.new(2.5, 4),
+			RotSpeed = NumberRange.new(-20, 20),
+		})
+		emitter(core, { Color = ColorSequence.new(Color3.new(1, 1, 1)), Rate = 8, Size = NumberSequence.new(0.12, 0) })
+		light(core, star.AuraColor, 16, 1.6)
+	end,
+
+	-- Epic: a dark sun wearing a golden crown of spikes
+	EclipseCrown = function(model, core, star)
+		ball(model, "Corona", 2.3, star.AuraColor, O, Enum.Material.Neon, 0.55)
+		ball(model, "Eclipse", 1.6, Color3.fromRGB(28, 16, 40), O, Enum.Material.SmoothPlastic)
+		local crown = CFrame.Angles(math.rad(10), 0, 0)
+		for i = 1, 10 do
+			local a = (i / 10) * math.pi * 2
+			block(model, "WedgePart", "Spike", Vector3.new(0.25, 0.75, 0.45), star.SecondaryColor,
+				crown * CFrame.new(math.cos(a) * 1.15, 0.55, math.sin(a) * 1.15) * CFrame.Angles(0, -a + math.pi / 2, 0))
+		end
+		ring(model, crown * CFrame.new(0, 0.2, 0), 1.15, 18, Vector3.new(0.14, 0.14, 0.45), star.SecondaryColor, "CrownBand")
+		emitter(core, { Color = ColorSequence.new(star.AuraColor, star.SecondaryColor), Rate = 12, Speed = NumberRange.new(1, 2) })
+		light(core, star.AuraColor, 16, 1.8)
+	end,
+
+	-- Legendary: a royal five-point star with a halo and attendant stars
+	AstralSovereign = function(model, core, star)
+		for i = 0, 4 do
+			local a = i * math.pi * 2 / 5
+			-- Each point: two wedges back to back, flat in the XY plane.
+			for side = 0, 1 do
+				block(model, "WedgePart", "Point", Vector3.new(0.35, 1.5, 0.6), star.AuraColor,
+					CFrame.Angles(0, 0, a) * CFrame.new(0, 1.05, 0) * CFrame.Angles(0, math.pi / 2 + side * math.pi, 0) * CFrame.new(0, 0, 0.3))
+			end
+		end
+		ball(model, "Heart", 1.1, star.AuraColor:Lerp(Color3.new(1, 1, 1), 0.4), O)
+		ring(model, CFrame.Angles(math.rad(90), 0, 0) * CFrame.new(0, 0.3, 0), 2.1, 24, Vector3.new(0.12, 0.12, 0.4), star.SecondaryColor, "Halo")
+		for i = 1, 3 do
+			local a = i * math.pi * 2 / 3
+			ball(model, "Attendant", 0.35, star.SecondaryColor, CFrame.new(math.cos(a) * 2.6, math.sin(a * 2) * 0.4, math.sin(a) * 2.6))
+		end
+		emitter(core, { Color = ColorSequence.new(star.AuraColor, star.SecondaryColor), Rate = 16, Speed = NumberRange.new(1, 2.5) })
+		light(core, star.AuraColor, 20, 2.2)
+	end,
+
+	-- Mythic: a crystal heart beating with light
+	AstreiaHeart = function(model, core, star)
+		ball(model, "LobeL", 1.25, star.AuraColor, CFrame.new(-0.48, 0.3, 0))
+		ball(model, "LobeR", 1.25, star.AuraColor, CFrame.new(0.48, 0.3, 0))
+		block(model, "Part", "Point", Vector3.new(1.25, 1.25, 1.0), star.AuraColor, CFrame.new(0, -0.32, 0) * CFrame.Angles(0, 0, math.rad(45)))
+		ball(model, "Shell", Vector3.new(2.8, 2.6, 1.9), star.SecondaryColor, CFrame.new(0, 0.05, 0), Enum.Material.Glass, 0.65)
+		ring(model, CFrame.Angles(math.rad(75), 0, 0), 2.0, 20, Vector3.new(0.12, 0.12, 0.45), star.SecondaryColor, "Orbit")
+		ring(model, CFrame.Angles(math.rad(-60), math.rad(40), 0), 2.3, 20, Vector3.new(0.1, 0.1, 0.4), star.AuraColor, "Orbit")
+		emitter(core, {
+			Name = "Pulse",
+			Color = ColorSequence.new(star.AuraColor),
+			Rate = 1.5,
+			Speed = NumberRange.new(0),
+			Size = NumberSequence.new(1.5, 6),
+			Transparency = NumberSequence.new(0.6, 1),
+			Lifetime = NumberRange.new(1.2),
+			LockedToPart = true,
+		})
+		emitter(core, { Color = ColorSequence.new(star.AuraColor, star.SecondaryColor), Rate = 22, Speed = NumberRange.new(1.5, 3) })
+		light(core, star.AuraColor, 24, 2.6)
+	end,
+}
+
+-- Generic fallback for unknown ids.
+local function genericStar(model: Model, core: Part, star: any)
+	ball(model, "Orb", 1.2, star.AuraColor, O)
+	emitter(core, { Color = ColorSequence.new(star.SecondaryColor or star.AuraColor) })
+	light(core, star.AuraColor, 10, 1)
+end
+
+-- ============================================================================
+-- 2. Mutations
+-- ============================================================================
+
+local MUTATION_BUILDERS: { [string]: (model: Model, core: Part, mutation: any) -> () } = {
+	-- Silver halo + falling moon dust
+	Lunar = function(model, core, mutation)
+		ring(model, CFrame.Angles(math.rad(70), 0, math.rad(15)), 2.0, 22, Vector3.new(0.1, 0.1, 0.42), mutation.Color, "LunarHalo")
+		emitter(core, {
+			Name = "MoonDust",
+			Color = ColorSequence.new(mutation.Color, Color3.new(1, 1, 1)),
+			Rate = 8,
+			Acceleration = Vector3.new(0, -0.8, 0),
+			Size = NumberSequence.new(0.14, 0),
+			Lifetime = NumberRange.new(1.5, 2.5),
+		})
+	end,
+
+	-- Two crossed rune rings with floating glyph tiles
+	Astral = function(model, core, mutation)
+		ring(model, CFrame.Angles(math.rad(90), 0, 0), 2.3, 8, Vector3.new(0.45, 0.05, 0.45), mutation.Color, "Rune")
+		ring(model, CFrame.Angles(0, 0, math.rad(90)), 2.0, 8, Vector3.new(0.4, 0.05, 0.4), mutation.Color, "Rune")
+		ring(model, CFrame.identity, 2.6, 30, Vector3.new(0.06, 0.06, 0.4), mutation.Color, "RuneTrack")
+		emitter(core, {
+			Name = "Glyphs",
+			Color = ColorSequence.new(mutation.Color),
+			Rate = 6,
+			Size = NumberSequence.new(0.3, 0),
+			Rotation = NumberRange.new(0, 360),
+			RotSpeed = NumberRange.new(-120, 120),
+		})
+	end,
+
+	-- Rainbow sparkles inside a reflective prism shell
+	Prismatic = function(model, core, mutation)
+		gem(model, CFrame.identity, 3.0, 3.6, mutation.Color, Color3.fromRGB(255, 180, 240), Enum.Material.Glass)
+		for _, d in model:GetChildren() do
+			if d:IsA("BasePart") and (d.Name == "GemTop" or d.Name == "GemBottom") and d.Material == Enum.Material.Glass then
+				d.Transparency = 0.75
+				d.Reflectance = 0.3
+				d.Name = "Prism"
+			end
+		end
+		emitter(core, {
+			Name = "Rainbow",
+			Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 120, 140)),
+				ColorSequenceKeypoint.new(0.25, Color3.fromRGB(255, 220, 120)),
+				ColorSequenceKeypoint.new(0.5, Color3.fromRGB(130, 255, 170)),
+				ColorSequenceKeypoint.new(0.75, Color3.fromRGB(120, 190, 255)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 140, 255)),
+			}),
+			Rate = 14,
+			Size = NumberSequence.new(0.22, 0),
+			Speed = NumberRange.new(1, 2.5),
+		})
+	end,
+
+	-- Bigger, crowned with golden light rays
+	Celestial = function(model, core, mutation)
+		for i = 0, 5 do
+			local a = i * math.pi / 3
+			local a0 = make("Attachment", { Name = "RayStart", Parent = core })
+			local a1 = make("Attachment", {
+				Name = "RayEnd",
+				Position = Vector3.new(math.cos(a) * 4.5, math.sin(a) * 4.5, 0),
+				Parent = core,
+			})
+			make("Beam", {
+				Name = "CelestialRay",
+				Attachment0 = a0,
+				Attachment1 = a1,
+				Color = ColorSequence.new(mutation.Color, Color3.new(1, 1, 1)),
+				Transparency = NumberSequence.new(0.3, 1),
+				LightEmission = 1,
+				LightInfluence = 0,
+				Width0 = 0.7,
+				Width1 = 0.05,
+				FaceCamera = true,
+				Parent = core,
+			})
+		end
+		emitter(core, {
+			Name = "Blessing",
+			Color = ColorSequence.new(mutation.Color, Color3.new(1, 1, 1)),
+			Rate = 18,
+			Size = NumberSequence.new(0.3, 0),
+			Speed = NumberRange.new(2, 4),
+		})
+		light(core, mutation.Color, 18, 1.5)
+		model:SetAttribute("ScaleBoost", 1.25)
+	end,
+}
+
+function AssetModels.ApplyMutation(model: Model, mutationId: string)
+	local mutation = Config.MutationsById[mutationId]
+	local builder = MUTATION_BUILDERS[mutationId]
+	local core = model.PrimaryPart
+	if not mutation or not builder or not core then
+		return
+	end
+	-- Build at the model's current pivot.
+	local pivot = model:GetPivot()
+	model:PivotTo(CFrame.identity)
+	builder(model, core :: Part, mutation)
+	model:SetAttribute("MutationId", mutationId)
+	local boost = model:GetAttribute("ScaleBoost")
+	if type(boost) == "number" then
+		model:ScaleTo(model:GetScale() * boost)
+	end
+	model:PivotTo(pivot)
+end
+
+-- ============================================================================
+-- Public: stars
+-- ============================================================================
+
+export type StarOptions = {
+	anchored: boolean?, -- default true
+	scale: number?,
+	mutationId: string?,
+	cframe: CFrame?,
+	parent: Instance?,
+}
+
+function AssetModels.BuildStar(starId: string, options: StarOptions?): Model
+	local opts = options or {}
+	local star = Config.StarsById[starId]
+	local model, core = newModel("Star_" .. starId)
+	model:SetAttribute("StarId", starId)
+	if star then
+		local builder = STAR_BUILDERS[starId] or genericStar
+		builder(model, core, star)
+		local rarity = Config.RaritiesById[star.Rarity]
+		if rarity then
+			model:SetAttribute("Rarity", rarity.Id)
+		end
+	end
+	if opts.mutationId then
+		AssetModels.ApplyMutation(model, opts.mutationId)
+	end
+	if opts.scale and opts.scale ~= 1 then
+		model:ScaleTo(model:GetScale() * opts.scale)
+	end
+	if opts.anchored == false then
+		weldToCore(model)
+	end
+	if opts.cframe then
+		model:PivotTo(opts.cframe)
+	end
+	if opts.parent then
+		model.Parent = opts.parent
+	end
+	return model
+end
+
+-- ============================================================================
+-- 3. Character aura
+-- ============================================================================
+
+export type AuraHandle = {
+	Update: (t: number) -> (),
+	Destroy: () -> (),
+}
+
+local AURA_TAG = "AstreiaAuraFX"
+
+-- Star-specific signature effect at the feet / around the body.
+local function signature(starId: string, root: BasePart, star: any, tier: number, list: { Instance })
+	local feet = make("Attachment", { Name = "AuraFeet", Position = Vector3.new(0, -2.9, 0), Parent = root })
+	feet:SetAttribute(AURA_TAG, true)
+	table.insert(list, feet)
+	local colors = ColorSequence.new(star.AuraColor, star.SecondaryColor)
+
+	if starId == "SolsticeFlame" then
+		emitter(feet, {
+			Name = "FlameRing",
+			Color = ColorSequence.new(star.SecondaryColor, star.AuraColor),
+			Rate = 30,
+			EmissionDirection = Enum.NormalId.Top,
+			SpreadAngle = Vector2.new(60, 60),
+			Speed = NumberRange.new(1, 2.5),
+			Lifetime = NumberRange.new(0.4, 0.8),
+			Size = NumberSequence.new(0.5, 0),
+		})
+	elseif starId == "VesperaTear" or starId == "TwilightMote" then
+		emitter(feet, {
+			Name = "Dew",
+			Color = colors,
+			Rate = 10,
+			EmissionDirection = Enum.NormalId.Top,
+			Speed = NumberRange.new(2, 3),
+			Acceleration = Vector3.new(0, -5, 0),
+			Size = NumberSequence.new(0.18, 0),
+			SpreadAngle = Vector2.new(35, 35),
+		})
+	elseif starId == "NebulaVeil" or starId == "NimbusWhisper" then
+		emitter(feet, {
+			Name = "Mist",
+			Color = colors,
+			Rate = 6,
+			Size = NumberSequence.new(1.5, 3),
+			Transparency = NumberSequence.new(0.8, 1),
+			Speed = NumberRange.new(0.3, 0.8),
+			Lifetime = NumberRange.new(2, 3),
+		})
+	elseif starId == "EclipseCrown" or starId == "AstralSovereign" then
+		local head = make("Attachment", { Name = "AuraCrown", Position = Vector3.new(0, 3.1, 0), Parent = root })
+		head:SetAttribute(AURA_TAG, true)
+		table.insert(list, head)
+		emitter(head, {
+			Name = "Crown",
+			Color = ColorSequence.new(star.SecondaryColor),
+			Rate = 14,
+			Speed = NumberRange.new(0.2, 0.6),
+			SpreadAngle = Vector2.new(5, 180),
+			Size = NumberSequence.new(0.22, 0),
+			Lifetime = NumberRange.new(0.6, 1),
+		})
+	elseif starId == "AstreiaHeart" then
+		emitter(feet, {
+			Name = "Bloom",
+			Color = colors,
+			Rate = 2,
+			Speed = NumberRange.new(0),
+			Size = NumberSequence.new(1, 8),
+			Transparency = NumberSequence.new(0.6, 1),
+			Lifetime = NumberRange.new(1.2),
+			LockedToPart = true,
+			Orientation = Enum.ParticleOrientation.VelocityPerpendicular,
+		})
+	elseif starId == "BorealShard" then
+		emitter(feet, {
+			Name = "AuroraSteps",
+			Color = colors,
+			Rate = 12,
+			EmissionDirection = Enum.NormalId.Top,
+			Speed = NumberRange.new(3, 5),
+			SpreadAngle = Vector2.new(8, 8),
+			Size = NumberSequence.new(0.35, 0),
+			Lifetime = NumberRange.new(0.6, 1),
+		})
+	else
+		emitter(feet, { Name = "Sparks", Color = colors, Rate = 4 + tier * 2, Size = NumberSequence.new(0.2, 0) })
+	end
+end
+
+function AssetModels.AttachAura(character: Model, starId: string): AuraHandle?
+	local star = Config.StarsById[starId]
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not star or not root then
+		return nil
+	end
+	AssetModels.DetachAura(character)
+	local rarity = Config.RaritiesById[star.Rarity]
+	local tier = if rarity then rarity.AuraTier else 1
+	local created: { Instance } = {}
+	local colors = ColorSequence.new(star.AuraColor, star.SecondaryColor)
+
+	local body = make("Attachment", { Name = "AuraBody", Parent = root })
+	body:SetAttribute(AURA_TAG, true)
+	table.insert(created, body)
+	emitter(body, {
+		Name = "Motes",
+		Color = colors,
+		Rate = 5 + tier * 5,
+		Lifetime = NumberRange.new(1.2, 2.2),
+		Speed = NumberRange.new(0.4, 1.2),
+		Acceleration = Vector3.new(0, 1.6, 0),
+		Drag = 1.5,
+		Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.25, 0.18 + tier * 0.03),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+	})
+	make("PointLight", {
+		Name = "AuraLight",
+		Color = star.AuraColor,
+		Brightness = 0.5 + tier * 0.3,
+		Range = 6 + tier * 2,
+		Shadows = false,
+		Parent = body,
+	})
+	signature(starId, root, star, tier, created)
+
+	-- Orbiting wisps with trails (tier 3+)
+	type Orbiter = { a0: Attachment, a1: Attachment, phase: number }
+	local orbiters: { Orbiter } = {}
+	if tier >= 3 then
+		local count = if tier >= 5 then 3 else 2
+		for i = 1, count do
+			local a0 = make("Attachment", { Name = "Wisp" .. i, Parent = root })
+			local a1 = make("Attachment", { Name = "WispTail" .. i, Parent = root })
+			a0:SetAttribute(AURA_TAG, true)
+			a1:SetAttribute(AURA_TAG, true)
+			table.insert(created, a0)
+			table.insert(created, a1)
+			emitter(a0, { Name = "Wisp", Color = colors, Rate = 30, Speed = NumberRange.new(0), Lifetime = NumberRange.new(0.3, 0.5), Size = NumberSequence.new(0.35, 0) })
+			if tier >= 4 then
+				make("Trail", {
+					Attachment0 = a0,
+					Attachment1 = a1,
+					Color = colors,
+					LightEmission = 1,
+					LightInfluence = 0,
+					Lifetime = 0.35,
+					Transparency = NumberSequence.new(0.2, 1),
+					WidthScale = NumberSequence.new(1, 0),
+					FaceCamera = true,
+					Parent = a0,
+				})
+			end
+			table.insert(orbiters, { a0 = a0, a1 = a1, phase = (i - 1) / count * math.pi * 2 })
+		end
+	end
+
+	local radius = 2.4 + tier * 0.1
+	local speed = 1.6 + tier * 0.15
+	local handle: AuraHandle = {
+		Update = function(t: number)
+			for i, o in orbiters do
+				local angle = t * speed + o.phase
+				local pos = Vector3.new(math.cos(angle) * radius, math.sin(t * 2 + i) * 0.6, math.sin(angle) * radius)
+				o.a0.Position = pos
+				o.a1.Position = pos + Vector3.new(0, 0.25, 0)
+			end
+		end,
+		Destroy = function()
+			for _, instance in created do
+				instance:Destroy()
+			end
+			table.clear(created)
+		end,
+	}
+	return handle
+end
+
+function AssetModels.DetachAura(character: Model)
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+	for _, child in root:GetChildren() do
+		if child:GetAttribute(AURA_TAG) then
+			child:Destroy()
+		end
+	end
+end
+
+-- ============================================================================
+-- 4. Companion spirit
+-- ============================================================================
+
+export type Companion = {
+	Model: Model,
+	Update: (rootCFrame: CFrame, dt: number, t: number) -> (),
+	React: (kind: string) -> (),
+	SetColors: (main: Color3, accent: Color3) -> (),
+	Destroy: () -> (),
+}
+
+function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Instance?): Companion
+	local mainColor = main or Color3.fromRGB(150, 240, 230)
+	local accentColor = accent or Color3.fromRGB(255, 220, 160)
+	local model, core = newModel("CompanionSpirit")
+
+	-- Round glowing body + soft outer glow
+	local body = ball(model, "Body", Vector3.new(1.15, 1.05, 1.1), mainColor, O)
+	local glow = ball(model, "Aura", 1.7, mainColor, O, Enum.Material.ForceField, 0.35)
+	-- Belly highlight
+	ball(model, "Belly", Vector3.new(0.6, 0.5, 0.3), Color3.new(1, 1, 1), CFrame.new(0, -0.15, -0.42), Enum.Material.Neon, 0.25)
+	-- Eyes (look toward -Z)
+	for side = -1, 1, 2 do
+		ball(model, "Eye", Vector3.new(0.16, 0.22, 0.1), Color3.fromRGB(30, 20, 50), CFrame.new(side * 0.2, 0.12, -0.52), Enum.Material.SmoothPlastic)
+		ball(model, "EyeShine", 0.06, Color3.new(1, 1, 1), CFrame.new(side * 0.2 + 0.03, 0.17, -0.57))
+		ball(model, "Cheek", Vector3.new(0.14, 0.08, 0.05), Color3.fromRGB(255, 150, 190), CFrame.new(side * 0.33, -0.02, -0.48))
+		-- Little ears
+		block(model, "WedgePart", "Ear", Vector3.new(0.12, 0.4, 0.3), mainColor,
+			CFrame.new(side * 0.32, 0.6, 0) * CFrame.Angles(0, 0, math.rad(-side * 20)))
+	end
+	-- Antenna with a glowing star bud
+	block(model, "Part", "Antenna", Vector3.new(0.06, 0.55, 0.06), mainColor, CFrame.new(0, 0.78, 0.05) * CFrame.Angles(math.rad(-15), 0, 0))
+	local bud = ball(model, "Bud", 0.24, accentColor, CFrame.new(0, 1.07, 0.12))
+	light(bud, accentColor, 6, 1)
+	-- Tail trail
+	local t0 = make("Attachment", { Name = "TailTop", Position = Vector3.new(0, 0.12, 0.5), Parent = core })
+	local t1 = make("Attachment", { Name = "TailBottom", Position = Vector3.new(0, -0.12, 0.5), Parent = core })
+	make("Trail", {
+		Name = "Tail",
+		Attachment0 = t0,
+		Attachment1 = t1,
+		Color = ColorSequence.new(mainColor, accentColor),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Lifetime = 0.6,
+		Transparency = NumberSequence.new(0.2, 1),
+		WidthScale = NumberSequence.new(1, 0),
+		Parent = core,
+	})
+	emitter(core, { Name = "Sparkle", Color = ColorSequence.new(accentColor, mainColor), Rate = 5, Size = NumberSequence.new(0.12, 0) })
+	light(core, mainColor, 10, 1.2)
+
+	model.Parent = parent or Workspace
+
+	-- Parts animated relative to the body (built at the origin, so their
+	-- current CFrame is their local offset).
+	type AnimPart = { part: BasePart, offset: CFrame, size: Vector3, kind: string }
+	local anim: { AnimPart } = {}
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			local kind = if d.Name == "Eye" then "Eye"
+				elseif d.Name == "EyeShine" then "Shine"
+				elseif d.Name == "Body" or d.Name == "Aura" then "Breathe"
+				elseif d.Name == "Antenna" or d.Name == "Bud" then "Antenna"
+				elseif d.Name == "Ear" then "Ear"
+				else nil
+			if kind then
+				table.insert(anim, { part = d, offset = d.CFrame, size = d.Size, kind = kind })
+			end
+		end
+	end
+	local sparkle = core:FindFirstChild("Sparkle") :: ParticleEmitter?
+
+	local ANTENNA_PIVOT = CFrame.new(0, 0.5, 0.05)
+	local nextBlink = os.clock() + 2 + math.random() * 3
+	local blinkUntil = 0
+	local reaction: { kind: string, start: number }? = nil
+
+	local current: CFrame? = nil
+	local companion: Companion = {
+		Model = model,
+		Update = function(rootCFrame: CFrame, dt: number, t: number)
+			local now = os.clock()
+			-- Hover over the right shoulder, bobbing, lagging softly behind.
+			local target = rootCFrame * CFrame.new(2.3, 2.1 + math.sin(t * 2.4) * 0.35, 1.2)
+			local pos = target.Position
+			if current == nil then
+				current = target
+			end
+			local alpha = 1 - math.exp(-dt * 4.5)
+			local newPos = (current :: CFrame).Position:Lerp(pos, alpha)
+			current = CFrame.new(newPos)
+
+			-- Reactions: happy = two hops + a spin, sad = droop + little shiver.
+			local extraY, spin, droop, shiver = 0, 0, 0, 0
+			local antennaBoost = 1
+			if reaction then
+				local p = (now - reaction.start) / (if reaction.kind == "Happy" then 1.0 else 1.3)
+				if p >= 1 then
+					reaction = nil
+				elseif reaction.kind == "Happy" then
+					extraY = math.abs(math.sin(p * math.pi * 2)) * 1.1
+					spin = p * math.pi * 2
+					antennaBoost = 2.5
+				else
+					droop = math.sin(p * math.pi) * 0.45
+					shiver = math.sin(now * 40) * 0.07 * (1 - p)
+					antennaBoost = 0.3
+				end
+			end
+
+			local look = rootCFrame.LookVector
+			local tilt = CFrame.Angles(math.sin(t * 1.7) * 0.15 - droop, spin, math.sin(t * 2.1) * 0.12)
+			local cf = CFrame.lookAt(newPos, newPos + look) * CFrame.new(shiver, extraY - droop * 0.4, 0) * tilt
+			model:PivotTo(cf)
+
+			-- Blink every few seconds.
+			if now >= nextBlink then
+				blinkUntil = now + 0.14
+				nextBlink = now + 2.5 + math.random() * 3.5
+			end
+			local eyeScale = if now < blinkUntil then 0.12 elseif reaction and reaction.kind == "Happy" then 0.55 else 1
+			local breathe = 1 + math.sin(t * 2) * 0.04
+			local sway = math.sin(t * 1.8) * 0.25 * antennaBoost
+			local earWiggle = math.sin(t * 3.1) * 0.12
+
+			for _, a in anim do
+				if a.kind == "Eye" then
+					a.part.Size = Vector3.new(a.size.X, a.size.Y * eyeScale, a.size.Z)
+					a.part.CFrame = cf * a.offset
+				elseif a.kind == "Shine" then
+					a.part.Transparency = if eyeScale < 0.5 then 1 else 0
+					a.part.CFrame = cf * a.offset
+				elseif a.kind == "Breathe" then
+					a.part.Size = a.size * breathe
+					a.part.CFrame = cf * a.offset
+				elseif a.kind == "Antenna" then
+					a.part.CFrame = cf * ANTENNA_PIVOT * CFrame.Angles(0, 0, sway) * ANTENNA_PIVOT:Inverse() * a.offset
+				elseif a.kind == "Ear" then
+					local side = if a.offset.Position.X > 0 then 1 else -1
+					local base = CFrame.new(a.offset.Position - Vector3.new(0, 0.18, 0))
+					a.part.CFrame = cf * base * CFrame.Angles(0, 0, earWiggle * side) * base:Inverse() * a.offset
+				end
+			end
+		end,
+		-- "Happy" after a catch, "Sad" after a miss.
+		React = function(kind: string)
+			reaction = { kind = kind, start = os.clock() }
+			if kind == "Happy" and sparkle then
+				sparkle:Emit(20)
+			end
+		end,
+		SetColors = function(newMain: Color3, newAccent: Color3)
+			body.Color = newMain
+			glow.Color = newMain
+			bud.Color = newAccent
+			for _, d in model:GetDescendants() do
+				if d:IsA("WedgePart") and d.Name == "Ear" then
+					d.Color = newMain
+				elseif d:IsA("Part") and d.Name == "Antenna" then
+					d.Color = newMain
+				elseif d:IsA("Trail") then
+					d.Color = ColorSequence.new(newMain, newAccent)
+				elseif d:IsA("PointLight") and d.Parent == core then
+					d.Color = newMain
+				end
+			end
+		end,
+		Destroy = function()
+			model:Destroy()
+		end,
+	}
+	return companion
+end
+
+-- ============================================================================
+-- 6. Equipment: nets & lanterns (procedural, or imported Blender meshes)
+-- ============================================================================
+
+-- If the Blender FBX models are imported into ReplicatedStorage.AstreiaMeshes
+-- (one Model per file, pivot at the grip / hanging ring), they replace the
+-- procedural versions automatically.
+local NET_MESHES: { [string]: string } = {
+	StarterNet = "AstreiaNet_T1_Osier",
+	SilkweaveNet = "AstreiaNet_T2_Soie",
+	AuroraNet = "AstreiaNet_T3_Aurore",
+	AstreiaNet = "AstreiaNet_T3_Aurore",
+}
+local LANTERN_MESH = "AstreiaLantern"
+
+local function importedModel(name: string): Model?
+	local folder = ReplicatedStorage:FindFirstChild("AstreiaMeshes")
+	local source = folder and folder:FindFirstChild(name)
+	if not source or not source:IsA("Model") then
+		return nil
+	end
+	local clone = source:Clone()
+	for _, d in clone:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+			d.Massless = true
+		end
+	end
+	-- Give it a Core at the model pivot so it welds like the procedural ones.
+	local core = make("Part", {
+		Name = "Core",
+		Transparency = 1,
+		Size = Vector3.one * 0.2,
+		CFrame = clone:GetPivot(),
+		Parent = clone,
+	})
+	clone.PrimaryPart = core
+	clone:PivotTo(CFrame.identity)
+	return clone
+end
+
+-- Net: grip at the origin, handle along +Y, hoop opening facing -Z.
+function AssetModels.BuildNet(equipmentId: string): Model
+	local item = Config.EquipmentById[equipmentId] or Config.EquipmentById.StarterNet
+	local tier = item.Tier
+	local imported = importedModel(NET_MESHES[item.Id] or "")
+	if imported then
+		imported.Name = "Net_" .. item.Id
+		return imported
+	end
+
+	local model, core = newModel("Net_" .. item.Id)
+	local handleColor = if tier >= 3 then Color3.fromRGB(46, 36, 82) elseif tier == 2 then Color3.fromRGB(84, 58, 48) else Color3.fromRGB(122, 86, 66)
+	local hoopColor = if tier >= 4 then Color3.fromRGB(255, 204, 122) elseif tier == 3 then Color3.fromRGB(214, 168, 96) elseif tier == 2 then Color3.fromRGB(196, 206, 228) else Color3.fromRGB(150, 110, 80)
+	local hoopMaterial = if tier >= 2 then Enum.Material.Metal else Enum.Material.Wood
+	local handleLen = 3.2
+	local hoopR = 0.85
+	local hoopCenter = Vector3.new(0, handleLen + hoopR, 0)
+
+	make("Part", {
+		Name = "Handle",
+		Shape = Enum.PartType.Cylinder,
+		Material = Enum.Material.Wood,
+		Color = handleColor,
+		Size = Vector3.new(handleLen, 0.18, 0.18),
+		CFrame = CFrame.new(0, handleLen / 2, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Parent = model,
+	})
+	for i = 0, 2 do
+		make("Part", {
+			Name = "Grip",
+			Shape = Enum.PartType.Cylinder,
+			Material = Enum.Material.Fabric,
+			Color = item.Color,
+			Size = Vector3.new(0.1, 0.22, 0.22),
+			CFrame = CFrame.new(0, 0.35 + i * 0.16, 0) * CFrame.Angles(0, 0, math.rad(90)),
+			Parent = model,
+		})
+	end
+	-- Hoop: ring of tangent segments in the XY plane
+	local segments = 18
+	for i = 1, segments do
+		local a = (i / segments) * math.pi * 2
+		block(model, "Part", "Hoop", Vector3.new(0.13, 2 * math.pi * hoopR / segments + 0.03, 0.13), hoopColor,
+			CFrame.new(hoopCenter) * CFrame.Angles(0, 0, a) * CFrame.new(hoopR, 0, 0), hoopMaterial)
+	end
+	-- Bag: shimmering ellipsoid behind the hoop (ForceField reads as a mesh)
+	ball(model, "Bag", Vector3.new(1.6, 1.6, 2.3), item.Color, CFrame.new(hoopCenter + Vector3.new(0, -0.1, 0.95)), Enum.Material.ForceField, 0.1)
+
+	-- Tier ornaments
+	if tier == 1 then
+		ball(model, "Charm", 0.22, Color3.fromRGB(255, 204, 122), CFrame.new(hoopR * 0.7, hoopCenter.Y - hoopR * 0.8, 0))
+	elseif tier == 2 then
+		ball(model, "Moon", 0.32, Color3.fromRGB(190, 220, 255), CFrame.new(hoopCenter + Vector3.new(0, hoopR + 0.25, 0)))
+		ball(model, "MoonShade", 0.26, Color3.fromRGB(40, 36, 70), CFrame.new(hoopCenter + Vector3.new(0.1, hoopR + 0.3, -0.06)), Enum.Material.SmoothPlastic)
+	else
+		for i = 0, 5 do
+			local a = math.pi / 2 + i * math.pi / 3
+			block(model, "Part", "Crystal", Vector3.new(0.14, 0.3, 0.14), if tier >= 4 then Color3.fromRGB(255, 230, 160) else Color3.fromRGB(88, 232, 214),
+				CFrame.new(hoopCenter) * CFrame.Angles(0, 0, a) * CFrame.new(hoopR + 0.15, 0, 0) * CFrame.Angles(0, 0, math.rad(90)))
+		end
+		if tier >= 4 then
+			for i = 0, 4 do
+				block(model, "WedgePart", "CrownSpike", Vector3.new(0.1, 0.35, 0.18), Color3.fromRGB(255, 220, 140),
+					CFrame.new(hoopCenter) * CFrame.Angles(0, 0, math.pi / 2 + (i - 2) * 0.28) * CFrame.new(hoopR + 0.3, 0, 0) * CFrame.Angles(0, 0, math.rad(-90)))
+			end
+		end
+	end
+	if tier >= 2 then
+		local bag = model:FindFirstChild("Bag") :: BasePart
+		light(bag, item.Color, 6 + tier * 2, 0.6 + tier * 0.2)
+	end
+
+	-- Swing trail across the hoop (enabled during a catch swing)
+	local top = make("Attachment", { Name = "TrailTop", Position = hoopCenter + Vector3.new(0, hoopR, 0), Parent = core })
+	local bottom = make("Attachment", { Name = "TrailBottom", Position = hoopCenter - Vector3.new(0, hoopR, 0), Parent = core })
+	make("Trail", {
+		Name = "SwingTrail",
+		Attachment0 = top,
+		Attachment1 = bottom,
+		Color = ColorSequence.new(item.Color, Color3.new(1, 1, 1)),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Lifetime = 0.3,
+		Transparency = NumberSequence.new(0.3, 1),
+		Enabled = false,
+		Parent = core,
+	})
+	return model
+end
+
+-- Lantern: hangs from its ring at the origin, body below (-Y).
+function AssetModels.BuildLantern(equipmentId: string): Model
+	local item = Config.EquipmentById[equipmentId] or Config.EquipmentById.StarterLantern
+	local tier = item.Tier
+	local imported = importedModel(LANTERN_MESH)
+	if imported then
+		imported.Name = "Lantern_" .. item.Id
+		for _, d in imported:GetDescendants() do
+			if d:IsA("BasePart") and (string.find(d.Name, "Star") or string.find(d.Name, "Trim")) then
+				d.Color = item.Color
+			end
+		end
+		local glowPart = imported:FindFirstChild("Star_Neon", true)
+		if glowPart then
+			light(glowPart, item.Color, 8 + tier * 3, 1 + tier * 0.3)
+		end
+		return imported
+	end
+
+	local model, _core = newModel("Lantern_" .. item.Id)
+	local brass = Color3.fromRGB(214, 168, 96)
+	ball(model, "Ring", 0.22, brass, CFrame.new(0, -0.1, 0), Enum.Material.Metal)
+	make("Part", {
+		Name = "Cap",
+		Shape = Enum.PartType.Cylinder,
+		Material = Enum.Material.Metal,
+		Color = brass,
+		Size = Vector3.new(0.18, 0.8, 0.8),
+		CFrame = CFrame.new(0, -0.32, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Parent = model,
+	})
+	make("Part", {
+		Name = "Glass",
+		Shape = Enum.PartType.Cylinder,
+		Material = Enum.Material.Glass,
+		Color = item.Color:Lerp(Color3.new(1, 1, 1), 0.5),
+		Transparency = 0.45,
+		Size = Vector3.new(0.75, 0.66, 0.66),
+		CFrame = CFrame.new(0, -0.8, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Parent = model,
+	})
+	for i = 0, 3 do
+		local a = i * math.pi / 2 + math.pi / 4
+		block(model, "Part", "Post", Vector3.new(0.06, 0.78, 0.06), brass, CFrame.new(math.cos(a) * 0.34, -0.8, math.sin(a) * 0.34), Enum.Material.Metal)
+	end
+	local flame = ball(model, "Flame", 0.28, item.Color, CFrame.new(0, -0.8, 0))
+	light(flame, item.Color, 8 + tier * 3, 1 + tier * 0.3)
+	if tier >= 3 then
+		emitter(flame, { Color = ColorSequence.new(item.Color, Color3.new(1, 1, 1)), Rate = 4 + tier * 2, Size = NumberSequence.new(0.1, 0) })
+	end
+	make("Part", {
+		Name = "Base",
+		Shape = Enum.PartType.Cylinder,
+		Material = Enum.Material.Wood,
+		Color = Color3.fromRGB(84, 58, 48),
+		Size = Vector3.new(0.16, 0.84, 0.84),
+		CFrame = CFrame.new(0, -1.24, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Parent = model,
+	})
+	return model
+end
+
+export type EquipmentHandle = {
+	Swing: () -> (),
+	Update: (t: number) -> (),
+	Destroy: () -> (),
+}
+
+local EQUIP_TAG = "AstreiaEquipment"
+
+local function attachWeld(model: Model, part0: BasePart, c0: CFrame, parent: Instance): Weld?
+	local core = model.PrimaryPart
+	if not core then
+		return nil
+	end
+	model:PivotTo(part0.CFrame * c0)
+	weldToCore(model)
+	model.Parent = parent
+	local weld = Instance.new("Weld")
+	weld.Name = "EquipWeld"
+	weld.Part0 = part0
+	weld.Part1 = core
+	weld.C0 = c0
+	weld.Parent = core
+	return weld
+end
+
+function AssetModels.AttachEquipment(character: Model, netId: string?, lanternId: string?): EquipmentHandle
+	AssetModels.DetachEquipment(character)
+	local folder = Instance.new("Folder")
+	folder.Name = EQUIP_TAG
+	folder.Parent = character
+
+	local netWeld: Weld? = nil
+	local netBase = CFrame.identity
+	local trail: Trail? = nil
+	local grip = character:FindFirstChild("RightGripAttachment", true) :: Attachment?
+	if netId and grip and grip.Parent and grip.Parent:IsA("BasePart") then
+		local net = AssetModels.BuildNet(netId)
+		-- Handle tilted forward-up, like a resting tool.
+		netBase = grip.CFrame * CFrame.Angles(math.rad(-50), 0, 0)
+		netWeld = attachWeld(net, grip.Parent :: BasePart, netBase, folder)
+		trail = net:FindFirstChild("SwingTrail", true) :: Trail?
+	end
+
+	local lanternWeld: Weld? = nil
+	local lanternBase = CFrame.identity
+	local torso = (character:FindFirstChild("LowerTorso") or character:FindFirstChild("Torso")) :: BasePart?
+	if lanternId and torso then
+		local lantern = AssetModels.BuildLantern(lanternId)
+		lantern:ScaleTo(0.75)
+		local isR15 = torso.Name == "LowerTorso"
+		lanternBase = CFrame.new(-1.05, if isR15 then 0.15 else -0.65, -0.1)
+		lanternWeld = attachWeld(lantern, torso, lanternBase, folder)
+	end
+
+	local swinging = false
+	local handle: EquipmentHandle = {
+		Swing = function()
+			local weld = netWeld
+			if not weld or swinging then
+				return
+			end
+			swinging = true
+			task.spawn(function()
+				if trail then
+					trail.Enabled = true
+				end
+				local TweenService = game:GetService("TweenService")
+				local up = TweenService:Create(weld, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					C0 = netBase * CFrame.Angles(math.rad(-55), 0, 0),
+				})
+				up:Play()
+				up.Completed:Wait()
+				local down = TweenService:Create(weld, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+					C0 = netBase * CFrame.Angles(math.rad(70), math.rad(-20), 0),
+				})
+				down:Play()
+				down.Completed:Wait()
+				local back = TweenService:Create(weld, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { C0 = netBase })
+				back:Play()
+				back.Completed:Wait()
+				if trail then
+					trail.Enabled = false
+				end
+				swinging = false
+			end)
+		end,
+		Update = function(t: number)
+			if lanternWeld then
+				lanternWeld.C0 = lanternBase * CFrame.Angles(math.sin(t * 2.1) * 0.12, 0, math.sin(t * 1.6) * 0.1)
+			end
+		end,
+		Destroy = function()
+			folder:Destroy()
+		end,
+	}
+	return handle
+end
+
+function AssetModels.DetachEquipment(character: Model)
+	local existing = character:FindFirstChild(EQUIP_TAG)
+	if existing then
+		existing:Destroy()
+	end
+end
+
+-- ============================================================================
+-- 5. Studio showcase
+-- ============================================================================
+
+-- Builds a row of every star (plus mutated variants and a companion) on
+-- glowing pedestals so the art can be reviewed in Studio. Returns the Model.
+function AssetModels.BuildShowcase(origin: Vector3?): Model
+	local base = origin or Vector3.new(0, 64, 60)
+	local existing = Workspace:FindFirstChild("AstreiaShowcase")
+	if existing then
+		existing:Destroy()
+	end
+	local showcase = Instance.new("Model")
+	showcase.Name = "AstreiaShowcase"
+	showcase.Parent = Workspace
+
+	local spacing = 7
+	for i, star in Config.Stars do
+		local p = base + Vector3.new((i - 5.5) * spacing, 0, 0)
+		make("Part", {
+			Name = "Pedestal",
+			Shape = Enum.PartType.Cylinder,
+			Material = Enum.Material.Slate,
+			Color = Color3.fromRGB(150, 140, 190),
+			Size = Vector3.new(1, 4, 4),
+			CFrame = CFrame.new(p) * CFrame.Angles(0, 0, math.rad(90)),
+			Parent = showcase,
+		})
+		AssetModels.BuildStar(star.Id, { cframe = CFrame.new(p + Vector3.new(0, 3, 0)), parent = showcase })
+	end
+	-- Mutations on the Legendary star, one row behind
+	for i, mutation in Config.Mutations do
+		local p = base + Vector3.new((i - 2.5) * spacing * 1.4, 0, 10)
+		make("Part", {
+			Name = "Pedestal",
+			Shape = Enum.PartType.Cylinder,
+			Material = Enum.Material.Slate,
+			Color = mutation.Color,
+			Size = Vector3.new(1, 4, 4),
+			CFrame = CFrame.new(p) * CFrame.Angles(0, 0, math.rad(90)),
+			Parent = showcase,
+		})
+		AssetModels.BuildStar("BorealShard", {
+			mutationId = mutation.Id,
+			cframe = CFrame.new(p + Vector3.new(0, 3.5, 0)),
+			parent = showcase,
+		})
+	end
+	-- Equipment row (nets standing on their grip, lanterns hanging)
+	for i, item in Config.Nets do
+		local net = AssetModels.BuildNet(item.Id)
+		net:PivotTo(CFrame.new(base + Vector3.new((i - 4.5) * 4, 0.5, 20)))
+		net.Parent = showcase
+	end
+	for i, item in Config.Lanterns do
+		local lantern = AssetModels.BuildLantern(item.Id)
+		lantern:PivotTo(CFrame.new(base + Vector3.new((i - 4.5) * 4 + 18, 3, 20)))
+		lantern.Parent = showcase
+	end
+	-- Companion
+	local companion = AssetModels.CreateCompanion(nil, nil, showcase)
+	companion.Model:PivotTo(CFrame.new(base + Vector3.new(0, 4, -8)) * CFrame.Angles(0, math.pi, 0))
+	return showcase
+end
+
+return AssetModels

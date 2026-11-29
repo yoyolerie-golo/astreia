@@ -1,0 +1,38 @@
+# Roblox Studio place & model binaries
+*.rbxl
+*.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
+*.rbxm
+*.rbxmx
+
+# Rojo & Luau tooling outputs
+sourcemap.json
+build/
+dist/
+*.rojo.lock
+
+# Tooling / package caches
+Packages/
+DevPackages/
+ServerPackages/
+.rokit/
+.aftman/
+
+# Editor / IDE / OS files (Arch Linux)
+.DS_Store
+Thumbs.db
+*~
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Logs & temporary files
+*.log
+tmp/
+
+# Python / Blender caches
+__pycache__/
+*.pyc
+*.pyo

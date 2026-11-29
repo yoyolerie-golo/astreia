@@ -1,0 +1,1021 @@
+--!strict
+--[[
+	ASTREIA - Immutable Game Configuration
+	Contains rarities, 10 stars/auras, 4 mutations, 4 weather states,
+	equipment (nets & lanterns), islands, and global gameplay/gacha constants.
+	ReplicatedStorage.Shared.Config
+]]
+
+local Types = require(script.Parent.Types)
+
+export type RarityId = Types.RarityId
+export type StarId = Types.StarId
+export type MutationId = Types.MutationId
+export type WeatherId = Types.WeatherId
+export type IslandId = Types.IslandId
+export type EquipmentId = Types.EquipmentId
+export type TitleId = Types.TitleId
+export type IndexMilestoneId = Types.IndexMilestoneId
+export type DailyQuestEventType = Types.DailyQuestEventType
+export type GamepassKey = Types.GamepassKey
+export type DevProductKey = Types.DevProductKey
+export type RarityConfig = Types.RarityConfig
+export type StarConfig = Types.StarConfig
+export type MutationConfig = Types.MutationConfig
+export type WeatherConfig = Types.WeatherConfig
+export type EquipmentConfig = Types.EquipmentConfig
+export type IslandConfig = Types.IslandConfig
+export type TitleConfig = Types.TitleConfig
+export type IndexMilestoneConfig = Types.IndexMilestoneConfig
+export type DailyQuestConfig = Types.DailyQuestConfig
+export type GamepassConfig = Types.GamepassConfig
+export type DevProductConfig = Types.DevProductConfig
+
+local function deepFreeze<T>(value: T): T
+	if type(value) ~= "table" then
+		return value
+	end
+
+	local tbl = (value :: any) :: { [any]: any }
+	for _, child in pairs(tbl) do
+		if type(child) == "table" and not table.isfrozen(child) then
+			deepFreeze(child)
+		end
+	end
+
+	if not table.isfrozen(tbl) then
+		table.freeze(tbl)
+	end
+
+	return value
+end
+
+-- ============================================================================
+-- 1. Rarities (6 Tiers: Common -> Mythic)
+-- ============================================================================
+
+local Rarities: { RarityConfig } = {
+	{
+		Id = "Common",
+		DisplayName = "Commun",
+		Order = 1,
+		Color = Color3.fromRGB(205, 214, 232),
+		GlowColor = Color3.fromRGB(230, 236, 250),
+		Weight = 8200,
+		ValueMultiplier = 1.0,
+		AuraTier = 1,
+		AnnounceGlobally = false,
+	},
+	{
+		Id = "Uncommon",
+		DisplayName = "Inhabituel",
+		Order = 2,
+		Color = Color3.fromRGB(122, 214, 180),
+		GlowColor = Color3.fromRGB(168, 245, 214),
+		Weight = 1900,
+		ValueMultiplier = 1.35,
+		AuraTier = 2,
+		AnnounceGlobally = false,
+	},
+	{
+		Id = "Rare",
+		DisplayName = "Rare",
+		Order = 3,
+		Color = Color3.fromRGB(102, 178, 255),
+		GlowColor = Color3.fromRGB(158, 212, 255),
+		Weight = 430,
+		ValueMultiplier = 1.9,
+		AuraTier = 3,
+		AnnounceGlobally = false,
+	},
+	{
+		Id = "Epic",
+		DisplayName = "Épique",
+		Order = 4,
+		Color = Color3.fromRGB(192, 128, 255),
+		GlowColor = Color3.fromRGB(224, 178, 255),
+		Weight = 70,
+		ValueMultiplier = 3.0,
+		AuraTier = 4,
+		AnnounceGlobally = false,
+	},
+	{
+		Id = "Legendary",
+		DisplayName = "Légendaire",
+		Order = 5,
+		Color = Color3.fromRGB(255, 198, 92),
+		GlowColor = Color3.fromRGB(255, 232, 160),
+		Weight = 4,
+		ValueMultiplier = 6.0,
+		AuraTier = 5,
+		AnnounceGlobally = true,
+	},
+	{
+		Id = "Mythic",
+		DisplayName = "Mythique",
+		Order = 6,
+		Color = Color3.fromRGB(255, 118, 196),
+		GlowColor = Color3.fromRGB(255, 196, 245),
+		Weight = 1,
+		ValueMultiplier = 12.0,
+		AuraTier = 6,
+		AnnounceGlobally = true,
+	},
+}
+
+-- ============================================================================
+-- 2. Stars & Auras (Exactly 10 Stars from Common to Mythic)
+-- ============================================================================
+
+local Stars: { StarConfig } = {
+	-- Common (2)
+	{
+		Id = "DawnSpark",
+		DisplayName = "Éclat d'Aube",
+		Rarity = "Common",
+		Weight = 5000,
+		DisplayOdds = "1 sur 2",
+		BaseStardust = 12,
+		CatchDifficulty = 0.15,
+		MinCatchDuration = 1.8,
+		MaxCatchDuration = 10.0,
+		AuraColor = Color3.fromRGB(255, 214, 176),
+		SecondaryColor = Color3.fromRGB(255, 242, 224),
+		Biomes = { "SanctuaryIsle", "WhisperingAtoll", "CelestialSpire" },
+		PreferredWeather = "TwilightCalm",
+		Description = "Une douce étincelle née des premières lueurs rosées du crépuscule.",
+	},
+	{
+		Id = "TwilightMote",
+		DisplayName = "Luciole du Crépuscule",
+		Rarity = "Common",
+		Weight = 3200,
+		DisplayOdds = "1 sur 3",
+		BaseStardust = 18,
+		CatchDifficulty = 0.22,
+		MinCatchDuration = 2.0,
+		MaxCatchDuration = 10.5,
+		AuraColor = Color3.fromRGB(178, 196, 245),
+		SecondaryColor = Color3.fromRGB(224, 232, 255),
+		Biomes = { "SanctuaryIsle", "WhisperingAtoll" },
+		PreferredWeather = "TwilightCalm",
+		Description = "Un grain de lumière paresseux qui danse au ras des herbes argentées.",
+	},
+
+	-- Uncommon (2)
+	{
+		Id = "VesperaTear",
+		DisplayName = "Larme de Vespéra",
+		Rarity = "Uncommon",
+		Weight = 1200,
+		DisplayOdds = "1 sur 8",
+		BaseStardust = 38,
+		CatchDifficulty = 0.35,
+		MinCatchDuration = 2.4,
+		MaxCatchDuration = 12.0,
+		AuraColor = Color3.fromRGB(118, 222, 196),
+		SecondaryColor = Color3.fromRGB(176, 248, 234),
+		Biomes = { "SanctuaryIsle", "WhisperingAtoll" },
+		PreferredWeather = "TwilightCalm",
+		Description = "Une goutte de rosée stellaire cristallisée en tombant des nuages violets.",
+	},
+	{
+		Id = "NimbusWhisper",
+		DisplayName = "Souffle de Nimbus",
+		Rarity = "Uncommon",
+		Weight = 700,
+		DisplayOdds = "1 sur 14",
+		BaseStardust = 55,
+		CatchDifficulty = 0.42,
+		MinCatchDuration = 2.6,
+		MaxCatchDuration = 12.5,
+		AuraColor = Color3.fromRGB(154, 212, 255),
+		SecondaryColor = Color3.fromRGB(226, 244, 255),
+		Biomes = { "WhisperingAtoll", "CelestialSpire" },
+		PreferredWeather = "MeteorShower",
+		Description = "Un tourbillon de brume lumineuse qui fredonne au gré des vents d'altitude.",
+	},
+
+	-- Rare (2)
+	{
+		Id = "BorealShard",
+		DisplayName = "Éclat Boréal",
+		Rarity = "Rare",
+		Weight = 280,
+		DisplayOdds = "1 sur 35",
+		BaseStardust = 120,
+		CatchDifficulty = 0.55,
+		MinCatchDuration = 3.0,
+		MaxCatchDuration = 14.0,
+		AuraColor = Color3.fromRGB(88, 232, 214),
+		SecondaryColor = Color3.fromRGB(124, 152, 255),
+		Biomes = { "WhisperingAtoll", "CelestialSpire" },
+		PreferredWeather = "AuroraBorealis",
+		Description = "Un fragment d'aurore figé en cristal, vibrant d'ondes turquoise et indigo.",
+	},
+	{
+		Id = "SolsticeFlame",
+		DisplayName = "Flamme du Solstice",
+		Rarity = "Rare",
+		Weight = 150,
+		DisplayOdds = "1 sur 65",
+		BaseStardust = 185,
+		CatchDifficulty = 0.62,
+		MinCatchDuration = 3.2,
+		MaxCatchDuration = 14.5,
+		AuraColor = Color3.fromRGB(255, 164, 96),
+		SecondaryColor = Color3.fromRGB(255, 224, 138),
+		Biomes = { "SanctuaryIsle", "CelestialSpire" },
+		PreferredWeather = "MeteorShower",
+		Description = "Une braise solaire apaisée qui réchauffe les lanternes des veilleurs d'étoiles.",
+	},
+
+	-- Epic (2)
+	{
+		Id = "NebulaVeil",
+		DisplayName = "Voile de Nébuleuse",
+		Rarity = "Epic",
+		Weight = 50,
+		DisplayOdds = "1 sur 200",
+		BaseStardust = 420,
+		CatchDifficulty = 0.72,
+		MinCatchDuration = 3.6,
+		MaxCatchDuration = 16.0,
+		AuraColor = Color3.fromRGB(186, 114, 255),
+		SecondaryColor = Color3.fromRGB(255, 146, 214),
+		Biomes = { "WhisperingAtoll", "CelestialSpire" },
+		PreferredWeather = "AuroraBorealis",
+		Description = "Un ruban de poussière cosmique tissé aux confins des galaxies endormies.",
+	},
+	{
+		Id = "EclipseCrown",
+		DisplayName = "Couronne d'Éclipse",
+		Rarity = "Epic",
+		Weight = 20,
+		DisplayOdds = "1 sur 500",
+		BaseStardust = 750,
+		CatchDifficulty = 0.80,
+		MinCatchDuration = 4.0,
+		MaxCatchDuration = 16.5,
+		AuraColor = Color3.fromRGB(235, 92, 138),
+		SecondaryColor = Color3.fromRGB(255, 206, 128),
+		Biomes = { "CelestialSpire" },
+		PreferredWeather = "BloodMoon",
+		Description = "Un anneau d'or sombre né lorsque la lune embrasse l'horizon écarlate.",
+	},
+
+	-- Legendary (1)
+	{
+		Id = "AstralSovereign",
+		DisplayName = "Souveraine Astrale",
+		Rarity = "Legendary",
+		Weight = 4,
+		DisplayOdds = "1 sur 2 500",
+		BaseStardust = 2400,
+		CatchDifficulty = 0.88,
+		MinCatchDuration = 4.5,
+		MaxCatchDuration = 17.5,
+		AuraColor = Color3.fromRGB(255, 208, 102),
+		SecondaryColor = Color3.fromRGB(178, 142, 255),
+		Biomes = { "CelestialSpire", "WhisperingAtoll" },
+		PreferredWeather = "AuroraBorealis",
+		Description = "Une constellation royale descendue sur les îles flottantes, drapée d'un halo d'or stellaire.",
+	},
+
+	-- Mythic (1)
+	{
+		Id = "AstreiaHeart",
+		DisplayName = "Cœur d'Astreia",
+		Rarity = "Mythic",
+		Weight = 1,
+		DisplayOdds = "1 sur 10 000",
+		BaseStardust = 8500,
+		CatchDifficulty = 0.95,
+		MinCatchDuration = 5.0,
+		MaxCatchDuration = 18.0,
+		AuraColor = Color3.fromRGB(255, 128, 212),
+		SecondaryColor = Color3.fromRGB(132, 242, 255),
+		Biomes = { "SanctuaryIsle", "WhisperingAtoll", "CelestialSpire" },
+		PreferredWeather = "BloodMoon",
+		Description = "L'astre primordial qui maintient l'archipel d'Astreia en suspension dans le crépuscule éternel.",
+	},
+}
+
+-- ============================================================================
+-- 3. Mutations (Exactly 4 Mutations)
+-- ============================================================================
+
+local Mutations: { MutationConfig } = {
+	{
+		Id = "Lunar",
+		DisplayName = "Lunaire",
+		Chance = 0.10,
+		ValueMultiplier = 1.75,
+		Color = Color3.fromRGB(196, 218, 255),
+		BoostedByWeather = "TwilightCalm",
+		Description = "Baignée d'une clarté argentée qui apaise son éclat.",
+	},
+	{
+		Id = "Astral",
+		DisplayName = "Astrale",
+		Chance = 0.05,
+		ValueMultiplier = 2.5,
+		Color = Color3.fromRGB(154, 134, 255),
+		BoostedByWeather = "MeteorShower",
+		Description = "Entourée de runes orbitantes issues de la haute stratosphère.",
+	},
+	{
+		Id = "Prismatic",
+		DisplayName = "Prismatique",
+		Chance = 0.025,
+		ValueMultiplier = 4.0,
+		Color = Color3.fromRGB(130, 246, 232),
+		BoostedByWeather = "AuroraBorealis",
+		Description = "Réfracte toutes les nuances de l'aurore en un prisme chatoyant.",
+	},
+	{
+		Id = "Celestial",
+		DisplayName = "Céleste",
+		Chance = 0.008,
+		ValueMultiplier = 7.5,
+		Color = Color3.fromRGB(255, 214, 118),
+		BoostedByWeather = "BloodMoon",
+		Description = "Bénie par le firmament lui-même, d'une pureté presque irréelle.",
+	},
+}
+
+-- ============================================================================
+-- 4. Global Weather / Celestial Events (4 States)
+-- ============================================================================
+
+local Weathers: { WeatherConfig } = {
+	{
+		Id = "TwilightCalm",
+		DisplayName = "Crépuscule Paisible",
+		DurationSeconds = 240,
+		Weight = 50,
+		LuckMultiplier = 1.0,
+		SpawnRateMultiplier = 1.0,
+		MutationMultiplier = 1.0,
+		AtmosphereColor = Color3.fromRGB(122, 98, 168),
+		AmbientColor = Color3.fromRGB(72, 58, 108),
+		Description = "Un ciel mauve tranquille où les étoiles filantes glissent doucement vers les îles.",
+	},
+	{
+		Id = "MeteorShower",
+		DisplayName = "Pluie de Météores",
+		DurationSeconds = 150,
+		Weight = 25,
+		LuckMultiplier = 1.35,
+		SpawnRateMultiplier = 2.0,
+		MutationMultiplier = 1.4,
+		AtmosphereColor = Color3.fromRGB(178, 112, 162),
+		AmbientColor = Color3.fromRGB(102, 64, 108),
+		Description = "Les cieux s'embrasent d'une nuée d'étoiles filantes qui tombent deux fois plus vite.",
+	},
+	{
+		Id = "AuroraBorealis",
+		DisplayName = "Aurore Boréale",
+		DurationSeconds = 180,
+		Weight = 18,
+		LuckMultiplier = 1.65,
+		SpawnRateMultiplier = 1.35,
+		MutationMultiplier = 2.2,
+		AtmosphereColor = Color3.fromRGB(88, 198, 192),
+		AmbientColor = Color3.fromRGB(54, 112, 128),
+		Description = "Des voiles émeraude et turquoise ondulent au-dessus de l'archipel, favorisant les mutations.",
+	},
+	{
+		Id = "BloodMoon",
+		DisplayName = "Lune de Sang",
+		DurationSeconds = 120,
+		Weight = 7,
+		LuckMultiplier = 2.5,
+		SpawnRateMultiplier = 1.6,
+		MutationMultiplier = 3.0,
+		AtmosphereColor = Color3.fromRGB(196, 74, 106),
+		AmbientColor = Color3.fromRGB(118, 42, 68),
+		Description = "Un astre carmin veille sur Astreia, attirant les étoiles les plus rares et célestes.",
+	},
+}
+
+-- ============================================================================
+-- 5. Equipment (4 Nets + 4 Lanterns)
+-- ============================================================================
+
+local Nets: { EquipmentConfig } = {
+	{
+		Id = "StarterNet",
+		Category = "Net",
+		DisplayName = "Filet d'Osier Stellaire",
+		Tier = 1,
+		Cost = 0,
+		CatchBonus = 0.0,
+		LuckMultiplier = 1.0,
+		MutationBonus = 0.0,
+		RangeBonus = 0,
+		TimingZoneBonus = 0.0,
+		CatchSpeedMultiplier = 1.0,
+		Color = Color3.fromRGB(206, 184, 152),
+		Description = "Un filet artisanal léger, parfait pour recueillir ses premiers éclats du crépuscule.",
+	},
+	{
+		Id = "SilkweaveNet",
+		Category = "Net",
+		DisplayName = "Filet de Soie Lunaire",
+		Tier = 2,
+		Cost = 250,
+		CatchBonus = 0.12,
+		LuckMultiplier = 1.15,
+		MutationBonus = 0.05,
+		RangeBonus = 4,
+		TimingZoneBonus = 0.10,
+		CatchSpeedMultiplier = 1.12,
+		Color = Color3.fromRGB(168, 212, 255),
+		Description = "Tissé de fils d'argent souples qui stabilisent les étoiles agitées.",
+	},
+	{
+		Id = "AuroraNet",
+		Category = "Net",
+		DisplayName = "Filet Tissé d'Aurore",
+		Tier = 3,
+		Cost = 1200,
+		CatchBonus = 0.25,
+		LuckMultiplier = 1.45,
+		MutationBonus = 0.15,
+		RangeBonus = 8,
+		TimingZoneBonus = 0.22,
+		CatchSpeedMultiplier = 1.25,
+		Color = Color3.fromRGB(108, 238, 212),
+		Description = "Imprégné de lumière boréale, il élargit la fenêtre de capture et attire les astres rares.",
+	},
+	{
+		Id = "AstreiaNet",
+		Category = "Net",
+		DisplayName = "Filet du Firmament",
+		Tier = 4,
+		Cost = 5500,
+		CatchBonus = 0.40,
+		LuckMultiplier = 2.0,
+		MutationBonus = 0.30,
+		RangeBonus = 14,
+		TimingZoneBonus = 0.35,
+		CatchSpeedMultiplier = 1.45,
+		Color = Color3.fromRGB(255, 204, 122),
+		Description = "Relique des anciens gardiens d'Astreia, capable de saisir même les cœurs mythiques.",
+	},
+}
+
+local Lanterns: { EquipmentConfig } = {
+	{
+		Id = "StarterLantern",
+		Category = "Lantern",
+		DisplayName = "Lanterne de Braise Douce",
+		Tier = 1,
+		Cost = 0,
+		CatchBonus = 0.0,
+		LuckMultiplier = 1.0,
+		MutationBonus = 0.0,
+		RangeBonus = 0,
+		TimingZoneBonus = 0.0,
+		CatchSpeedMultiplier = 1.0,
+		Color = Color3.fromRGB(255, 204, 148),
+		Description = "Une petite lanterne chaleureuse qui éclaire vos pas entre les îles flottantes.",
+	},
+	{
+		Id = "AmberLantern",
+		Category = "Lantern",
+		DisplayName = "Lanterne d'Ambre Crépusculaire",
+		Tier = 2,
+		Cost = 300,
+		CatchBonus = 0.05,
+		LuckMultiplier = 1.25,
+		MutationBonus = 0.10,
+		RangeBonus = 6,
+		TimingZoneBonus = 0.05,
+		CatchSpeedMultiplier = 1.05,
+		Color = Color3.fromRGB(255, 174, 92),
+		Description = "Sa flamme dorée attire les étoiles inhabituelles et dévoile leur aura de plus loin.",
+	},
+	{
+		Id = "PrismLantern",
+		Category = "Lantern",
+		DisplayName = "Lanterne Prismatique",
+		Tier = 3,
+		Cost = 1500,
+		CatchBonus = 0.12,
+		LuckMultiplier = 1.60,
+		MutationBonus = 0.25,
+		RangeBonus = 12,
+		TimingZoneBonus = 0.10,
+		CatchSpeedMultiplier = 1.12,
+		Color = Color3.fromRGB(194, 142, 255),
+		Description = "Ses facettes de cristal éveillent les mutations prismatiques lors de la capture.",
+	},
+	{
+		Id = "CelestialLantern",
+		Category = "Lantern",
+		DisplayName = "Lanterne du Zénith",
+		Tier = 4,
+		Cost = 6500,
+		CatchBonus = 0.20,
+		LuckMultiplier = 2.25,
+		MutationBonus = 0.45,
+		RangeBonus = 20,
+		TimingZoneBonus = 0.15,
+		CatchSpeedMultiplier = 1.20,
+		Color = Color3.fromRGB(255, 144, 214),
+		Description = "Renferme une miniature d'étoile éternelle qui démultiplie la chance et les mutations célestes.",
+	},
+}
+
+-- ============================================================================
+-- 6. Floating Islands (3 Named Islands)
+-- ============================================================================
+
+local Islands: { IslandConfig } = {
+	{
+		Id = "SanctuaryIsle",
+		DisplayName = "Île du Sanctuaire",
+		Center = Vector3.new(0, 60, 0),
+		Radius = 90,
+		SpawnWeight = 45,
+		Description = "Le havre central de l'archipel, bordé de lanternes suspendues et de ponts de bois.",
+	},
+	{
+		Id = "WhisperingAtoll",
+		DisplayName = "Atoll des Murmures",
+		Center = Vector3.new(220, 95, -160),
+		Radius = 75,
+		SpawnWeight = 35,
+		Description = "Un anneau d'îlots cristallins où les brises portent l'écho des aurores boréales.",
+	},
+	{
+		Id = "CelestialSpire",
+		DisplayName = "Flèche Céleste",
+		Center = Vector3.new(-210, 140, -240),
+		Radius = 65,
+		SpawnWeight = 20,
+		Description = "Le sommet le plus proche du firmament, refuge privilégié des étoiles épiques et légendaires.",
+	},
+}
+
+-- ============================================================================
+-- 7. Titles, Index Milestones & Daily Quests (V2)
+-- ============================================================================
+
+local Titles: { TitleConfig } = {
+	{
+		Id = "NoviceWatcher",
+		DisplayName = "Veilleur Débutant",
+		Color = Color3.fromRGB(214, 224, 245),
+		GlowColor = Color3.fromRGB(172, 192, 232),
+		Description = "Remis à tout voyageur qui pose le pied sur les îles flottantes d'Astreia.",
+	},
+	{
+		Id = "TwilightObserver",
+		DisplayName = "Observateur du Crépuscule",
+		Color = Color3.fromRGB(154, 220, 255),
+		GlowColor = Color3.fromRGB(108, 176, 248),
+		Description = "Décerné aux veilleurs ayant catalogué au moins 25 % des étoiles du Codex.",
+	},
+	{
+		Id = "AstralCartographer",
+		DisplayName = "Cartographe Astral",
+		Color = Color3.fromRGB(204, 148, 255),
+		GlowColor = Color3.fromRGB(168, 108, 255),
+		Description = "Honoré pour avoir cartographié la moitié de la voûte céleste d'Astreia.",
+	},
+	{
+		Id = "CelestialArchivist",
+		DisplayName = "Archiviste Céleste",
+		Color = Color3.fromRGB(255, 152, 224),
+		GlowColor = Color3.fromRGB(142, 242, 255),
+		Description = "Titre suprême réservé à ceux qui ont découvert l'intégralité du Codex stellaire.",
+	},
+	{
+		Id = "GoldenVIP",
+		DisplayName = "Gardien Doré",
+		Color = Color3.fromRGB(255, 214, 102),
+		GlowColor = Color3.fromRGB(255, 238, 168),
+		Description = "Emblème lumineux des mécènes et gardiens dorés de l'archipel d'Astreia.",
+	},
+}
+
+local IndexMilestones: { IndexMilestoneConfig } = {
+	{
+		Id = "Index25",
+		ThresholdPercent = 25,
+		RequiredStars = 3,
+		DisplayName = "Aube du Codex",
+		RewardStardust = 350,
+		RewardTitleId = "TwilightObserver",
+		LuckMultiplier = 1.10,
+		MutationBonus = 0.0,
+		Description = "Découvrez 3 étoiles distinctes pour éveiller un premier lien permanent avec le firmament.",
+	},
+	{
+		Id = "Index50",
+		ThresholdPercent = 50,
+		RequiredStars = 5,
+		DisplayName = "Atlas Crépusculaire",
+		RewardStardust = 1000,
+		RewardTitleId = "AstralCartographer",
+		LuckMultiplier = 1.25,
+		MutationBonus = 0.08,
+		Description = "Découvrez 5 étoiles distinctes pour renforcer durablement votre chance et vos mutations.",
+	},
+	{
+		Id = "Index100",
+		ThresholdPercent = 100,
+		RequiredStars = 10,
+		DisplayName = "Voûte Complète d'Astreia",
+		RewardStardust = 3500,
+		RewardTitleId = "CelestialArchivist",
+		LuckMultiplier = 1.50,
+		MutationBonus = 0.20,
+		Description = "Complétez les 10 étoiles du Codex pour recevoir la bénédiction permanente d'Astreia.",
+	},
+}
+
+local DailyQuests: { DailyQuestConfig } = {
+	{
+		Id = "DailyCatch5",
+		Title = "Moisson du Crépuscule",
+		Description = "Capturez 5 étoiles filantes sur l'archipel.",
+		EventType = "Catch",
+		Target = 5,
+		RewardStardust = 250,
+	},
+	{
+		Id = "DailyPerfect3",
+		Title = "Main de Velours",
+		Description = "Réussissez 3 captures parfaites avec votre filet.",
+		EventType = "PerfectCatch",
+		Target = 3,
+		RewardStardust = 400,
+	},
+	{
+		Id = "DailyRare2",
+		Title = "Chasseur d'Éclats Rares",
+		Description = "Capturez 2 étoiles de rareté Rare ou supérieure.",
+		EventType = "CatchRarePlus",
+		Target = 2,
+		RewardStardust = 500,
+	},
+	{
+		Id = "DailyMutated1",
+		Title = "Alchimie Stellaire",
+		Description = "Capturez 1 étoile portant une mutation.",
+		EventType = "CatchMutated",
+		Target = 1,
+		RewardStardust = 450,
+	},
+	{
+		Id = "DailyGacha3",
+		Title = "Appel des Constellations",
+		Description = "Effectuez 3 tirages d'auras au sanctuaire Gacha.",
+		EventType = "GachaRoll",
+		Target = 3,
+		RewardStardust = 300,
+	},
+	{
+		Id = "DailyComet1",
+		Title = "Éclat de Comète",
+		Description = "Récoltez 1 noyau ou fragment de comète stellaire.",
+		EventType = "CometHarvest",
+		Target = 1,
+		RewardStardust = 450,
+	},
+}
+
+-- ============================================================================
+-- 8. Monetization (Gamepasses, Developer Products & Social Constants - V2 Phase 6)
+-- ============================================================================
+
+local Gamepasses: { GamepassConfig } = {
+	{
+		Key = "DoubleLuck",
+		AssetId = 0,
+		DisplayName = "Chance x2",
+		PriceRobux = 249,
+		Description = "Double de façon permanente votre chance lors des captures d'étoiles et des tirages Gacha.",
+		LuckMultiplier = 2.0,
+	},
+	{
+		Key = "VIPGolden",
+		AssetId = 0,
+		DisplayName = "VIP • Gardien Doré",
+		PriceRobux = 399,
+		Description = "Confère le titre exclusif Gardien Doré, un bonus de chance x1,25 et +25 emplacements dans le sac stellaire.",
+		LuckMultiplier = 1.25,
+		ExtraInventorySlots = 25,
+		RewardTitleId = "GoldenVIP",
+	},
+	{
+		Key = "ExtraStorage50",
+		AssetId = 0,
+		DisplayName = "Sac Stellaire +50",
+		PriceRobux = 149,
+		Description = "Agrandit définitivement votre sac d'étoiles de 50 emplacements supplémentaires.",
+		ExtraInventorySlots = 50,
+	},
+	{
+		Key = "AutoRollGacha",
+		AssetId = 0,
+		DisplayName = "Auto-Roll Gacha",
+		PriceRobux = 199,
+		Description = "Débloque le mode de tirage automatique continu au sanctuaire Gacha.",
+		UnlocksAutoRoll = true,
+	},
+}
+
+local DevProducts: { DevProductConfig } = {
+	{
+		Key = "ServerMeteorShower",
+		ProductId = 0,
+		DisplayName = "Pluie de Météores (Serveur)",
+		PriceRobux = 99,
+		Description = "Déclenche ou place en file une Pluie de Météores pour tout le serveur et offre 1 tirage Gacha gratuit.",
+		TriggerWeatherId = "MeteorShower",
+		BonusFreeRolls = 1,
+	},
+	{
+		Key = "ServerAuroraBorealis",
+		ProductId = 0,
+		DisplayName = "Aurore Boréale (Serveur)",
+		PriceRobux = 149,
+		Description = "Invoque une Aurore Boréale sur tout le serveur (mutations accrues) et offre 1 tirage Gacha gratuit.",
+		TriggerWeatherId = "AuroraBorealis",
+		BonusFreeRolls = 1,
+	},
+	{
+		Key = "ServerBloodMoon",
+		ProductId = 0,
+		DisplayName = "Lune de Sang (Serveur)",
+		PriceRobux = 249,
+		Description = "Invoque la légendaire Lune de Sang pour tout le serveur (chance x2,5, mutations x3) et offre 2 tirages Gacha gratuits.",
+		TriggerWeatherId = "BloodMoon",
+		BonusFreeRolls = 2,
+	},
+	{
+		Key = "StardustPouchSmall",
+		ProductId = 0,
+		DisplayName = "Bourse de Stardust (1 500)",
+		PriceRobux = 79,
+		Description = "Accorde immédiatement 1 500 Stardust pour vos équipements et tirages d'auras.",
+		GrantStardust = 1500,
+	},
+	{
+		Key = "StardustPouchLarge",
+		ProductId = 0,
+		DisplayName = "Coffre de Stardust (5 000)",
+		PriceRobux = 199,
+		Description = "Accorde immédiatement 5 000 Stardust dans votre réserve stellaire.",
+		GrantStardust = 5000,
+	},
+}
+
+local Social = {
+	FriendLuckPerFriend = 0.05,
+	MaxFriendLuckBonus = 0.20,
+	MaxQueuedWeatherEvents = 5,
+}
+
+-- ============================================================================
+-- 9. Global Gameplay & Gacha Constants
+-- ============================================================================
+
+local Gameplay = {
+	SchemaVersion = 2,
+	BaseCatchRange = 24,
+	MaxActiveStars = 18,
+	StarLifetimeSeconds = 75,
+	BaseSpawnIntervalSeconds = 6,
+	CatchCooldownSeconds = 1.0,
+	CatchDurationToleranceSeconds = 2.5,
+	PerfectAccuracyThreshold = 0.90,
+	PerfectAccuracyBonusMultiplier = 1.25,
+	MaxInventoryStars = 200,
+	ProfileAutoSaveIntervalSeconds = 120,
+	PreferredWeatherStarWeightMultiplier = 1.75,
+	WeatherMutationBoostMultiplier = 2.0,
+	DailyQuestsPerDay = 3,
+	DailyAllCompletedBonusStardust = 500,
+}
+
+local Gacha = {
+	SingleRollCost = 100,
+	MultiRollCount = 10,
+	MultiRollCost = 900,
+	PityThreshold = 50, -- Guaranteed Epic or better
+	HardPityThreshold = 200, -- Guaranteed Legendary or better
+	RollCooldownSeconds = 1.2,
+	DuplicateAuraStardustRefundRatio = 0.35,
+}
+
+-- ============================================================================
+-- 9B. Launch & Community Promo Codes (Redeemed once per player)
+-- ============================================================================
+
+local PromoCodes: { Types.PromoCodeConfig } = {
+	{
+		Code = "ASTREIA2026",
+		RewardStardust = 500,
+		Active = true,
+		Description = "Code de lancement d'Astreia (+500 Stardust).",
+	},
+	{
+		Code = "TWILIGHT",
+		RewardStardust = 300,
+		Active = true,
+		Description = "Bienvenue sous le crépuscule d'Astreia (+300 Stardust).",
+	},
+	{
+		Code = "STARWATCHER",
+		RewardStardust = 250,
+		Active = true,
+		Description = "Offrande des veilleurs d'étoiles (+250 Stardust).",
+	},
+	{
+		Code = "METEOR",
+		RewardStardust = 400,
+		Active = true,
+		Description = "Célébration de la Pluie de Météores (+400 Stardust).",
+	},
+}
+
+-- ============================================================================
+-- 10. O(1) Lookup Maps
+-- ============================================================================
+
+local RaritiesById: { [RarityId]: RarityConfig } = {}
+for _, rarity in ipairs(Rarities) do
+	RaritiesById[rarity.Id] = rarity
+end
+
+local StarsById: { [StarId]: StarConfig } = {}
+for _, star in ipairs(Stars) do
+	StarsById[star.Id] = star
+end
+
+local MutationsById: { [MutationId]: MutationConfig } = {}
+for _, mutation in ipairs(Mutations) do
+	MutationsById[mutation.Id] = mutation
+end
+
+local WeathersById: { [WeatherId]: WeatherConfig } = {}
+for _, weather in ipairs(Weathers) do
+	WeathersById[weather.Id] = weather
+end
+
+local EquipmentById: { [EquipmentId]: EquipmentConfig } = {}
+for _, net in ipairs(Nets) do
+	EquipmentById[net.Id] = net
+end
+for _, lantern in ipairs(Lanterns) do
+	EquipmentById[lantern.Id] = lantern
+end
+
+local IslandsById: { [IslandId]: IslandConfig } = {}
+for _, island in ipairs(Islands) do
+	IslandsById[island.Id] = island
+end
+
+local TitlesById: { [TitleId]: TitleConfig } = {}
+for _, title in ipairs(Titles) do
+	TitlesById[title.Id] = title
+end
+
+local IndexMilestonesById: { [IndexMilestoneId]: IndexMilestoneConfig } = {}
+for _, milestone in ipairs(IndexMilestones) do
+	IndexMilestonesById[milestone.Id] = milestone
+end
+
+local DailyQuestsById: { [string]: DailyQuestConfig } = {}
+for _, quest in ipairs(DailyQuests) do
+	DailyQuestsById[quest.Id] = quest
+end
+
+local GamepassesByKey: { [GamepassKey]: GamepassConfig } = {}
+for _, gamepass in ipairs(Gamepasses) do
+	GamepassesByKey[gamepass.Key] = gamepass
+end
+
+local DevProductsByKey: { [DevProductKey]: DevProductConfig } = {}
+for _, product in ipairs(DevProducts) do
+	DevProductsByKey[product.Key] = product
+end
+
+local PromoCodesByCode: { [string]: Types.PromoCodeConfig } = {}
+for _, promo in ipairs(PromoCodes) do
+	PromoCodesByCode[string.upper(promo.Code)] = promo
+end
+
+-- ============================================================================
+-- Pure Helper Functions
+-- ============================================================================
+
+local function CalculateStarStardustValue(
+	starId: StarId,
+	mutationId: MutationId?,
+	isPerfectCatch: boolean?
+): number
+	local star = StarsById[starId]
+	if not star then
+		return 0
+	end
+
+	local rarity = RaritiesById[star.Rarity]
+	local value = star.BaseStardust * (if rarity then rarity.ValueMultiplier else 1)
+
+	if mutationId then
+		local mutation = MutationsById[mutationId]
+		if mutation then
+			value *= mutation.ValueMultiplier
+		end
+	end
+
+	if isPerfectCatch then
+		value *= Gameplay.PerfectAccuracyBonusMultiplier
+	end
+
+	return math.max(1, math.floor(value + 0.5))
+end
+
+local function GetCombinedEquipmentStats(
+	netId: EquipmentId,
+	lanternId: EquipmentId
+): {
+	CatchBonus: number,
+	LuckMultiplier: number,
+	MutationBonus: number,
+	CatchRange: number,
+	TimingZoneBonus: number,
+	CatchSpeedMultiplier: number,
+}
+	local net = EquipmentById[netId] or EquipmentById.StarterNet
+	local lantern = EquipmentById[lanternId] or EquipmentById.StarterLantern
+
+	return {
+		CatchBonus = net.CatchBonus + lantern.CatchBonus,
+		LuckMultiplier = net.LuckMultiplier * lantern.LuckMultiplier,
+		MutationBonus = net.MutationBonus + lantern.MutationBonus,
+		CatchRange = Gameplay.BaseCatchRange + net.RangeBonus + lantern.RangeBonus,
+		TimingZoneBonus = net.TimingZoneBonus + lantern.TimingZoneBonus,
+		CatchSpeedMultiplier = net.CatchSpeedMultiplier * lantern.CatchSpeedMultiplier,
+	}
+end
+
+-- ============================================================================
+-- Export Frozen Config Table
+-- ============================================================================
+
+local Config = {
+	Rarities = Rarities,
+	RaritiesById = RaritiesById,
+
+	Stars = Stars,
+	StarsById = StarsById,
+
+	Mutations = Mutations,
+	MutationsById = MutationsById,
+
+	Weathers = Weathers,
+	WeathersById = WeathersById,
+
+	Nets = Nets,
+	Lanterns = Lanterns,
+	EquipmentById = EquipmentById,
+
+	Islands = Islands,
+	IslandsById = IslandsById,
+
+	Titles = Titles,
+	TitlesById = TitlesById,
+
+	IndexMilestones = IndexMilestones,
+	IndexMilestonesById = IndexMilestonesById,
+
+	DailyQuests = DailyQuests,
+	DailyQuestsById = DailyQuestsById,
+
+	Gamepasses = Gamepasses,
+	GamepassesByKey = GamepassesByKey,
+
+	DevProducts = DevProducts,
+	DevProductsByKey = DevProductsByKey,
+
+	Social = Social,
+
+	Gameplay = Gameplay,
+	Gacha = Gacha,
+
+	PromoCodes = PromoCodes,
+	PromoCodesByCode = PromoCodesByCode,
+
+	CalculateStarStardustValue = CalculateStarStardustValue,
+	GetCombinedEquipmentStats = GetCombinedEquipmentStats,
+}
+
+return deepFreeze(Config)

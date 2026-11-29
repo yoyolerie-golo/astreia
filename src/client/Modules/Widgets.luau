@@ -1,0 +1,252 @@
+--!strict
+--[[
+	ASTREIA - Shared widgets (Phase 3)
+		Widgets.starOrb(parent, star, size, { silhouette = true })
+		Widgets.button({ text, color, size, ... })  -> TextButton (call UIUtil.bindButton)
+		Widgets.chip(parent, text, color)
+		Widgets.stardustTag(parent, amount)      -- gold orb + number, for prices
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Theme = require(script.Parent.Theme)
+local UIUtil = require(script.Parent.UIUtil)
+
+local create = UIUtil.create
+local Colors = Theme.Colors
+
+local Widgets = {}
+
+local SILHOUETTE = Color3.fromRGB(10, 7, 22)
+
+-- Small four-point sparkle (two crossed bars).
+function Widgets.sparkle(parent: Instance, sizeScale: number, color: Color3, z: number): Frame
+	local holder: Frame = create("Frame", {
+		Name = "Sparkle",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(sizeScale, sizeScale),
+		ZIndex = z,
+		Parent = parent,
+	})
+	for _, rotation in { 0, 90 } do
+		create("Frame", {
+			BackgroundColor3 = color,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(1, 0.14),
+			Rotation = rotation,
+			ZIndex = z,
+			Parent = holder,
+		}, { UIUtil.corner(UDim.new(1, 0)) })
+	end
+	return holder
+end
+
+--[[
+	A star "portrait": glowing orb in AuraColor -> SecondaryColor with a sparkle,
+	ringed by its rarity colour. silhouette = black shape with a faint rim,
+	used for undiscovered entries in the Constellation Index.
+]]
+function Widgets.starOrb(parent: Instance, star: any, size: number, opts: { silhouette: boolean?, z: number? }?): Frame
+	local silhouette = opts ~= nil and opts.silhouette == true
+	local z = (opts and opts.z) or 5
+	local rarity = Config.RaritiesById[star.Rarity]
+	local rarityColor = if rarity then rarity.Color else Colors.Stroke
+
+	local holder: Frame = create("Frame", {
+		Name = "StarOrb",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(size, size),
+		ZIndex = z,
+		Parent = parent,
+	})
+
+	-- Halo
+	create("Frame", {
+		Name = "Halo",
+		BackgroundColor3 = if silhouette then SILHOUETTE else star.AuraColor,
+		BackgroundTransparency = if silhouette then 0.6 else 0.75,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1.25, 1.25),
+		ZIndex = z,
+		Parent = holder,
+	}, {
+		UIUtil.corner(UDim.new(1, 0)),
+		create("UIGradient", {
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.2),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+			Rotation = 90,
+		}),
+	})
+
+	local core: Frame = create("Frame", {
+		Name = "Core",
+		BackgroundColor3 = if silhouette then SILHOUETTE else Color3.new(1, 1, 1),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.82, 0.82),
+		ZIndex = z + 1,
+		Parent = holder,
+	}, {
+		UIUtil.corner(UDim.new(1, 0)),
+		create("UIStroke", {
+			Color = if silhouette then Colors.StrokeSoft else rarityColor,
+			Thickness = Theme.STROKE,
+			Transparency = if silhouette then 0.55 else 0.05,
+		}),
+	})
+	if not silhouette then
+		create("UIGradient", {
+			Color = ColorSequence.new(star.SecondaryColor, star.AuraColor),
+			Rotation = 45,
+			Parent = core,
+		})
+	end
+
+	Widgets.sparkle(core, 0.55, if silhouette then Color3.fromRGB(28, 22, 48) else Color3.new(1, 1, 1), z + 2)
+
+	if silhouette then
+		create("TextLabel", {
+			Name = "Unknown",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 1),
+			FontFace = Theme.Fonts.Title,
+			Text = "?",
+			TextColor3 = Colors.InkMuted,
+			TextTransparency = 0.3,
+			TextSize = math.floor(size * 0.38),
+			ZIndex = z + 3,
+			Parent = core,
+		})
+	end
+
+	return holder
+end
+
+export type ButtonOptions = {
+	text: string,
+	color: Color3?,
+	textColor: Color3?,
+	size: Vector2?,
+	position: UDim2?,
+	anchor: Vector2?,
+	parent: Instance?,
+	z: number?,
+	layoutOrder: number?,
+	textSize: number?,
+}
+
+-- Solid pill button with the same depth stack as panels.
+function Widgets.button(o: ButtonOptions): TextButton
+	local size = o.size or Vector2.new(160, 44)
+	local color = o.color or Colors.PanelHover
+	local z = o.z or 5
+	local button: TextButton = create("TextButton", {
+		Name = "Button",
+		BackgroundColor3 = color,
+		AutoButtonColor = false,
+		AnchorPoint = o.anchor or Vector2.zero,
+		Position = o.position or UDim2.fromOffset(0, 0),
+		Size = UDim2.fromOffset(size.X, size.Y),
+		FontFace = Theme.Fonts.BodyBold,
+		Text = o.text,
+		TextColor3 = o.textColor or Colors.Ink,
+		TextSize = o.textSize or 17,
+		LayoutOrder = o.layoutOrder or 0,
+		ZIndex = z,
+	}, {
+		UIUtil.corner(UDim.new(0, 12)),
+		UIUtil.stroke(color:Lerp(Color3.new(1, 1, 1), 0.35), 0.2),
+		create("UIGradient", {
+			Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(200, 200, 210)),
+			Rotation = 90,
+		}),
+	})
+	if o.parent then
+		button.Parent = o.parent
+	end
+	return button
+end
+
+-- Greys a button out (or back) without destroying its colour.
+function Widgets.setEnabled(button: GuiButton, enabled: boolean)
+	button.Active = enabled
+	button.AutoButtonColor = false
+	button.BackgroundTransparency = if enabled then 0 else 0.55
+	if button:IsA("TextButton") then
+		button.TextTransparency = if enabled then 0 else 0.45
+	end
+	button:SetAttribute("Disabled", not enabled)
+end
+
+function Widgets.chip(parent: Instance, text: string, color: Color3, order: number?, z: number?): TextLabel
+	return create("TextLabel", {
+		Name = "Chip",
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.78,
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 22),
+		FontFace = Theme.Fonts.BodyBold,
+		Text = text,
+		TextColor3 = color,
+		TextSize = 13,
+		LayoutOrder = order or 0,
+		ZIndex = z or 6,
+		Parent = parent,
+	}, { UIUtil.corner(UDim.new(1, 0)), UIUtil.padding(0, 9), UIUtil.stroke(color, 0.4) })
+end
+
+-- Gold orb + amount, laid out horizontally (AutomaticSize X).
+function Widgets.stardustTag(parent: Instance, amount: number, textSize: number?, z: number?): Frame
+	local zi = z or 6
+	local row: Frame = create("Frame", {
+		Name = "StardustTag",
+		BackgroundTransparency = 1,
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, (textSize or 16) + 4),
+		ZIndex = zi,
+		Parent = parent,
+	}, {
+		create("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0, 5),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+	local orbSize = math.floor((textSize or 16) * 0.8)
+	create("Frame", {
+		Name = "Orb",
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		Size = UDim2.fromOffset(orbSize, orbSize),
+		LayoutOrder = 1,
+		ZIndex = zi,
+		Parent = row,
+	}, {
+		UIUtil.corner(UDim.new(1, 0)),
+		create("UIGradient", { Color = ColorSequence.new(Colors.StardustGlow, Colors.Stardust), Rotation = 45 }),
+	})
+	create("TextLabel", {
+		Name = "Amount",
+		BackgroundTransparency = 1,
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, (textSize or 16) + 4),
+		FontFace = Theme.Fonts.Number,
+		Text = UIUtil.formatNumber(amount),
+		TextColor3 = Colors.Stardust,
+		TextSize = textSize or 16,
+		LayoutOrder = 2,
+		ZIndex = zi,
+		Parent = row,
+	})
+	return row
+end
+
+return Widgets
