@@ -388,7 +388,7 @@ local function createCometModel(
 	titleLabel.Size = UDim2.new(1, 0, 0.55, 0)
 	titleLabel.Position = UDim2.fromScale(0, 0)
 	titleLabel.Font = Enum.Font.GothamBold
-	titleLabel.Text = "☄ Comète d'Astreia"
+	titleLabel.Text = "Comète d'Astreia"
 	titleLabel.TextColor3 = Color3.fromRGB(255, 244, 214)
 	titleLabel.TextStrokeColor3 = Color3.fromRGB(24, 18, 42)
 	titleLabel.TextStrokeTransparency = 0.25

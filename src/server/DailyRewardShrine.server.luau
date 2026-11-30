@@ -851,7 +851,7 @@ local function buildDailyRewardShrine()
 	titleLabel.Position = UDim2.new(0, 8, 0, 5)
 	titleLabel.BackgroundTransparency = 1
 	titleLabel.Font = Enum.Font.GothamBold
-	titleLabel.Text = "✦ Offrande Quotidienne"
+	titleLabel.Text = "Offrande Quotidienne"
 	titleLabel.TextColor3 = NEON_GOLD_COLOR
 	titleLabel.TextSize = 18
 	titleLabel.TextXAlignment = Enum.TextXAlignment.Center

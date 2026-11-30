@@ -504,7 +504,7 @@ local function buildCampfireStructure(): (Model, Vector3)
 	titleLabel.Size = UDim2.new(1, 0, 0.52, 0)
 	titleLabel.Position = UDim2.fromScale(0, 0)
 	titleLabel.Font = Enum.Font.GothamBold
-	titleLabel.Text = "✦ Feu du Crépuscule"
+	titleLabel.Text = "Feu du Crépuscule"
 	titleLabel.TextColor3 = Color3.fromRGB(255, 224, 166)
 	titleLabel.TextStrokeColor3 = Color3.fromRGB(28, 20, 40)
 	titleLabel.TextStrokeTransparency = 0.3

@@ -261,7 +261,7 @@ local function updateOverheadOnHead(player: Player, head: BasePart)
 	end
 
 	if titleCfg then
-		titleLabel.Text = "✦ " .. titleCfg.DisplayName
+		titleLabel.Text = titleCfg.DisplayName
 		titleLabel.TextColor3 = titleCfg.Color
 		titleLabel.Visible = true
 	else
@@ -269,7 +269,7 @@ local function updateOverheadOnHead(player: Player, head: BasePart)
 		titleLabel.Visible = false
 	end
 
-	-- Line 2: Aura Name (tinted by AuraColor) + Index Progression (X/10 ★)
+	-- Line 2: Aura Name (tinted by AuraColor) + Index Progression (X/10)
 	local auraCfg: Types.StarConfig? = nil
 	if profile and profile.EquippedAura ~= nil then
 		auraCfg = Config.StarsById[profile.EquippedAura]
@@ -278,7 +278,7 @@ local function updateOverheadOnHead(player: Player, head: BasePart)
 	if auraCfg then
 		local auraHex = color3ToHex(auraCfg.AuraColor)
 		flexLabel.Text = string.format(
-			'<font color="%s">✦ %s</font> <font color="%s">•</font> <font color="%s">%d/%d ★</font>',
+			'<font color="%s">%s</font> <font color="%s">•</font> <font color="%s">%d/%d</font>',
 			auraHex,
 			escapeRichText(auraCfg.DisplayName),
 			UI_MUTED_HEX,
@@ -292,7 +292,7 @@ local function updateOverheadOnHead(player: Player, head: BasePart)
 		end
 	else
 		flexLabel.Text = string.format(
-			'<font color="%s">Codex %d/%d ★</font>',
+			'<font color="%s">Codex %d/%d</font>',
 			UI_INDEX_HEX,
 			discoveredCount,
 			totalStars
@@ -381,11 +381,11 @@ local function buildDropAnnouncement(
 
 	if starCfg.Rarity == "Mythic" then
 		kind = "MythicDrop"
-		title = "★ DÉCOUVERTE MYTHIQUE ★"
+		title = "DÉCOUVERTE MYTHIQUE"
 		accentColor = rarityCfg.Color
 		if mutationCfg then
 			message = string.format(
-				"✨ %s %s %s (%s • %s) !",
+				"%s %s %s (%s • %s) !",
 				displayName,
 				actionVerb,
 				starCfg.DisplayName,
@@ -394,7 +394,7 @@ local function buildDropAnnouncement(
 			)
 		else
 			message = string.format(
-				"✨ %s %s %s (%s) !",
+				"%s %s %s (%s) !",
 				displayName,
 				actionVerb,
 				starCfg.DisplayName,
@@ -403,11 +403,11 @@ local function buildDropAnnouncement(
 		end
 	elseif starCfg.Rarity == "Legendary" then
 		kind = "LegendaryDrop"
-		title = "✦ ÉTOILE LÉGENDAIRE ✦"
+		title = "ÉTOILE LÉGENDAIRE"
 		accentColor = rarityCfg.Color
 		if mutationCfg then
 			message = string.format(
-				"✦ %s %s %s (%s • %s) !",
+				"%s %s %s (%s • %s) !",
 				displayName,
 				actionVerb,
 				starCfg.DisplayName,
@@ -416,7 +416,7 @@ local function buildDropAnnouncement(
 			)
 		else
 			message = string.format(
-				"✦ %s %s %s (%s) !",
+				"%s %s %s (%s) !",
 				displayName,
 				actionVerb,
 				starCfg.DisplayName,
@@ -425,11 +425,11 @@ local function buildDropAnnouncement(
 		end
 	else
 		kind = "CelestialMutation"
-		title = "✧ MUTATION CÉLESTE ✧"
+		title = "MUTATION CÉLESTE"
 		local celestialCfg = Config.MutationsById.Celestial
 		accentColor = if celestialCfg then celestialCfg.Color else rarityCfg.Color
 		message = string.format(
-			"✧ %s %s %s avec la rare mutation Céleste !",
+			"%s %s %s avec la rare mutation Céleste !",
 			displayName,
 			actionVerb,
 			starCfg.DisplayName
@@ -603,9 +603,9 @@ local function announceIndexComplete(player: Player)
 
 	local payload: Types.GlobalAnnouncementPayload = {
 		kind = "IndexComplete",
-		title = "✦ CODEX D'ASTREIA COMPLÉTÉ ✦",
+		title = "CODEX D'ASTREIA COMPLÉTÉ",
 		message = string.format(
-			"✦ %s a complété 100 %% du Codex d'Astreia (%d/%d) !",
+			"%s a complété 100 %% du Codex d'Astreia (%d/%d) !",
 			displayName,
 			totalStars,
 			totalStars

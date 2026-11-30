@@ -232,7 +232,7 @@ end
 local function formatScore(tab: LeaderboardTab, score: number): string
 	local intScore = math.max(0, math.floor(score))
 	if tab == "Stardust" then
-		return formatNumber(intScore) .. " ★"
+		return formatNumber(intScore) .. " SD"
 	elseif tab == "Rarity" then
 		if intScore <= 0 then
 			return "Aucun"
@@ -242,12 +242,12 @@ local function formatScore(tab: LeaderboardTab, score: number): string
 		local rarityName = RARITY_NAME_BY_ORDER[bestOrder]
 		if not rarityName then
 			if rareCount > 0 then
-				return string.format("Rare+ • %s ★", formatNumber(rareCount))
+				return string.format("Rare+ • %s", formatNumber(rareCount))
 			end
 			return "Aucun"
 		end
 		if rareCount > 0 then
-			return string.format("%s • %s ★", rarityName, formatNumber(rareCount))
+			return string.format("%s • %s", rarityName, formatNumber(rareCount))
 		end
 		return rarityName
 	else
@@ -255,7 +255,7 @@ local function formatScore(tab: LeaderboardTab, score: number): string
 		local totalMutations = #Config.Mutations
 		local discoveredStars = math.clamp(math.floor(intScore / 100), 0, totalStars)
 		local discoveredMutations = math.clamp(math.floor((intScore % 100) / 10), 0, totalMutations)
-		return string.format("%d/%d ★ • %d/%d Mut.", discoveredStars, totalStars, discoveredMutations, totalMutations)
+		return string.format("%d/%d • %d/%d Mut.", discoveredStars, totalStars, discoveredMutations, totalMutations)
 	end
 end
 
@@ -602,7 +602,7 @@ local function buildLeaderboardBoard(boardsFolder: Folder)
 	title.Position = UDim2.new(0, 12, 0, 6)
 	title.BackgroundTransparency = 1
 	title.Font = Enum.Font.GothamBold
-	title.Text = "✦ TABLEAU DES VEILLEURS"
+	title.Text = "TABLEAU DES VEILLEURS"
 	title.TextColor3 = NEON_GOLD_COLOR
 	title.TextSize = 26
 	title.TextXAlignment = Enum.TextXAlignment.Left

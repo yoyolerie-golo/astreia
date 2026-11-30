@@ -243,7 +243,7 @@ local function refreshBoardDisplay()
 		if card then
 			card.TitleLabel.Text = string.format("%d. %s", index, quest.Title)
 			card.DescLabel.Text = quest.Description
-			card.RewardLabel.Text = string.format("+%d ★", quest.RewardStardust)
+			card.RewardLabel.Text = string.format("+%d Stardust", quest.RewardStardust)
 
 			if focusedState then
 				local current = focusedState.Progress[quest.Id] or 0
@@ -714,7 +714,7 @@ local function buildQuestBoard(boardsFolder: Folder)
 	title.Position = UDim2.new(0, 12, 0, 6)
 	title.BackgroundTransparency = 1
 	title.Font = Enum.Font.GothamBold
-	title.Text = "✦ TABLEAU DES VŒUX COSMIQUES"
+	title.Text = "TABLEAU DES VŒUX COSMIQUES"
 	title.TextColor3 = NEON_TURQUOISE_COLOR
 	title.TextSize = 24
 	title.TextXAlignment = Enum.TextXAlignment.Left
@@ -800,7 +800,7 @@ local function buildQuestBoard(boardsFolder: Folder)
 		rewardLabel.Position = UDim2.new(1, -164, 0, 6)
 		rewardLabel.BackgroundTransparency = 1
 		rewardLabel.Font = Enum.Font.GothamBold
-		rewardLabel.Text = string.format("+%d ★", quest.RewardStardust)
+		rewardLabel.Text = string.format("+%d Stardust", quest.RewardStardust)
 		rewardLabel.TextColor3 = ACCENT_GOLD_COLOR
 		rewardLabel.TextSize = 17
 		rewardLabel.TextXAlignment = Enum.TextXAlignment.Right

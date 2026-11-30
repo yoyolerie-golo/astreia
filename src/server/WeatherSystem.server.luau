@@ -243,8 +243,8 @@ applyWeather = function(weatherCfg: Types.WeatherConfig, durationSeconds: number
 			if hasSponsor and sponsorDisplayName ~= nil then
 				socialManager.AnnounceSystemEvent(
 					"WeatherEvent",
-					"✨ Bénédiction Partagée • " .. weatherCfg.DisplayName,
-					string.format("✨ Merci à %s pour cette %s !", sponsorDisplayName, weatherCfg.DisplayName),
+					"Bénédiction Partagée • " .. weatherCfg.DisplayName,
+					string.format("Merci à %s pour cette %s !", sponsorDisplayName, weatherCfg.DisplayName),
 					weatherCfg.AtmosphereColor
 				)
 			else
@@ -318,7 +318,7 @@ local function queuePurchasedWeather(weatherId: Types.WeatherId, sponsorDisplayN
 	if socialManager then
 		local queueMsg = if sponsorDisplayName ~= nil and sponsorDisplayName ~= ""
 			then string.format(
-				"✨ Merci à %s ! %s est mise en file d'attente (position #%d).",
+				"Merci à %s ! %s est mise en file d'attente (position #%d).",
 				sponsorDisplayName,
 				weatherCfg.DisplayName,
 				position
@@ -330,7 +330,7 @@ local function queuePurchasedWeather(weatherId: Types.WeatherId, sponsorDisplayN
 			)
 		socialManager.AnnounceSystemEvent(
 			"WeatherEvent",
-			"✨ Bénédiction en File d'Attente",
+			"Bénédiction en File d'Attente",
 			queueMsg,
 			weatherCfg.AtmosphereColor
 		)

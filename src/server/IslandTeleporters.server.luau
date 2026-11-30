@@ -367,7 +367,7 @@ local function buildPortalStele(
 	textLabel.Size = UDim2.fromScale(1, 1)
 	textLabel.BackgroundTransparency = 1
 	textLabel.Font = Enum.Font.GothamBold
-	textLabel.Text = "✦ " .. targetIsland.DisplayName
+	textLabel.Text = targetIsland.DisplayName
 	textLabel.TextColor3 = LABEL_TEXT_COLOR
 	textLabel.TextScaled = true
 	textLabel.TextStrokeColor3 = Color3.fromRGB(10, 8, 22)
