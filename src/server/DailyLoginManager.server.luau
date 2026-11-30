@@ -119,6 +119,7 @@ end
 local function computeBoostSummary(profile: Types.PlayerProfile, now: number): ServerTypes.ActiveBoostSummary
 	local luckMultiplier = 1.0
 	local mutationBonus = 0.0
+	local speedMultiplier = 1.0
 	local latestExpiresAt = 0
 	local validBoosts: { Types.ActiveBoostEntry } = {}
 
@@ -126,6 +127,11 @@ local function computeBoostSummary(profile: Types.PlayerProfile, now: number): S
 		if entry.ExpiresAt > now then
 			local safeLuck = math.max(1.0, entry.LuckMultiplier)
 			local safeMut = math.max(0.0, entry.MutationBonus)
+			local safeSpeed: number? = nil
+			if entry.SpeedMultiplier ~= nil and entry.SpeedMultiplier > 1.0 then
+				safeSpeed = math.min(2.5, entry.SpeedMultiplier)
+				speedMultiplier *= safeSpeed :: number
+			end
 			luckMultiplier *= safeLuck
 			mutationBonus += safeMut
 			if entry.ExpiresAt > latestExpiresAt then
@@ -137,6 +143,7 @@ local function computeBoostSummary(profile: Types.PlayerProfile, now: number): S
 				LuckMultiplier = safeLuck,
 				MutationBonus = safeMut,
 				ExpiresAt = entry.ExpiresAt,
+				SpeedMultiplier = safeSpeed,
 			})
 		end
 	end
@@ -144,9 +151,29 @@ local function computeBoostSummary(profile: Types.PlayerProfile, now: number): S
 	return {
 		LuckMultiplier = luckMultiplier,
 		MutationBonus = mutationBonus,
+		SpeedMultiplier = math.min(2.5, speedMultiplier),
 		LatestExpiresAt = latestExpiresAt,
 		ActiveBoosts = validBoosts,
 	}
+end
+
+local function applyPlayerSpeedBoost(player: Player, speedMultiplier: number)
+	local character = player.Character
+	if not character then
+		return
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then
+		return
+	end
+
+	local baseWalkSpeed = 16
+	if speedMultiplier > 1.0 then
+		local walkFactor = math.min(1.25, 1.0 + (speedMultiplier - 1.0) * 0.45)
+		humanoid.WalkSpeed = math.floor(baseWalkSpeed * walkFactor + 0.5)
+	else
+		humanoid.WalkSpeed = baseWalkSpeed
+	end
 end
 
 local function upsertBoostInProfile(
@@ -156,10 +183,14 @@ local function upsertBoostInProfile(
 	label: string,
 	luckMultiplier: number,
 	mutationBonus: number,
-	durationSeconds: number
+	durationSeconds: number,
+	speedMultiplier: number?
 ): Types.ActiveBoostEntry
 	local safeLuck = math.max(1.0, luckMultiplier)
 	local safeMut = math.max(0.0, mutationBonus)
+	local safeSpeed: number? = if speedMultiplier ~= nil and speedMultiplier > 1.0
+		then math.min(2.5, speedMultiplier)
+		else nil
 	local safeDuration = math.max(1, math.floor(durationSeconds))
 
 	local cleanBoosts: { Types.ActiveBoostEntry } = {}
@@ -168,12 +199,15 @@ local function upsertBoostInProfile(
 	for _, existing in ipairs(profile.ActiveBoosts) do
 		if existing.ExpiresAt > now then
 			if existing.Id == id and mergedEntry == nil then
+				local existingSpeed = existing.SpeedMultiplier or 1.0
+				local nextSpeedNum = math.max(existingSpeed, safeSpeed or 1.0)
 				local extended: Types.ActiveBoostEntry = {
 					Id = id,
 					Label = label,
 					LuckMultiplier = math.max(existing.LuckMultiplier, safeLuck),
 					MutationBonus = math.max(existing.MutationBonus, safeMut),
 					ExpiresAt = math.max(existing.ExpiresAt, now) + safeDuration,
+					SpeedMultiplier = if nextSpeedNum > 1.0 then nextSpeedNum else nil,
 				}
 				mergedEntry = extended
 				table.insert(cleanBoosts, extended)
@@ -193,6 +227,7 @@ local function upsertBoostInProfile(
 			LuckMultiplier = safeLuck,
 			MutationBonus = safeMut,
 			ExpiresAt = now + safeDuration,
+			SpeedMultiplier = safeSpeed,
 		}
 		table.insert(cleanBoosts, created)
 		resultEntry = created
@@ -207,10 +242,13 @@ local function emitActiveBoosts(player: Player, summary: ServerTypes.ActiveBoost
 		return
 	end
 
+	applyPlayerSpeedBoost(player, summary.SpeedMultiplier)
+
 	local payload: Types.ActiveBoostsUpdatedPayload = {
 		activeBoosts = summary.ActiveBoosts,
 		combinedLuckMultiplier = summary.LuckMultiplier,
 		combinedMutationBonus = summary.MutationBonus,
+		combinedSpeedMultiplier = summary.SpeedMultiplier,
 	}
 	ActiveBoostsUpdatedEvent:FireClient(player, payload)
 end
@@ -233,6 +271,7 @@ local function getActiveBoostMultipliers(player: Player): ServerTypes.ActiveBoos
 		return {
 			LuckMultiplier = 1.0,
 			MutationBonus = 0.0,
+			SpeedMultiplier = 1.0,
 			LatestExpiresAt = 0,
 			ActiveBoosts = {},
 		}
@@ -246,7 +285,8 @@ local function grantTemporaryBoost(
 	label: string,
 	luckMultiplier: number,
 	mutationBonus: number,
-	durationSeconds: number
+	durationSeconds: number,
+	speedMultiplier: number?
 ): Types.ActiveBoostEntry?
 	if player.Parent ~= Players then
 		return nil
@@ -269,7 +309,8 @@ local function grantTemporaryBoost(
 				label,
 				luckMultiplier,
 				mutationBonus,
-				durationSeconds
+				durationSeconds,
+				speedMultiplier
 			)
 			return true, nil, nil
 		end
@@ -477,6 +518,15 @@ end
 -- ============================================================================
 
 local function onPlayerAdded(player: Player)
+	player.CharacterAdded:Connect(function()
+		task.defer(function()
+			local summary = getActiveBoostMultipliers(player)
+			if summary.SpeedMultiplier > 1.0 then
+				applyPlayerSpeedBoost(player, summary.SpeedMultiplier)
+			end
+		end)
+	end)
+
 	task.spawn(function()
 		local profile = DataStoreManager.WaitForProfile(player, WAIT_PROFILE_TIMEOUT_SECONDS + 5)
 		if not profile or player.Parent ~= Players then

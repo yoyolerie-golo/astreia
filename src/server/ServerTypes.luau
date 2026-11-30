@@ -62,6 +62,7 @@ export type CampfireBuffState = {
 
 export type SanctuaryCampfireApi = {
 	GetPlayerBuff: (player: Player) -> CampfireBuffState,
+	GetCampfireInfo: () -> (Model?, Vector3, number),
 }
 
 export type DailyRewardShrineApi = {
@@ -107,6 +108,7 @@ export type AnalyticsTrackerApi = {
 export type ActiveBoostSummary = {
 	LuckMultiplier: number,
 	MutationBonus: number,
+	SpeedMultiplier: number,
 	LatestExpiresAt: number,
 	ActiveBoosts: { Types.ActiveBoostEntry },
 }
@@ -121,7 +123,8 @@ export type DailyLoginManagerApi = {
 		label: string,
 		luckMultiplier: number,
 		mutationBonus: number,
-		durationSeconds: number
+		durationSeconds: number,
+		speedMultiplier: number?
 	) -> Types.ActiveBoostEntry?,
 	GetActiveBoostMultipliers: (player: Player) -> ActiveBoostSummary,
 }
@@ -158,6 +161,25 @@ export type TutorialManagerApi = {
 	GetState: (player: Player) -> Types.TutorialStateData?,
 	OnProfileMutated: (player: Player, reason: string) -> (),
 	ResetForStudio: (player: Player) -> boolean,
+}
+
+export type StarForgeManagerApi = {
+	GetTotalForges: (player: Player) -> number,
+}
+
+export type AfkZoneState = {
+	Active: boolean,
+	IsSeated: boolean,
+	MinutesPresent: number,
+	Multiplier: number,
+	SessionStardustEarned: number,
+	SessionCapReached: boolean,
+	NextTickAt: number,
+}
+
+export type AfkZoneManagerApi = {
+	GetPlayerState: (player: Player) -> AfkZoneState,
+	ResetSessionCapOnActivePlay: (player: Player) -> (),
 }
 
 return {}

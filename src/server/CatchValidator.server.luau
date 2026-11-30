@@ -245,9 +245,19 @@ RequestCatchStartRemote.OnServerInvoke = function(
 
 	local sessionId = ServerUtils.GenerateId()
 	local serverStartTime = workspace:GetServerTimeNow()
+	local boostSpeedMult = 1.0
+	local dailyLoginMgr = Services.GetOptional("DailyLoginManager") :: ServerTypes.DailyLoginManagerApi?
+	if dailyLoginMgr then
+		boostSpeedMult = math.clamp(dailyLoginMgr.GetActiveBoostMultipliers(player).SpeedMultiplier, 1.0, 2.5)
+	end
+	local effectiveSpeedMultiplier = math.clamp(
+		math.max(1.0, equipStats.CatchSpeedMultiplier) * boostSpeedMult,
+		1.0,
+		3.0
+	)
 	local effectiveMinDuration = math.max(
 		1.0,
-		starCfg.MinCatchDuration / math.max(1.0, equipStats.CatchSpeedMultiplier)
+		starCfg.MinCatchDuration / effectiveSpeedMultiplier
 	)
 
 	local session: ActiveCatchSession = {
@@ -275,7 +285,7 @@ RequestCatchStartRemote.OnServerInvoke = function(
 		effectiveCatchBonus = equipStats.CatchBonus,
 		serverStartTime = serverStartTime,
 		timingZoneBonus = equipStats.TimingZoneBonus,
-		catchSpeedMultiplier = equipStats.CatchSpeedMultiplier,
+		catchSpeedMultiplier = effectiveSpeedMultiplier,
 		equippedNet = profile.Equipment.EquippedNet,
 		equippedLantern = profile.Equipment.EquippedLantern,
 	}
@@ -508,6 +518,11 @@ RequestCatchCompleteRemote.OnServerInvoke = function(
 
 	perfectStreaks[userId] = nextStreak
 	syncStreakAttributes(player, nextStreak)
+
+	local afkZone = Services.GetOptional("AfkZoneManager") :: ServerTypes.AfkZoneManagerApi?
+	if afkZone then
+		afkZone.ResetSessionCapOnActivePlay(player)
+	end
 
 	local questManager = Services.GetOptional("QuestManager") :: ServerTypes.QuestManagerApi?
 	if questManager then

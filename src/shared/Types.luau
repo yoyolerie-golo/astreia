@@ -110,6 +110,19 @@ export type TutorialStepId =
 	| "FirstGacha"
 	| "FirstEquipAura"
 
+export type ForgeRecipeCategory = "Ascension" | "Elixir"
+
+export type ForgeRecipeId =
+	"AscendUncommon"
+	| "AscendRare"
+	| "AscendEpic"
+	| "AscendLegendary"
+	| "AscendMythic"
+	| "ElixirLuck"
+	| "ElixirSpeed"
+	| "ElixirMutation"
+	| "ElixirTwilight"
+
 export type ErrorCode =
 	"ERR_INVALID_PAYLOAD"
 	| "ERR_PROFILE_NOT_LOADED"
@@ -155,6 +168,9 @@ export type ErrorCode =
 	| "ERR_TRADE_ITEM_LOCKED"
 	| "ERR_TRADE_TOO_MANY_ITEMS"
 	| "ERR_TRADE_SAFETY_DELAY"
+	| "ERR_INVALID_RECIPE"
+	| "ERR_INSUFFICIENT_STARS"
+	| "ERR_INVALID_STAR_RARITY"
 	| "ERR_INTERNAL"
 
 -- ============================================================================
@@ -309,6 +325,36 @@ export type TutorialStepConfig = {
 	Description: string,
 }
 
+export type ForgeRecipeConfig = {
+	Id: ForgeRecipeId,
+	Category: ForgeRecipeCategory,
+	DisplayName: string,
+	Description: string,
+	RequiredRarity: RarityId?,
+	RequiredStarCount: number,
+	StardustCost: number,
+	OutputRarity: RarityId?,
+	MutationRollBonus: number?,
+	BoostId: string?,
+	BoostLabel: string?,
+	BoostLuckMultiplier: number?,
+	BoostMutationBonus: number?,
+	BoostSpeedMultiplier: number?,
+	BoostDurationSeconds: number?,
+}
+
+export type AfkZoneConfig = {
+	TickIntervalSeconds: number,
+	BaseStardustPerTick: number,
+	SeatedBonusStardust: number,
+	MultiplierStepMinutes: number,
+	MultiplierStepAmount: number,
+	MaxTimeMultiplier: number,
+	MaxSessionStardustCap: number,
+	GraceLeaveSeconds: number,
+	DetectionRadius: number,
+}
+
 -- ============================================================================
 -- Runtime World & Player Data
 -- ============================================================================
@@ -343,6 +389,7 @@ export type PlayerStats = {
 	TotalGachaRolls: number,
 	TotalStardustEarned: number,
 	BestRarityOrder: number,
+	TotalForges: number?,
 }
 
 export type DailyQuestProgress = {
@@ -364,6 +411,7 @@ export type ActiveBoostEntry = {
 	LuckMultiplier: number,
 	MutationBonus: number,
 	ExpiresAt: number,
+	SpeedMultiplier: number?,
 }
 
 export type PlayerDailyLoginState = {
@@ -752,6 +800,7 @@ export type ActiveBoostsUpdatedPayload = {
 	activeBoosts: { ActiveBoostEntry },
 	combinedLuckMultiplier: number,
 	combinedMutationBonus: number,
+	combinedSpeedMultiplier: number?,
 }
 
 -- ============================================================================
@@ -849,6 +898,59 @@ export type TutorialUpdatedPayload = {
 	newlyCompletedStepId: TutorialStepId?,
 	justCompletedTutorial: boolean,
 	stardustRewarded: number,
+}
+
+-- ============================================================================
+-- Star Forge & AFK Zone Types (Domain L - V5 Phase 12)
+-- ============================================================================
+
+export type ForgeCatalogData = {
+	Recipes: { ForgeRecipeConfig },
+	TotalForges: number,
+	ActiveBoosts: { ActiveBoostEntry },
+	CombinedLuckMultiplier: number,
+	CombinedMutationBonus: number,
+	CombinedSpeedMultiplier: number,
+}
+
+export type ForgeCraftPayload = {
+	recipeId: ForgeRecipeId,
+	sacrificedEntryIds: { string }?,
+	autoSelect: boolean?,
+}
+
+export type ForgeCraftResultData = {
+	recipeId: ForgeRecipeId,
+	category: ForgeRecipeCategory,
+	stardustSpent: number,
+	newStardustTotal: number,
+	sacrificedCount: number,
+	forgedEntry: CaughtStarEntry?,
+	isNewDiscovery: boolean,
+	grantedBoost: ActiveBoostEntry?,
+	totalForges: number,
+}
+
+export type ForgeCompletedPayload = {
+	recipeId: ForgeRecipeId,
+	category: ForgeRecipeCategory,
+	displayName: string,
+	forgedEntry: CaughtStarEntry?,
+	isNewDiscovery: boolean,
+	grantedBoost: ActiveBoostEntry?,
+	totalForges: number,
+}
+
+export type AfkRewardTickPayload = {
+	stardustEarned: number,
+	newStardustTotal: number,
+	minutesPresent: number,
+	multiplier: number,
+	isSeated: boolean,
+	nextTickAt: number,
+	sessionStardustEarned: number,
+	sessionStardustCap: number,
+	sessionCapReached: boolean,
 }
 
 return {}

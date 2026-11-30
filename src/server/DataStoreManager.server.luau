@@ -213,6 +213,7 @@ local function createDefaultProfile(): Types.PlayerProfile
 			TotalGachaRolls = 0,
 			TotalStardustEarned = 0,
 			BestRarityOrder = 0,
+			TotalForges = 0,
 		},
 		EquippedTitle = "NoviceWatcher",
 		UnlockedTitles = {
@@ -395,6 +396,7 @@ local function sanitizeProfile(rawData: any): Types.PlayerProfile
 			TotalGachaRolls = sanitizeNonNegativeInt(rawStats.TotalGachaRolls, 0),
 			TotalStardustEarned = sanitizeNonNegativeInt(rawStats.TotalStardustEarned, 0),
 			BestRarityOrder = sanitizeNonNegativeInt(rawStats.BestRarityOrder, 0),
+			TotalForges = sanitizeNonNegativeInt(rawStats.TotalForges, 0),
 		}
 	end
 
@@ -545,12 +547,18 @@ local function sanitizeProfile(rawData: any): Types.PlayerProfile
 				then
 					local expiresAt = math.floor(rawExpiresAt :: number)
 					if expiresAt > now then
+						local speedMult: number? = nil
+						local rawSpeed = bTbl.SpeedMultiplier
+						if ServerUtils.IsFiniteNumber(rawSpeed) and (rawSpeed :: number) > 1.0 then
+							speedMult = math.min(2.5, rawSpeed :: number)
+						end
 						table.insert(activeBoosts, {
 							Id = rawId :: string,
 							Label = rawLabel :: string,
 							LuckMultiplier = rawLuck :: number,
 							MutationBonus = rawMut :: number,
 							ExpiresAt = expiresAt,
+							SpeedMultiplier = speedMult,
 						})
 					end
 				end
@@ -751,18 +759,24 @@ local function syncPlayerAttributes(player: Player, profile: Types.PlayerProfile
 	local now = os.time()
 	local activeBoostLuck = 1.0
 	local activeBoostMut = 0.0
+	local activeBoostSpeed = 1.0
 	local latestExpiresAt = 0
 	for _, boost in ipairs(profile.ActiveBoosts) do
 		if boost.ExpiresAt > now then
 			activeBoostLuck *= math.max(1.0, boost.LuckMultiplier)
 			activeBoostMut += math.max(0.0, boost.MutationBonus)
+			if boost.SpeedMultiplier ~= nil and boost.SpeedMultiplier > 1.0 then
+				activeBoostSpeed *= boost.SpeedMultiplier
+			end
 			if boost.ExpiresAt > latestExpiresAt then
 				latestExpiresAt = boost.ExpiresAt
 			end
 		end
 	end
+	activeBoostSpeed = math.min(2.5, activeBoostSpeed)
 	player:SetAttribute("ActiveBoostLuckMultiplier", activeBoostLuck)
 	player:SetAttribute("ActiveBoostMutationBonus", activeBoostMut)
+	player:SetAttribute("ActiveBoostSpeedMultiplier", activeBoostSpeed)
 	player:SetAttribute("ActiveBoostExpiresAt", latestExpiresAt)
 
 	-- Schema v3: Daily Login replicated attributes

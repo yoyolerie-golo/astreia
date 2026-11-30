@@ -103,6 +103,12 @@
         "RequestSkipTutorial": {
           "$className": "RemoteFunction"
         },
+        "GetForgeCatalog": {
+          "$className": "RemoteFunction"
+        },
+        "RequestForgeCraft": {
+          "$className": "RemoteFunction"
+        },
         "ProfileUpdated": {
           "$className": "RemoteEvent"
         },
@@ -152,6 +158,12 @@
           "$className": "RemoteEvent"
         },
         "TutorialUpdated": {
+          "$className": "RemoteEvent"
+        },
+        "ForgeCompleted": {
+          "$className": "RemoteEvent"
+        },
+        "AfkRewardTick": {
           "$className": "RemoteEvent"
         }
       }
