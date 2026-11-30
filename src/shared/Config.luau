@@ -953,17 +953,26 @@ local function GetCombinedEquipmentStats(
 	CatchRange: number,
 	TimingZoneBonus: number,
 	CatchSpeedMultiplier: number,
+	SetBonusActive: boolean,
+	SetBonusTier: number,
 }
 	local net = EquipmentById[netId] or EquipmentById.StarterNet
 	local lantern = EquipmentById[lanternId] or EquipmentById.StarterLantern
 
+	-- Equipment Set Synergy: equipping a matching Tier >= 2 Net & Lantern grants +10% Luck & +5% Timing Zone
+	local setBonusActive = (net.Tier >= 2) and (net.Tier == lantern.Tier)
+	local setLuckMultiplier = if setBonusActive then 1.10 else 1.0
+	local setTimingBonus = if setBonusActive then 0.05 else 0.0
+
 	return {
 		CatchBonus = net.CatchBonus + lantern.CatchBonus,
-		LuckMultiplier = net.LuckMultiplier * lantern.LuckMultiplier,
+		LuckMultiplier = net.LuckMultiplier * lantern.LuckMultiplier * setLuckMultiplier,
 		MutationBonus = net.MutationBonus + lantern.MutationBonus,
 		CatchRange = Gameplay.BaseCatchRange + net.RangeBonus + lantern.RangeBonus,
-		TimingZoneBonus = net.TimingZoneBonus + lantern.TimingZoneBonus,
+		TimingZoneBonus = net.TimingZoneBonus + lantern.TimingZoneBonus + setTimingBonus,
 		CatchSpeedMultiplier = net.CatchSpeedMultiplier * lantern.CatchSpeedMultiplier,
+		SetBonusActive = setBonusActive,
+		SetBonusTier = if setBonusActive then net.Tier else 0,
 	}
 end
 

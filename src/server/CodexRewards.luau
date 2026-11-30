@@ -22,6 +22,7 @@ export type CodexBonus = {
 }
 
 local FIRST_DISCOVERY_STARDUST_RATIO = 0.50
+local MUTATION_MASTERY_SELL_MULTIPLIER = 1.15
 
 local CodexRewards = {}
 
@@ -33,6 +34,24 @@ function CodexRewards.CountDiscoveredStars(profile: Types.PlayerProfile): number
 		end
 	end
 	return count
+end
+
+function CodexRewards.CountDiscoveredMutations(profile: Types.PlayerProfile): number
+	local count = 0
+	for mutationId, amount in pairs(profile.DiscoveredMutations) do
+		if amount > 0 and (Config.MutationsById :: { [string]: Types.MutationConfig })[mutationId] ~= nil then
+			count += 1
+		end
+	end
+	return count
+end
+
+function CodexRewards.HasMutationMastery(profile: Types.PlayerProfile): boolean
+	return CodexRewards.CountDiscoveredMutations(profile) >= #Config.Mutations
+end
+
+function CodexRewards.GetSellValueMultiplier(profile: Types.PlayerProfile): number
+	return if CodexRewards.HasMutationMastery(profile) then MUTATION_MASTERY_SELL_MULTIPLIER else 1.0
 end
 
 function CodexRewards.GetBonus(profile: Types.PlayerProfile): CodexBonus
@@ -76,9 +95,12 @@ end
 
 function CodexRewards.SyncPlayerAttributes(player: Player, profile: Types.PlayerProfile)
 	local bonus = CodexRewards.GetBonus(profile)
+	local mutationMastery = CodexRewards.HasMutationMastery(profile)
 	player:SetAttribute("CodexDiscoveredCount", bonus.DiscoveredCount)
 	player:SetAttribute("CodexLuckMultiplier", bonus.LuckMultiplier)
 	player:SetAttribute("CodexTierName", bonus.TierName)
+	player:SetAttribute("MutationMasteryUnlocked", mutationMastery)
+	player:SetAttribute("CodexSellMultiplier", if mutationMastery then MUTATION_MASTERY_SELL_MULTIPLIER else 1.0)
 end
 
 return table.freeze(CodexRewards)

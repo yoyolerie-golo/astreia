@@ -616,6 +616,8 @@ local function syncPlayerAttributes(player: Player, profile: Types.PlayerProfile
 	player:SetAttribute("ToolCatchSpeedMultiplier", equipStats.CatchSpeedMultiplier)
 	player:SetAttribute("ToolLuckMultiplier", equipStats.LuckMultiplier)
 	player:SetAttribute("ToolCatchRange", equipStats.CatchRange)
+	player:SetAttribute("ToolSetBonusActive", equipStats.SetBonusActive)
+	player:SetAttribute("ToolSetBonusTier", equipStats.SetBonusTier)
 
 	CodexRewards.SyncPlayerAttributes(player, profile)
 
@@ -1274,6 +1276,7 @@ RequestSellStarsRemote.OnServerInvoke = function(player: Player, payload: any): 
 	local newStardustTotal = 0
 
 	local ok, errCode, errMessage = mutateProfile(player, "SellStars", function(profile: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
+		local sellMult = CodexRewards.GetSellValueMultiplier(profile)
 		if sellAllUnlocked then
 			local remaining: { Types.CaughtStarEntry } = {}
 			local localSoldCount = 0
@@ -1290,6 +1293,10 @@ RequestSellStarsRemote.OnServerInvoke = function(player: Player, payload: any): 
 
 			if localSoldCount == 0 then
 				return false, "ERR_NO_STARS_TO_SELL", "Aucune étoile vendable dans ton sac."
+			end
+
+			if localEarned > 0 then
+				localEarned = math.max(1, math.floor(localEarned * sellMult + 0.5))
 			end
 
 			profile.StarInventory = remaining
@@ -1328,6 +1335,10 @@ RequestSellStarsRemote.OnServerInvoke = function(player: Player, payload: any): 
 				else
 					table.insert(remaining, entry)
 				end
+			end
+
+			if localEarned > 0 then
+				localEarned = math.max(1, math.floor(localEarned * sellMult + 0.5))
 			end
 
 			profile.StarInventory = remaining
