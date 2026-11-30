@@ -222,6 +222,11 @@ RequestGachaRollRemote.OnServerInvoke = function(
 				mutationBonus += boost.MutationBonus
 			end
 
+			local launchBonuses = Services.GetOptional("LaunchBonuses") :: ServerTypes.LaunchBonusesApi?
+			if launchBonuses then
+				effectiveLuck *= launchBonuses.GetGroupLuckMultiplier(player)
+			end
+
 			for _ = 1, count do
 				profile.PityCounter += 1
 				profile.HardPityCounter += 1

@@ -869,6 +869,29 @@ local PromoCodes: { PromoCodeConfig } = {
 		RewardBoostDurationSeconds = 600,
 		Description = "Célébration de la Pluie de Météores (+400 Stardust + boost Chance x1,50 pendant 10 min).",
 	},
+	-- Like-milestone promo codes (ready to activate: Active = false by default)
+	{
+		Code = "100LIKES",
+		RewardStardust = 400,
+		Active = false,
+		Description = "Palier 100 Likes atteint ! (+400 Stardust).",
+	},
+	{
+		Code = "500LIKES",
+		RewardStardust = 750,
+		Active = false,
+		RewardBoostLuck = 1.50,
+		RewardBoostDurationSeconds = 600,
+		Description = "Palier 500 Likes atteint ! (+750 Stardust + boost Chance x1,50 pendant 10 min).",
+	},
+	{
+		Code = "1KLIKES",
+		RewardStardust = 1500,
+		Active = false,
+		RewardBoostLuck = 2.0,
+		RewardBoostDurationSeconds = 900,
+		Description = "Palier 1 000 Likes atteint ! (+1 500 Stardust + boost Chance x2,0 pendant 15 min).",
+	},
 }
 
 -- ============================================================================
@@ -934,6 +957,27 @@ local DailyLoginRewards: { DailyLoginRewardConfig } = {
 }
 
 local AdminUserIds: { number } = {}
+
+-- ============================================================================
+-- 9D. Trading & Launch / Group Constants (V3 Phase 8)
+-- ============================================================================
+
+local Trading = {
+	MaxItemsPerSide = 6,
+	MaxStardustOffer = 50000,
+	InviteTimeoutSeconds = 30,
+	ConfirmSafetyDelaySeconds = 2.0,
+	TradeCooldownSeconds = 5.0,
+}
+
+local Launch = {
+	RobloxGroupId = 0,
+	GroupMemberLuckMultiplier = 1.10,
+	GroupWelcomeStardust = 500,
+	LaunchEventActive = true,
+	LaunchEventStardustMultiplier = 1.50,
+	LaunchEventLabel = "Semaine de Lancement (x1.5 Stardust)",
+}
 
 -- ============================================================================
 -- 10. O(1) Lookup Maps
@@ -1122,6 +1166,9 @@ local Config = {
 	DailyLoginRewardsByDay = DailyLoginRewardsByDay,
 
 	AdminUserIds = AdminUserIds,
+
+	Trading = Trading,
+	Launch = Launch,
 
 	CalculateStarStardustValue = CalculateStarStardustValue,
 	GetCombinedEquipmentStats = GetCombinedEquipmentStats,

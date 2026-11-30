@@ -1363,12 +1363,16 @@ local function buildOrinNpc(propsFolder: Folder, basePos: Vector3, lookTarget: V
 			player,
 			"SellStars",
 			function(profile: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
+				local tradeManager = Services.GetOptional("TradeManager") :: ServerTypes.TradeManagerApi?
+				local launchBonuses = Services.GetOptional("LaunchBonuses") :: ServerTypes.LaunchBonusesApi?
 				local remaining: { Types.CaughtStarEntry } = {}
 				local localSoldCount = 0
 				local baseStardust = 0
 
 				for _, entry in ipairs(profile.StarInventory) do
-					if entry.Locked == true then
+					local isLockedInTrade = tradeManager ~= nil
+						and tradeManager.IsEntryLockedInTrade(player.UserId, entry.EntryId)
+					if entry.Locked == true or isLockedInTrade then
 						table.insert(remaining, entry)
 					else
 						localSoldCount += 1
@@ -1381,8 +1385,11 @@ local function buildOrinNpc(propsFolder: Folder, basePos: Vector3, lookTarget: V
 				end
 
 				local sellMultiplier = CodexRewards.GetSellValueMultiplier(profile)
+				local launchMultiplier = if launchBonuses
+					then launchBonuses.GetLaunchStardustMultiplier()
+					else 1.0
 				local finalEarned = if baseStardust > 0
-					then math.max(1, math.floor(baseStardust * sellMultiplier + 0.5))
+					then math.max(1, math.floor(baseStardust * sellMultiplier * launchMultiplier + 0.5))
 					else 0
 
 				profile.StarInventory = remaining

@@ -227,6 +227,7 @@ local function createDefaultProfile(): Types.PlayerProfile
 			TotalClaims = 0,
 		},
 		ActiveBoosts = {},
+		GroupWelcomeClaimed = false,
 	}
 end
 
@@ -547,6 +548,9 @@ local function sanitizeProfile(rawData: any): Types.PlayerProfile
 		end
 	end
 	profile.ActiveBoosts = activeBoosts
+
+	-- Schema v3 (Phase 8): GroupWelcomeClaimed
+	profile.GroupWelcomeClaimed = raw.GroupWelcomeClaimed == true
 
 	return profile
 end
@@ -1399,14 +1403,21 @@ RequestSellStarsRemote.OnServerInvoke = function(player: Player, payload: any): 
 	local newStardustTotal = 0
 
 	local ok, errCode, errMessage = mutateProfile(player, "SellStars", function(profile: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
+		local tradeManager = Services.GetOptional("TradeManager") :: ServerTypes.TradeManagerApi?
+		local launchBonuses = Services.GetOptional("LaunchBonuses") :: ServerTypes.LaunchBonusesApi?
 		local sellMult = CodexRewards.GetSellValueMultiplier(profile)
+		local launchMult = if launchBonuses then launchBonuses.GetLaunchStardustMultiplier() else 1.0
+		local totalSellMult = sellMult * launchMult
+
 		if sellAllUnlocked then
 			local remaining: { Types.CaughtStarEntry } = {}
 			local localSoldCount = 0
 			local localEarned = 0
 
 			for _, entry in ipairs(profile.StarInventory) do
-				if entry.Locked == true then
+				local isLockedInTrade = tradeManager ~= nil
+					and tradeManager.IsEntryLockedInTrade(player.UserId, entry.EntryId)
+				if entry.Locked == true or isLockedInTrade then
 					table.insert(remaining, entry)
 				else
 					localSoldCount += 1
@@ -1419,7 +1430,7 @@ RequestSellStarsRemote.OnServerInvoke = function(player: Player, payload: any): 
 			end
 
 			if localEarned > 0 then
-				localEarned = math.max(1, math.floor(localEarned * sellMult + 0.5))
+				localEarned = math.max(1, math.floor(localEarned * totalSellMult + 0.5))
 			end
 
 			profile.StarInventory = remaining
@@ -1431,10 +1442,15 @@ RequestSellStarsRemote.OnServerInvoke = function(player: Player, payload: any): 
 			newStardustTotal = profile.Stardust
 			return true, nil, nil
 		else
-			-- Pass 1: validate before any mutation (refuse if any targeted star is locked)
+			-- Pass 1: validate before any mutation (refuse if any targeted star is in trade or locked)
 			local matchedCount = 0
 			for _, entry in ipairs(profile.StarInventory) do
 				if targetIds[entry.EntryId] then
+					if tradeManager ~= nil and tradeManager.IsEntryLockedInTrade(player.UserId, entry.EntryId) then
+						return false,
+							"ERR_TRADE_ITEM_LOCKED",
+							"Impossible de vendre une étoile engagée dans un échange en cours."
+					end
 					if entry.Locked == true then
 						return false, "ERR_STAR_LOCKED", "Déverrouille cette étoile avant de la vendre."
 					end
@@ -1461,7 +1477,7 @@ RequestSellStarsRemote.OnServerInvoke = function(player: Player, payload: any): 
 			end
 
 			if localEarned > 0 then
-				localEarned = math.max(1, math.floor(localEarned * sellMult + 0.5))
+				localEarned = math.max(1, math.floor(localEarned * totalSellMult + 0.5))
 			end
 
 			profile.StarInventory = remaining
@@ -1507,9 +1523,24 @@ RequestToggleStarLockRemote.OnServerInvoke = function(player: Player, payload: a
 		return ServerUtils.Err("ERR_INVALID_PAYLOAD", "Paramètres de verrouillage invalides.")
 	end
 
+	local tradeManager = Services.GetOptional("TradeManager") :: ServerTypes.TradeManagerApi?
+	if tradeManager ~= nil and tradeManager.IsEntryLockedInTrade(player.UserId, entryId) then
+		return ServerUtils.Err(
+			"ERR_TRADE_ITEM_LOCKED",
+			"Impossible de modifier le verrouillage d'une étoile en cours d'échange."
+		)
+	end
+
 	local locked = rawLocked :: boolean
 
 	local ok, errCode, errMessage = mutateProfile(player, "ToggleStarLock", function(profile: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
+		local activeTradeManager = Services.GetOptional("TradeManager") :: ServerTypes.TradeManagerApi?
+		if activeTradeManager ~= nil and activeTradeManager.IsEntryLockedInTrade(player.UserId, entryId) then
+			return false,
+				"ERR_TRADE_ITEM_LOCKED",
+				"Impossible de modifier le verrouillage d'une étoile en cours d'échange."
+		end
+
 		for _, entry in ipairs(profile.StarInventory) do
 			if entry.EntryId == entryId then
 				entry.Locked = locked

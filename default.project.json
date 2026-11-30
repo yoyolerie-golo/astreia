@@ -79,6 +79,24 @@
         "RequestClaimDailyLogin": {
           "$className": "RemoteFunction"
         },
+        "RequestTradeInvite": {
+          "$className": "RemoteFunction"
+        },
+        "RequestTradeRespond": {
+          "$className": "RemoteFunction"
+        },
+        "RequestTradeUpdateOffer": {
+          "$className": "RemoteFunction"
+        },
+        "RequestTradeSetReady": {
+          "$className": "RemoteFunction"
+        },
+        "RequestTradeConfirm": {
+          "$className": "RemoteFunction"
+        },
+        "RequestTradeCancel": {
+          "$className": "RemoteFunction"
+        },
         "ProfileUpdated": {
           "$className": "RemoteEvent"
         },
@@ -119,6 +137,12 @@
           "$className": "RemoteEvent"
         },
         "ActiveBoostsUpdated": {
+          "$className": "RemoteEvent"
+        },
+        "TradeInviteReceived": {
+          "$className": "RemoteEvent"
+        },
+        "TradeStateChanged": {
           "$className": "RemoteEvent"
         }
       }

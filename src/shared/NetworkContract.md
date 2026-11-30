@@ -16,7 +16,7 @@ ReplicatedStorage
 │   ├── Config                     # ModuleScript (--!strict, table.freeze profond)
 │   └── Remotes                    # ModuleScript (--!strict, registre + getters typés)
 ├── AstreiaWorld                   # -> src/world/ (optionnel : Rojo 7.4+ "$path": { "optional": "src/world" })
-└── Remotes                        # Folder (21 RemoteFunctions + 14 RemoteEvents = 35 Remotes)
+└── Remotes                        # Folder (27 RemoteFunctions + 16 RemoteEvents = 43 Remotes)
     ├── [RemoteFunction] GetPlayerProfile
     ├── [RemoteFunction] GetWorldState
     ├── [RemoteFunction] RequestCatchStart
@@ -38,6 +38,12 @@ ReplicatedStorage
     ├── [RemoteFunction] RequestRedeemCode
     ├── [RemoteFunction] GetDailyLoginState
     ├── [RemoteFunction] RequestClaimDailyLogin
+    ├── [RemoteFunction] RequestTradeInvite
+    ├── [RemoteFunction] RequestTradeRespond
+    ├── [RemoteFunction] RequestTradeUpdateOffer
+    ├── [RemoteFunction] RequestTradeSetReady
+    ├── [RemoteFunction] RequestTradeConfirm
+    ├── [RemoteFunction] RequestTradeCancel
     ├── [RemoteEvent]    ProfileUpdated
     ├── [RemoteEvent]    StarSpawned
     ├── [RemoteEvent]    StarDespawned
@@ -51,7 +57,9 @@ ReplicatedStorage
     ├── [RemoteEvent]    PlayerCompanionChanged
     ├── [RemoteEvent]    GlobalAnnouncement
     ├── [RemoteEvent]    MonetizationUpdated
-    └── [RemoteEvent]    ActiveBoostsUpdated
+    ├── [RemoteEvent]    ActiveBoostsUpdated
+    ├── [RemoteEvent]    TradeInviteReceived
+    └── [RemoteEvent]    TradeStateChanged
 
 Workspace
 ├── FloatingIslands                # Folder (modèles d'îles créés dans Studio)
@@ -130,6 +138,7 @@ export type ApiResponse<T> = {
       RedeemedCodes: { [string]: boolean },                         -- codes promo déjà utilisés (clés en MAJUSCULES)
       DailyLogin: Types.PlayerDailyLoginState,                      -- { LastClaimAt: number, StreakDay: number, TotalClaims: number }
       ActiveBoosts: { Types.ActiveBoostEntry },                     -- boosts temporaires actifs ({ Id, Label, LuckMultiplier, MutationBonus, ExpiresAt })
+      GroupWelcomeClaimed: boolean?,                                -- true une fois le bonus de bienvenue Groupe Roblox (+500 Stardust) crédité (V3 Phase 8, optionnel)
   }
   ```
 - **Validation & Cooldown :** Attend jusqu'à 10 s que le DataStore termine le chargement au join ; retourne `ERR_PROFILE_NOT_LOADED` sinon. Cooldown : `1.0 s`.
@@ -855,6 +864,11 @@ Les codes promo actifs sont définis dans `Config.PromoCodes` / `Config.PromoCod
 - `STARWATCHER` : `+250 Stardust` + boost `+0.15` Mutation pendant `300 s` (5 min).
 - `METEOR` : `+400 Stardust` + boost `1.50x` Luck pendant `600 s` (10 min).
 
+Trois codes paliers de Likes sont également pré-configurés dans `Config.PromoCodes` avec `Active = false` par défaut (prêts à activer dès qu'un palier est atteint) :
+- `100LIKES` : `+400 Stardust` (`Active = false`).
+- `500LIKES` : `+750 Stardust` + boost `1.50x` Luck pendant `600 s` (`Active = false`).
+- `1KLIKES` : `+1 500 Stardust` + boost `2.0x` Luck pendant `900 s` (`Active = false`).
+
 Chaque code est utilisable **1 seule fois par joueur** (persisté dans `profile.RedeemedCodes`, avec rétrocompatibilité DataStore). En plus du remote ci-dessous, les joueurs peuvent aussi taper `/code ASTREIA2026` directement dans le chat.
 
 Les récompenses de connexion 7 jours sont définies dans `Config.DailyLoginRewards` / `Config.DailyLoginRewardsByDay` (J1 `150`, J2 `250`, J3 `400`, J4 `600` + boost `1.25x` Luck `600 s`, J5 `850`, J6 `1100`, **J7 Spécial** `1500 Stardust` + titre `"DawnKeeper"` + boost `1.50x` Luck & `+0.15` Mutation `1200 s`), avec cooldown `Config.Gameplay.DailyLoginCooldownSeconds` (`72000 s` = 20 h) et fenêtre de série `Config.Gameplay.DailyLoginStreakWindowSeconds` (`172800 s` = 48 h).
@@ -963,6 +977,173 @@ end)
 
 ---
 
+### Domaine J — Trading Joueur-à-Joueur Sécurisé, Bonus Groupe Roblox & Semaine de Lancement (V3 Phase 8)
+
+Les constantes immuables sont centralisées dans `Config.Trading` et `Config.Launch` :
+- **`Config.Trading`** : `MaxItemsPerSide = 6`, `MaxStardustOffer = 50000`, `InviteTimeoutSeconds = 30`, `ConfirmSafetyDelaySeconds = 2.0`, `TradeCooldownSeconds = 5.0`.
+- **`Config.Launch`** : `RobloxGroupId = 0`, `GroupMemberLuckMultiplier = 1.10`, `GroupWelcomeStardust = 500`, `LaunchEventActive = true`, `LaunchEventStardustMultiplier = 1.50`, `LaunchEventLabel = "Semaine de Lancement (x1.5 Stardust)"`.
+
+#### Règles Anti-Duplication & Intégrité du Trading
+1. **Verrouillage des `EntryId`** : dès qu'une étoile (`CaughtStarEntry.EntryId`) est incluse dans l'offre d'une session active, son `EntryId` est verrouillé côté serveur pour toute la durée du trade : impossible de la vendre via `RequestSellStars`, de modifier son état `Locked` ou de l'engager dans un autre échange. Toute étoile déjà marquée `Locked == true` dans l'inventaire ou verrouillée par un trade actif est refusée avec `ERR_TRADE_ITEM_LOCKED`.
+2. **Double validation + délai de sécurité de 2,0 s** :
+   - La session démarre en `status = "Negotiating"`.
+   - Chaque modification d'offre (`RequestTradeUpdateOffer`) réinitialise immédiatement `isReady = false` et `isConfirmed = false` pour les **deux** participants, remet `status = "Negotiating"` et met à jour `lastOfferUpdatedAt`.
+   - Lorsque les deux participants ont appelé `RequestTradeSetReady({ tradeId, ready = true })`, la session passe à `status = "Confirming"` et fixe `confirmUnlockAt = serverNow + Config.Trading.ConfirmSafetyDelaySeconds` (`2.0 s`).
+   - Un appel à `RequestTradeConfirm` avant `confirmUnlockAt` est rejeté avec `ERR_TRADE_SAFETY_DELAY`. L'échange n'est finalisé que lorsque les **deux** participants ont confirmé (`isConfirmed == true`).
+3. **Échange atomique côté serveur** : au moment où le second joueur confirme, le serveur re-vérifie de façon atomique que les deux joueurs sont toujours connectés, ne sont pas en cours de capture, possèdent toujours l'intégralité des `EntryId` offerts (sans doublons et non verrouillés), disposent d'un solde `Stardust >= stardustOffer`, et que la capacité effective du sac (`EffectiveMaxInventory`) de chaque joueur après échange reste suffisante (`ERR_INVENTORY_FULL` sinon). Les étoiles et les Stardust sont alors échangés de manière atomique en une seule transition mémoire.
+4. **Sauvegarde immédiate des 2 profils** : immédiatement après le transfert atomique, le serveur déclenche une sauvegarde DataStore immédiate des **deux** profils (`sideA` et `sideB`) afin d'empêcher toute duplication par rollback/déconnexion. En cas de déconnexion (`PlayerRemoving`) avant finalisation, la session passe immédiatement à `status = "Cancelled"` et tous les `EntryId` verrouillés sont libérés.
+5. **Index / Codex non cheesable** : les étoiles reçues par échange sont ajoutées au `StarInventory` du destinataire (en conservant leur `StarId`, `MutationId`, `StardustValue`, `CaughtAt` et un nouvel `EntryId` ou transfert unique) **sans** modifier `UnlockedAuras`, `DiscoveredMutations`, `Stats.TotalStarsCaught`, `Stats.BestRarityOrder`, les quêtes journalières ni les paliers d'Index/Codex.
+6. **Bonus Groupe Roblox & Semaine de Lancement** : si `Config.Launch.RobloxGroupId > 0` et que le joueur est membre du groupe, il reçoit le multiplicateur permanent `GroupMemberLuckMultiplier` (`1.10`) et, une seule fois par compte (persisté dans `profile.GroupWelcomeClaimed`), `GroupWelcomeStardust` (`+500 Stardust`). Lorsque `Config.Launch.LaunchEventActive == true`, les gains de Stardust éligibles reçoivent le multiplicateur `LaunchEventStardustMultiplier` (`1.50`).
+
+#### J1. `RequestTradeInvite`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.TradeInvitePayload`
+  ```luau
+  {
+      targetUserId: number, -- UserId du joueur cible présent sur le même serveur
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.TradeInviteResultData>`
+  ```luau
+  {
+      inviteId: string,     -- identifiant unique de l'invitation serveur
+      targetUserId: number, -- UserId du destinataire
+      expiresAt: number,    -- timestamp serveur (s) d'expiration (+Config.Trading.InviteTimeoutSeconds = +30 s)
+  }
+  ```
+- **Validation serveur & Anti-triche :**
+  - Vérifie que `targetUserId ~= player.UserId` (`ERR_TRADE_SELF`).
+  - Vérifie que le joueur cible est bien connecté sur ce serveur (`ERR_TARGET_NOT_FOUND`).
+  - Vérifie que ni l'expéditeur ni le destinataire n'est déjà en session de trade active ou en capture, et que le cooldown post-trade (`Config.Trading.TradeCooldownSeconds = 5.0 s`) est écoulé (`ERR_TRADE_BUSY` ou `ERR_COOLDOWN_ACTIVE`).
+  - Vérifie le chargement des profils (`ERR_PROFILE_NOT_LOADED`) et le rate-limit (`ERR_RATE_LIMITED`).
+  - Envoie l'événement `TradeInviteReceived` au joueur cible.
+- **Exemple client :**
+```luau
+local inviteRes = Remotes.GetFunction("RequestTradeInvite"):InvokeServer({
+	targetUserId = targetPlayer.UserId,
+}) :: Types.ApiResponse<Types.TradeInviteResultData>
+
+if inviteRes.ok and inviteRes.data then
+	print("Invitation envoyée, expire à :", inviteRes.data.expiresAt)
+end
+```
+
+#### J2. `RequestTradeRespond`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.TradeRespondPayload`
+  ```luau
+  {
+      inviteId: string, -- ID de l'invitation reçue via TradeInviteReceived
+      accept: boolean,  -- true pour accepter et ouvrir la session, false pour refuser
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.TradeRespondResultData>`
+  ```luau
+  {
+      accepted: boolean,
+      trade: Types.TradeSessionSnapshot?, -- non-nil uniquement si accepted == true
+  }
+  ```
+- **Validation serveur & Anti-triche :**
+  - Vérifie que `inviteId` existe, appartient au destinataire appelant et n'a pas expiré (`ERR_INVITE_NOT_FOUND`).
+  - Si `accept == true`, vérifie que les deux joueurs sont toujours disponibles (`ERR_TRADE_BUSY`), crée la session en `status = "Negotiating"`, place l'attribut `IsInTrade = true` sur les deux joueurs et émet `TradeStateChanged` aux deux participants.
+  - Si `accept == false`, supprime l'invitation proprement.
+
+#### J3. `RequestTradeUpdateOffer`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.TradeUpdateOfferPayload`
+  ```luau
+  {
+      tradeId: string,
+      entryIds: { string },    -- liste des EntryId proposés (0 .. Config.Trading.MaxItemsPerSide = 6)
+      stardustOffer: number?,  -- montant de Stardust proposé (0 .. Config.Trading.MaxStardustOffer = 50000, défaut 0)
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.TradeActionResultData>` (`{ trade: Types.TradeSessionSnapshot }`)
+- **Validation serveur & Anti-triche :**
+  - Vérifie que `tradeId` existe et inclut l'appelant (`ERR_TRADE_NOT_FOUND`), et que `status == "Negotiating" or status == "Confirming"` (`ERR_TRADE_INVALID_STATE`).
+  - Vérifie `#entryIds <= Config.Trading.MaxItemsPerSide` (`6`) (`ERR_TRADE_TOO_MANY_ITEMS`) et absence de doublons dans `entryIds` (`ERR_INVALID_PAYLOAD`).
+  - Vérifie que chaque `entryId` appartient à `profile.StarInventory` (`ERR_STAR_NOT_FOUND`) et n'est pas verrouillé (`Locked == true` -> `ERR_TRADE_ITEM_LOCKED`).
+  - Vérifie que `stardustOffer` est un entier fini compris dans `[0, Config.Trading.MaxStardustOffer]` (`ERR_INVALID_PAYLOAD`) et `<= profile.Stardust` (`ERR_INSUFFICIENT_STARDUST`).
+  - Met à jour le verrouillage des `EntryId`, remet `isReady = false` et `isConfirmed = false` pour les **deux** côtés, repasse `status = "Negotiating"`, met à jour `lastOfferUpdatedAt` et diffuse `TradeStateChanged` aux deux participants.
+
+#### J4. `RequestTradeSetReady`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.TradeSetReadyPayload`
+  ```luau
+  {
+      tradeId: string,
+      ready: boolean, -- true pour marquer l'offre prête, false pour revenir en négociation
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.TradeActionResultData>` (`{ trade: Types.TradeSessionSnapshot }`)
+- **Validation serveur & Anti-triche :**
+  - Vérifie l'appartenance à la session (`ERR_TRADE_NOT_FOUND`) et l'état autorisé (`Negotiating` ou `Confirming`, sinon `ERR_TRADE_INVALID_STATE`).
+  - Si `ready == false`, réinitialise `isReady = false` et `isConfirmed = false` et repasse la session en `"Negotiating"`.
+  - Si les deux côtés ont `isReady == true`, fait passer `status = "Confirming"` et positionne `confirmUnlockAt = serverNow + Config.Trading.ConfirmSafetyDelaySeconds` (`2.0 s`). Diffuse `TradeStateChanged` aux deux participants.
+
+#### J5. `RequestTradeConfirm`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.TradeConfirmPayload` (`{ tradeId: string }`)
+- **Réponse :** `ApiResponse<Types.TradeActionResultData>` (`{ trade: Types.TradeSessionSnapshot }`)
+- **Validation serveur & Anti-triche :**
+  - Vérifie la session (`ERR_TRADE_NOT_FOUND`) et `status == "Confirming"` (`ERR_TRADE_INVALID_STATE`).
+  - Vérifie `serverNow >= session.confirmUnlockAt` (`ERR_TRADE_SAFETY_DELAY` si appelé pendant le délai anti-arnaque de `2.0 s`).
+  - Positionne `isConfirmed = true` pour le côté appelant. Si les deux côtés ont confirmé : exécute l'échange atomique, sauvegarde immédiatement les 2 profils DataStore, réinitialise `IsInTrade = false`, applique le cooldown post-trade (`5.0 s`), passe `status = "Completed"`, émet `ProfileUpdated` (`reason = "TradeCompleted"`) et `TradeStateChanged` aux deux joueurs.
+
+#### J6. `RequestTradeCancel`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.TradeCancelPayload` (`{ tradeId: string }`)
+- **Réponse :** `ApiResponse<Types.TradeActionResultData>` (`{ trade: Types.TradeSessionSnapshot }`)
+- **Validation serveur :**
+  - Vérifie que `tradeId` existe et appartient à l'appelant (`ERR_TRADE_NOT_FOUND`) et que la session n'est pas déjà `Completed` ou `Cancelled` (`ERR_TRADE_INVALID_STATE`).
+  - Libère immédiatement tous les `EntryId` verrouillés, remet `IsInTrade = false` sur les deux joueurs, passe `status = "Cancelled"` avec `cancelReason` renseigné, et diffuse `TradeStateChanged` aux deux participants.
+
+#### J7. `TradeInviteReceived`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client (Single)`
+- **Payload :** `Types.TradeInviteReceivedPayload`
+  ```luau
+  {
+      inviteId: string,
+      fromUserId: number,
+      fromDisplayName: string,
+      expiresAt: number, -- timestamp serveur (s) d'expiration de l'invitation
+  }
+  ```
+- **Notes :** Émis uniquement au destinataire d'une invitation valide. Permet au client d'afficher une notification cozy « `<fromDisplayName>` souhaite échanger avec toi » avec boutons Accepter / Refuser et compte à rebours jusqu'à `expiresAt`.
+
+#### J8. `TradeStateChanged`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client (Single)` *(envoyé individuellement aux 2 participants de la session)*
+- **Payload :** `Types.TradeSessionSnapshot`
+  ```luau
+  {
+      tradeId: string,
+      status: Types.TradeStatus,         -- "Negotiating" | "Confirming" | "Completed" | "Cancelled"
+      sideA: Types.TradeSideSnapshot,    -- { userId, displayName, offeredStars, stardustOffer, isReady, isConfirmed }
+      sideB: Types.TradeSideSnapshot,    -- { userId, displayName, offeredStars, stardustOffer, isReady, isConfirmed }
+      lastOfferUpdatedAt: number,        -- timestamp serveur de la dernière modification d'offre
+      confirmUnlockAt: number,           -- timestamp serveur à partir duquel RequestTradeConfirm est autorisé
+      cancelReason: string?,             -- motif lisible en français si status == "Cancelled"
+  }
+  ```
+- **Notes :** Source autoritaire unique pour l'interface d'échange. Le client ouvre la fenêtre de trade dès réception d'un snapshot `"Negotiating"`, affiche le compte à rebours de 2 s jusqu'à `confirmUnlockAt` en état `"Confirming"`, et ferme proprement la fenêtre avec un récapitulatif ou motif sur `"Completed"` / `"Cancelled"`.
+- **Exemple client :**
+```luau
+Remotes.GetEvent("TradeStateChanged").OnClientEvent:Connect(function(snapshot: Types.TradeSessionSnapshot)
+	-- Mettre à jour l'interface d'échange (sideA, sideB, status, compte à rebours confirmUnlockAt)
+end)
+```
+
+---
+
 ## 5. Codes d'erreur standardisés (`ERR_*`)
 
 | Code d'erreur | Signification | Action UI recommandée |
@@ -1002,6 +1183,15 @@ end)
 | `ERR_CODE_ALREADY_REDEEMED` | Code promotionnel déjà utilisé par ce joueur. | Toast « Tu as déjà utilisé ce code ». |
 | `ERR_CODE_EXPIRED` | Code promotionnel désactivé / expiré. | Toast « Ce code a expiré ». |
 | `ERR_DAILY_NOT_READY` | Récompense Daily Login déjà réclamée (cooldown 20 h non écoulé). | Afficher le compte à rebours jusqu'à `NextClaimAt`. |
+| `ERR_TRADE_SELF` | Tentative d'envoyer une invitation de trade à soi-même. | Désactiver le bouton d'échange sur sa propre ligne. |
+| `ERR_TARGET_NOT_FOUND` | Joueur cible introuvable ou déconnecté du serveur. | Toast « Ce joueur n'est plus sur le serveur ». |
+| `ERR_TRADE_BUSY` | L'expéditeur ou la cible est déjà occupé(e) (en trade, en capture ou en cooldown). | Toast « Ce joueur est déjà occupé pour le moment ». |
+| `ERR_INVITE_NOT_FOUND` | Invitation de trade introuvable, expirée ou déjà traitée. | Fermer la notification d'invitation. |
+| `ERR_TRADE_NOT_FOUND` | Session de trade introuvable ou n'impliquant pas ce joueur. | Fermer proprement la fenêtre de trade. |
+| `ERR_TRADE_INVALID_STATE` | Action incompatible avec le `status` courant de la session de trade. | Resynchroniser l'UI depuis le dernier `TradeStateChanged`. |
+| `ERR_TRADE_ITEM_LOCKED` | Étoile verrouillée (`Locked == true`) ou déjà engagée dans un échange actif. | Toast « Déverrouille cette étoile avant de l'échanger ». |
+| `ERR_TRADE_TOO_MANY_ITEMS` | Offre dépassant `Config.Trading.MaxItemsPerSide` (`6` étoiles maximum par côté). | Empêcher l'ajout au-delà de 6 emplacements. |
+| `ERR_TRADE_SAFETY_DELAY` | Confirmation envoyée avant l'expiration du délai de sécurité (`confirmUnlockAt`, 2 s). | Garder le bouton Confirmer grisé avec compte à rebours. |
 | `ERR_INTERNAL` | Erreur interne serveur inattendue. | Toast générique « Une perturbation stellaire est survenue ». |
 
 ---
@@ -1009,7 +1199,7 @@ end)
 ## 6. Notes d'intégration pour Claude Code (`src/client/`)
 
 ### 6.1 Séquence de démarrage recommandée
-1. Connecter d'abord les écouteurs `OnClientEvent` (`ProfileUpdated`, `StarSpawned`, `StarDespawned`, `WeatherChanged`, `RareDiscoveryAnnounced`, `PlayerAuraChanged`, `DailyQuestUpdated`, `IndexMilestoneUnlocked`, `PlayerTitleChanged`, `PlayerCompanionChanged`, `GlobalAnnouncement`, `MonetizationUpdated`, `ActiveBoostsUpdated`).
+1. Connecter d'abord les écouteurs `OnClientEvent` (`ProfileUpdated`, `StarSpawned`, `StarDespawned`, `WeatherChanged`, `RareDiscoveryAnnounced`, `PlayerAuraChanged`, `DailyQuestUpdated`, `IndexMilestoneUnlocked`, `PlayerTitleChanged`, `PlayerCompanionChanged`, `GlobalAnnouncement`, `MonetizationUpdated`, `ActiveBoostsUpdated`, `TradeInviteReceived`, `TradeStateChanged`).
 2. Appeler en parallèle `GetPlayerProfile:InvokeServer()`, `GetWorldState:InvokeServer()`, `GetMonetizationState:InvokeServer()`, `GetDailyLoginState:InvokeServer()` et (optionnellement) `GetSocialRoster:InvokeServer()` / `GetLeaderboards:InvokeServer()`.
 3. Hydrater l'état client (HUD, inventaire et capacité effective `EffectiveMaxInventory`, équipement, quêtes journalières, paliers d'Index, titres, compagnon, Gamepasses / Auto-Roll / Bonus d'amis, Daily Login 7 jours, boosts temporaires actifs, météo courante, étoiles déjà actives dans `WorldStateData.ActiveStars`).
 4. Parcourir `Players:GetPlayers()` et lire `player:GetAttribute("EquippedAura")`, `player:GetAttribute("EquippedCompanion")` ainsi que `player:GetAttribute("EquippedTitle")` (ou utiliser le résultat de `GetSocialRoster`) pour afficher immédiatement les auras, compagnons et titres des joueurs déjà présents.
@@ -1047,10 +1237,15 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
   - *(Monétisation & Amis — V2 Phase 6)* `MaxInventoryStars: number` — capacité effective du sac d'étoiles (`200` + bonus Gamepasses)
   - *(Monétisation & Amis — V2 Phase 6)* `FriendCountOnServer: number` — nombre d'amis Roblox présents sur le serveur
   - *(Monétisation & Amis — V2 Phase 6)* `FriendLuckMultiplier: number` — multiplicateur de chance d'amis (`1.0` .. `1.20`)
-- Sur `Workspace` *(météo live & file d'attente)* :
+  - *(Trading & Groupe Roblox — V3 Phase 8)* `IsInTrade: boolean` — `true` tant que le joueur participe à une session de trade active
+  - *(Trading & Groupe Roblox — V3 Phase 8)* `IsGroupMember: boolean` — `true` si le joueur est membre du groupe Roblox `Config.Launch.RobloxGroupId`
+  - *(Trading & Groupe Roblox — V3 Phase 8)* `GroupLuckMultiplier: number` — multiplicateur de chance Groupe (`1.10` si membre, `1.0` sinon)
+- Sur `Workspace` *(météo live, file d'attente & Semaine de Lancement)* :
   - `CurrentWeather: Types.WeatherId`, `WeatherStartedAt: number`, `WeatherEndsAt: number`
   - `WeatherLuckMultiplier: number`, `WeatherSpawnRateMultiplier: number`, `WeatherMutationMultiplier: number`
   - `Workspace.WeatherQueueLength: number` *(attribut `WeatherQueueLength` sur `Workspace` — nombre d'événements météo serveur en attente, V2 Phase 6)*
+  - `Workspace.LaunchEventActive: boolean` *(attribut `LaunchEventActive` sur `Workspace` — `true` tant que la Semaine de Lancement est active, V3 Phase 8)*
+  - `Workspace.LaunchEventStardustMultiplier: number` *(attribut `LaunchEventStardustMultiplier` sur `Workspace` — multiplicateur de Stardust actif pendant l'événement de lancement, `1.50` par défaut, V3 Phase 8)*
 
 ### 6.3 Frontière Client (simulation/présentation) vs Serveur (autorité)
 
@@ -1062,3 +1257,4 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
 | **Météo globale** | Transitions douces de `Lighting`, `Atmosphere`, particules d'aurore ou pluie de météores, musique. | Tire et planifie les cycles météo, applique les multiplicateurs de chance, spawn et mutation. |
 | **Données & Boutique** | Affiche les prix/stats depuis `Config`, propose vente/verrouillage/achat. | Vérifie les fonds, applique les transactions, sauvegarde dans DataStore. |
 | **Monétisation & Amis** | Affiche le catalogue Robux depuis `Config`, appelle `RequestPromptPurchase`, affiche le badge Bonus d'Amis et l'état Auto-Roll. | Valide `MarketplaceService` (`ProcessReceipt` idempotent, `UserOwnsGamePassAsync`), calcule le bonus d'amis, applique le rate-limiting global et met en file les météos serveur. |
+| **Trading & Lancement** | Affiche invitations, fenêtre d'échange bilatérale, compte à rebours `confirmUnlockAt`, badges Groupe & Semaine de Lancement. | Verrouille les `EntryId`, applique la double validation + délai 2 s, exécute l'échange atomique sans modifier le Codex, sauvegarde immédiatement les 2 profils, attribue les bonus Groupe/Lancement. |

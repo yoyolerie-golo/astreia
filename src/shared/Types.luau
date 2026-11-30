@@ -141,6 +141,15 @@ export type ErrorCode =
 	| "ERR_CODE_ALREADY_REDEEMED"
 	| "ERR_CODE_EXPIRED"
 	| "ERR_DAILY_NOT_READY"
+	| "ERR_TRADE_SELF"
+	| "ERR_TARGET_NOT_FOUND"
+	| "ERR_TRADE_BUSY"
+	| "ERR_INVITE_NOT_FOUND"
+	| "ERR_TRADE_NOT_FOUND"
+	| "ERR_TRADE_INVALID_STATE"
+	| "ERR_TRADE_ITEM_LOCKED"
+	| "ERR_TRADE_TOO_MANY_ITEMS"
+	| "ERR_TRADE_SAFETY_DELAY"
 	| "ERR_INTERNAL"
 
 -- ============================================================================
@@ -370,6 +379,7 @@ export type PlayerProfile = {
 	RedeemedCodes: { [string]: boolean },
 	DailyLogin: PlayerDailyLoginState,
 	ActiveBoosts: { ActiveBoostEntry },
+	GroupWelcomeClaimed: boolean?,
 }
 
 export type WeatherState = {
@@ -722,6 +732,81 @@ export type ActiveBoostsUpdatedPayload = {
 	activeBoosts: { ActiveBoostEntry },
 	combinedLuckMultiplier: number,
 	combinedMutationBonus: number,
+}
+
+-- ============================================================================
+-- Trading System Types (Domain J - V3 Phase 8)
+-- ============================================================================
+
+export type TradeStatus = "Negotiating" | "Confirming" | "Completed" | "Cancelled"
+
+export type TradeSideSnapshot = {
+	userId: number,
+	displayName: string,
+	offeredStars: { CaughtStarEntry },
+	stardustOffer: number,
+	isReady: boolean,
+	isConfirmed: boolean,
+}
+
+export type TradeSessionSnapshot = {
+	tradeId: string,
+	status: TradeStatus,
+	sideA: TradeSideSnapshot,
+	sideB: TradeSideSnapshot,
+	lastOfferUpdatedAt: number,
+	confirmUnlockAt: number,
+	cancelReason: string?,
+}
+
+export type TradeInvitePayload = {
+	targetUserId: number,
+}
+
+export type TradeInviteResultData = {
+	inviteId: string,
+	targetUserId: number,
+	expiresAt: number,
+}
+
+export type TradeInviteReceivedPayload = {
+	inviteId: string,
+	fromUserId: number,
+	fromDisplayName: string,
+	expiresAt: number,
+}
+
+export type TradeRespondPayload = {
+	inviteId: string,
+	accept: boolean,
+}
+
+export type TradeRespondResultData = {
+	accepted: boolean,
+	trade: TradeSessionSnapshot?,
+}
+
+export type TradeUpdateOfferPayload = {
+	tradeId: string,
+	entryIds: { string },
+	stardustOffer: number?,
+}
+
+export type TradeSetReadyPayload = {
+	tradeId: string,
+	ready: boolean,
+}
+
+export type TradeConfirmPayload = {
+	tradeId: string,
+}
+
+export type TradeCancelPayload = {
+	tradeId: string,
+}
+
+export type TradeActionResultData = {
+	trade: TradeSessionSnapshot,
 }
 
 return {}

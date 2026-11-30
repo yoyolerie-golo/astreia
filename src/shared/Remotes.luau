@@ -32,6 +32,12 @@ local FunctionNames = table.freeze({
 	RequestRedeemCode = "RequestRedeemCode",
 	GetDailyLoginState = "GetDailyLoginState",
 	RequestClaimDailyLogin = "RequestClaimDailyLogin",
+	RequestTradeInvite = "RequestTradeInvite",
+	RequestTradeRespond = "RequestTradeRespond",
+	RequestTradeUpdateOffer = "RequestTradeUpdateOffer",
+	RequestTradeSetReady = "RequestTradeSetReady",
+	RequestTradeConfirm = "RequestTradeConfirm",
+	RequestTradeCancel = "RequestTradeCancel",
 })
 
 local EventNames = table.freeze({
@@ -49,6 +55,8 @@ local EventNames = table.freeze({
 	GlobalAnnouncement = "GlobalAnnouncement",
 	MonetizationUpdated = "MonetizationUpdated",
 	ActiveBoostsUpdated = "ActiveBoostsUpdated",
+	TradeInviteReceived = "TradeInviteReceived",
+	TradeStateChanged = "TradeStateChanged",
 })
 
 export type FunctionName =
@@ -73,6 +81,12 @@ export type FunctionName =
 	| "RequestRedeemCode"
 	| "GetDailyLoginState"
 	| "RequestClaimDailyLogin"
+	| "RequestTradeInvite"
+	| "RequestTradeRespond"
+	| "RequestTradeUpdateOffer"
+	| "RequestTradeSetReady"
+	| "RequestTradeConfirm"
+	| "RequestTradeCancel"
 
 export type EventName =
 	"ProfileUpdated"
@@ -89,6 +103,8 @@ export type EventName =
 	| "GlobalAnnouncement"
 	| "MonetizationUpdated"
 	| "ActiveBoostsUpdated"
+	| "TradeInviteReceived"
+	| "TradeStateChanged"
 
 local function getRemotesFolder(timeoutSeconds: number?): Folder
 	local timeout = timeoutSeconds or DEFAULT_WAIT_TIMEOUT
@@ -142,6 +158,12 @@ local function getAllFunctions(timeoutSeconds: number?): { [FunctionName]: Remot
 		RequestRedeemCode = getRemoteFunction("RequestRedeemCode", timeoutSeconds),
 		GetDailyLoginState = getRemoteFunction("GetDailyLoginState", timeoutSeconds),
 		RequestClaimDailyLogin = getRemoteFunction("RequestClaimDailyLogin", timeoutSeconds),
+		RequestTradeInvite = getRemoteFunction("RequestTradeInvite", timeoutSeconds),
+		RequestTradeRespond = getRemoteFunction("RequestTradeRespond", timeoutSeconds),
+		RequestTradeUpdateOffer = getRemoteFunction("RequestTradeUpdateOffer", timeoutSeconds),
+		RequestTradeSetReady = getRemoteFunction("RequestTradeSetReady", timeoutSeconds),
+		RequestTradeConfirm = getRemoteFunction("RequestTradeConfirm", timeoutSeconds),
+		RequestTradeCancel = getRemoteFunction("RequestTradeCancel", timeoutSeconds),
 	}
 	return table.freeze(result)
 end
@@ -162,6 +184,8 @@ local function getAllEvents(timeoutSeconds: number?): { [EventName]: RemoteEvent
 		GlobalAnnouncement = getRemoteEvent("GlobalAnnouncement", timeoutSeconds),
 		MonetizationUpdated = getRemoteEvent("MonetizationUpdated", timeoutSeconds),
 		ActiveBoostsUpdated = getRemoteEvent("ActiveBoostsUpdated", timeoutSeconds),
+		TradeInviteReceived = getRemoteEvent("TradeInviteReceived", timeoutSeconds),
+		TradeStateChanged = getRemoteEvent("TradeStateChanged", timeoutSeconds),
 	}
 	return table.freeze(result)
 end

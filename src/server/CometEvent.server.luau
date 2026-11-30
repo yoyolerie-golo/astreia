@@ -473,7 +473,18 @@ local function handleCometHarvest(player: Player, expectedGeneration: number)
 		"CometHarvest",
 		function(profile: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
 			previousDiscoveredCount = CodexRewards.CountDiscoveredStars(profile)
-			local bonusStardust = math.floor(BASE_COMET_STARDUST * weather.LuckMultiplier)
+			local launchBonuses = Services.GetOptional("LaunchBonuses") :: ServerTypes.LaunchBonusesApi?
+			local launchStardustMultiplier = if launchBonuses
+				then launchBonuses.GetLaunchStardustMultiplier()
+				else 1.0
+			local groupLuckMultiplier = if launchBonuses
+				then launchBonuses.GetGroupLuckMultiplier(player)
+				else 1.0
+
+			local bonusStardust = math.max(
+				1,
+				math.floor(BASE_COMET_STARDUST * weather.LuckMultiplier * launchStardustMultiplier + 0.5)
+			)
 			profile.Stardust += bonusStardust
 			profile.Stats.TotalStardustEarned += bonusStardust
 
@@ -518,6 +529,7 @@ local function handleCometHarvest(player: Player, expectedGeneration: number)
 					* campfireLuckMultiplier
 					* monetizationLuckMultiplier
 					* activeBoostLuckMultiplier
+					* groupLuckMultiplier
 				local mutationBonus = equipStats.MutationBonus
 					+ codexBonus.MutationBonus
 					+ campfireMutationBonus

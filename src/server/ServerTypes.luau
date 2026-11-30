@@ -124,4 +124,15 @@ export type DailyLoginManagerApi = {
 	GetActiveBoostMultipliers: (player: Player) -> ActiveBoostSummary,
 }
 
+export type TradeManagerApi = {
+	IsPlayerInTrade: (userId: number) -> boolean,
+	IsEntryLockedInTrade: (userId: number, entryId: string) -> boolean,
+}
+
+export type LaunchBonusesApi = {
+	GetGroupLuckMultiplier: (player: Player) -> number,
+	GetLaunchStardustMultiplier: () -> number,
+	IsGroupMember: (player: Player) -> boolean,
+}
+
 return {}
