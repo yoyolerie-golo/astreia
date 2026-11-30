@@ -14,7 +14,7 @@
 
 local Signal = require(script.Parent.Signal)
 
-export type PanelName = "Inventory" | "Index" | "Gacha" | "Settings" | "Shop" | "Photo" | "Quests" | "Leaderboards"
+export type PanelName = "Inventory" | "Index" | "Gacha" | "Settings" | "Shop" | "Photo" | "Quests" | "Leaderboards" | "DailyLogin" | "RobuxShop" | "TradeHistory"
 export type ToastKind = "Info" | "Success" | "Warning" | "Error" | "Rare"
 
 local UIBus = {}

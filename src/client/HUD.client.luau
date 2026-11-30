@@ -779,7 +779,7 @@ local sideMenu: Frame = create("Frame", {
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(1, 0.5),
 	Position = UDim2.new(1, -Theme.EDGE_MARGIN, 0.42, 0),
-	Size = UDim2.fromOffset(SIDE_BUTTON, SIDE_BUTTON * 6 + SIDE_GAP * 5),
+	Size = UDim2.fromOffset(SIDE_BUTTON, SIDE_BUTTON * 7 + SIDE_GAP * 6),
 	Parent = canvas,
 }, {
 	create("UIListLayout", {
@@ -977,6 +977,25 @@ do
 	musicSlash.Visible = false
 end
 
+-- V4: Robux shop (RobuxShopUI.client), gold "R$" coin on top of the menu
+local robuxButton = makeSideButton("RobuxButton", "Boutique", 0, nil)
+do
+	local coin: TextLabel = create("TextLabel", {
+		BackgroundColor3 = Colors.Stardust,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(34, 34),
+		FontFace = Theme.Fonts.Title,
+		Text = "R$",
+		TextColor3 = Colors.InkOnLight,
+		TextSize = 15,
+		ZIndex = 4,
+		Parent = robuxButton.icon,
+	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = Colors.StardustGlow, Thickness = 2 }) })
+	local _ = coin
+	robuxButton.stroke.Color = Colors.Stardust
+end
+
 local function setButtonActive(entry: SideButton, active: boolean)
 	UIUtil.tween(entry.stroke, Theme.Motion.Normal, {
 		Color = if active then Colors.Stardust else Colors.Stroke,
@@ -999,6 +1018,9 @@ end)
 UIUtil.bindButton(rankButton.button, function()
 	UIBus.TogglePanel:Fire("Leaderboards")
 end)
+UIUtil.bindButton(robuxButton.button, function()
+	UIBus.TogglePanel:Fire("RobuxShop")
+end)
 UIUtil.bindButton(musicButton.button, function()
 	Audio.ToggleMusicMuted()
 end)
@@ -1019,6 +1041,8 @@ UIBus.PanelStateChanged:Connect(function(panel: UIBus.PanelName, isOpen: boolean
 		setButtonActive(shopButton, isOpen)
 	elseif panel == "Leaderboards" then
 		setButtonActive(rankButton, isOpen)
+	elseif panel == "RobuxShop" then
+		setButtonActive(robuxButton, isOpen)
 	end
 end)
 

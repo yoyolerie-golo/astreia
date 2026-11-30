@@ -723,27 +723,40 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 	local accentColor = accent or Color3.fromRGB(255, 220, 160)
 	local model, core = newModel("CompanionSpirit")
 
-	-- Round glowing body + soft outer glow
-	local body = ball(model, "Body", Vector3.new(1.15, 1.05, 1.1), mainColor, O)
-	local glow = ball(model, "Aura", 1.7, mainColor, O, Enum.Material.ForceField, 0.35)
-	-- Belly highlight
-	ball(model, "Belly", Vector3.new(0.6, 0.5, 0.3), Color3.new(1, 1, 1), CFrame.new(0, -0.15, -0.42), Enum.Material.Neon, 0.25)
-	-- Eyes (look toward -Z)
-	for side = -1, 1, 2 do
-		ball(model, "Eye", Vector3.new(0.16, 0.22, 0.1), Color3.fromRGB(30, 20, 50), CFrame.new(side * 0.2, 0.12, -0.52), Enum.Material.SmoothPlastic)
-		ball(model, "EyeShine", 0.06, Color3.new(1, 1, 1), CFrame.new(side * 0.2 + 0.03, 0.17, -0.57))
-		ball(model, "Cheek", Vector3.new(0.14, 0.08, 0.05), Color3.fromRGB(255, 150, 190), CFrame.new(side * 0.33, -0.02, -0.48))
-		-- Little ears
-		block(model, "WedgePart", "Ear", Vector3.new(0.12, 0.4, 0.3), mainColor,
-			CFrame.new(side * 0.32, 0.6, 0) * CFrame.Angles(0, 0, math.rad(-side * 20)))
+	-- V4: tall glowing bunny-ghost (reference art), ~3.5 studs, floats beside
+	-- the player near the ground. Body stays near-white, tinted by the
+	-- companion's colour; the aura and lights carry the full colour.
+	local function bodyTint(c: Color3): Color3
+		return Color3.new(1, 0.99, 0.95):Lerp(c, 0.16)
 	end
-	-- Antenna with a glowing star bud
-	block(model, "Part", "Antenna", Vector3.new(0.06, 0.55, 0.06), mainColor, CFrame.new(0, 0.78, 0.05) * CFrame.Angles(math.rad(-15), 0, 0))
-	local bud = ball(model, "Bud", 0.24, accentColor, CFrame.new(0, 1.07, 0.12))
-	light(bud, accentColor, 6, 1)
-	-- Tail trail
-	local t0 = make("Attachment", { Name = "TailTop", Position = Vector3.new(0, 0.12, 0.5), Parent = core })
-	local t1 = make("Attachment", { Name = "TailBottom", Position = Vector3.new(0, -0.12, 0.5), Parent = core })
+	local skin = bodyTint(mainColor)
+
+	-- Body: a tall egg (head + torso in one) on a wider soft base
+	local body = ball(model, "Body", Vector3.new(2.2, 2.9, 2.0), skin, CFrame.new(0, 0.35, 0), Enum.Material.Neon, 0.08)
+	ball(model, "Base", Vector3.new(2.45, 1.5, 2.25), skin, CFrame.new(0, -0.75, 0.02), Enum.Material.Neon, 0.1)
+	local glow = ball(model, "Aura", Vector3.new(3.3, 4.1, 3.1), mainColor, CFrame.new(0, 0.2, 0), Enum.Material.ForceField, 0.3)
+	-- Belly sheen
+	ball(model, "Belly", Vector3.new(1.1, 1.0, 0.3), Color3.new(1, 1, 1), CFrame.new(0, -0.35, -0.92), Enum.Material.Neon, 0.35)
+	for side = -1, 1, 2 do
+		-- Small dark oval eyes, set wide, with a shine
+		ball(model, "Eye", Vector3.new(0.2, 0.32, 0.1), Color3.fromRGB(26, 22, 44), CFrame.new(side * 0.36, 0.85, -0.95), Enum.Material.SmoothPlastic)
+		ball(model, "EyeShine", 0.07, Color3.new(1, 1, 1), CFrame.new(side * 0.36 + 0.04, 0.93, -1.0))
+		ball(model, "Cheek", Vector3.new(0.22, 0.1, 0.06), Color3.fromRGB(255, 170, 200), CFrame.new(side * 0.6, 0.62, -0.88), Enum.Material.Neon, 0.3)
+		-- Long bunny ears (pivot at their base, see the "Ear" animation)
+		ball(model, "Ear", Vector3.new(0.5, 1.55, 0.36), skin,
+			CFrame.new(side * 0.42, 2.25, 0.08) * CFrame.Angles(math.rad(-8), 0, math.rad(-side * 14)), Enum.Material.Neon, 0.08)
+		ball(model, "EarInner", Vector3.new(0.26, 1.1, 0.1), Color3.fromRGB(255, 214, 230),
+			CFrame.new(side * 0.44, 2.2, -0.08) * CFrame.Angles(math.rad(-8), 0, math.rad(-side * 14)), Enum.Material.Neon, 0.35)
+		-- Stubby arms
+		ball(model, "Arm", Vector3.new(0.42, 0.75, 0.42), skin,
+			CFrame.new(side * 1.08, -0.05, -0.25) * CFrame.Angles(0, 0, math.rad(side * 22)), Enum.Material.Neon, 0.1)
+	end
+	-- Star bud floating above the head (keeps the old "antenna" sway)
+	local bud = ball(model, "Bud", 0.32, accentColor, CFrame.new(0, 3.25, 0.05))
+	light(bud, accentColor, 8, 1)
+	-- Wispy tail trail
+	local t0 = make("Attachment", { Name = "TailTop", Position = Vector3.new(0, -0.6, 0.9), Parent = core })
+	local t1 = make("Attachment", { Name = "TailBottom", Position = Vector3.new(0, -1.3, 0.9), Parent = core })
 	make("Trail", {
 		Name = "Tail",
 		Attachment0 = t0,
@@ -751,13 +764,13 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 		Color = ColorSequence.new(mainColor, accentColor),
 		LightEmission = 1,
 		LightInfluence = 0,
-		Lifetime = 0.6,
-		Transparency = NumberSequence.new(0.2, 1),
+		Lifetime = 0.8,
+		Transparency = NumberSequence.new(0.3, 1),
 		WidthScale = NumberSequence.new(1, 0),
 		Parent = core,
 	})
-	emitter(core, { Name = "Sparkle", Color = ColorSequence.new(accentColor, mainColor), Rate = 5, Size = NumberSequence.new(0.12, 0) })
-	light(core, mainColor, 10, 1.2)
+	emitter(core, { Name = "Sparkle", Color = ColorSequence.new(accentColor, mainColor), Rate = 6, Size = NumberSequence.new(0.18, 0) })
+	light(core, mainColor, 16, 1.6)
 
 	model.Parent = parent or Workspace
 
@@ -769,10 +782,11 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 		if d:IsA("BasePart") then
 			local kind = if d.Name == "Eye" then "Eye"
 				elseif d.Name == "EyeShine" then "Shine"
-				elseif d.Name == "Body" or d.Name == "Aura" then "Breathe"
-				elseif d.Name == "Antenna" or d.Name == "Bud" then "Antenna"
-				elseif d.Name == "Ear" then "Ear"
-				else nil
+				elseif d.Name == "Body" or d.Name == "Aura" or d.Name == "Base" then "Breathe"
+				elseif d.Name == "Bud" then "Antenna"
+				elseif d.Name == "Ear" or d.Name == "EarInner" then "Ear"
+				elseif d.Name == "Arm" then "Arm"
+				else "Follow"
 			if kind then
 				table.insert(anim, { part = d, offset = d.CFrame, size = d.Size, kind = kind })
 			end
@@ -780,7 +794,7 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 	end
 	local sparkle = core:FindFirstChild("Sparkle") :: ParticleEmitter?
 
-	local ANTENNA_PIVOT = CFrame.new(0, 0.5, 0.05)
+	local ANTENNA_PIVOT = CFrame.new(0, 2.2, 0.05)
 	local nextBlink = os.clock() + 2 + math.random() * 3
 	local blinkUntil = 0
 	local reaction: { kind: string, start: number }? = nil
@@ -790,8 +804,9 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 		Model = model,
 		Update = function(rootCFrame: CFrame, dt: number, t: number)
 			local now = os.clock()
-			-- Hover over the right shoulder, bobbing, lagging softly behind.
-			local target = rootCFrame * CFrame.new(2.3, 2.1 + math.sin(t * 2.4) * 0.35, 1.2)
+			-- Float beside the player near the ground (reference: walks at your side),
+			-- bobbing gently, lagging softly behind.
+			local target = rootCFrame * CFrame.new(3.4, -0.7 + math.sin(t * 2.4) * 0.22, 1.4)
 			local pos = target.Position
 			if current == nil then
 				current = target
@@ -847,8 +862,17 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 					a.part.CFrame = cf * ANTENNA_PIVOT * CFrame.Angles(0, 0, sway) * ANTENNA_PIVOT:Inverse() * a.offset
 				elseif a.kind == "Ear" then
 					local side = if a.offset.Position.X > 0 then 1 else -1
-					local base = CFrame.new(a.offset.Position - Vector3.new(0, 0.18, 0))
-					a.part.CFrame = cf * base * CFrame.Angles(0, 0, earWiggle * side) * base:Inverse() * a.offset
+					-- Pivot at the ear base (just above the head).
+					local base = CFrame.new(Vector3.new(a.offset.Position.X, 1.6, a.offset.Position.Z))
+					local flop = if reaction and reaction.kind ~= "Happy" then 0.35 else 0
+					a.part.CFrame = cf * base * CFrame.Angles(0, 0, (earWiggle + flop) * side) * base:Inverse() * a.offset
+				elseif a.kind == "Arm" then
+					local side = if a.offset.Position.X > 0 then 1 else -1
+					local base = CFrame.new(Vector3.new(a.offset.Position.X * 0.8, 0.25, a.offset.Position.Z))
+					local wave = math.sin(t * 2.6 + side) * 0.12 + (if reaction and reaction.kind == "Happy" then 0.6 else 0)
+					a.part.CFrame = cf * base * CFrame.Angles(0, 0, wave * side) * base:Inverse() * a.offset
+				else
+					a.part.CFrame = cf * a.offset
 				end
 			end
 		end,
@@ -860,14 +884,12 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 			end
 		end,
 		SetColors = function(newMain: Color3, newAccent: Color3)
-			body.Color = newMain
+			local newSkin = bodyTint(newMain)
 			glow.Color = newMain
 			bud.Color = newAccent
 			for _, d in model:GetDescendants() do
-				if d:IsA("WedgePart") and d.Name == "Ear" then
-					d.Color = newMain
-				elseif d:IsA("Part") and d.Name == "Antenna" then
-					d.Color = newMain
+				if d:IsA("BasePart") and (d.Name == "Body" or d.Name == "Base" or d.Name == "Ear" or d.Name == "Arm") then
+					d.Color = newSkin
 				elseif d:IsA("Trail") then
 					d.Color = ColorSequence.new(newMain, newAccent)
 				elseif d:IsA("PointLight") and d.Parent == core then

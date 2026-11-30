@@ -24,7 +24,8 @@ local Modules = script.Parent:WaitForChild("Modules")
 local ClientState = require(Modules:WaitForChild("ClientState"))
 local Audio = require(Modules:WaitForChild("Audio"))
 
-local APPLY_WEATHER_LIGHTING = true
+-- Lighting is now owned by WeatherVisuals.client (V3); Ambience keeps the music.
+local APPLY_WEATHER_LIGHTING = false
 local LIGHTING_TRANSITION_SECONDS = 6
 -- How far the Studio colours are pulled toward the weather palette (0..1).
 local LIGHTING_BLEND = 0.55

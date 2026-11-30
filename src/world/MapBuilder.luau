@@ -37,6 +37,20 @@ local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Co
 
 local MapBuilder = {}
 
+-- V3 Phase 3: social hub (leaderboard monoliths + celestial shop). Optional.
+local SocialHubBuilder: any = nil
+do
+	local module = script.Parent and script.Parent:FindFirstChild("SocialHubBuilder")
+	if module and module:IsA("ModuleScript") then
+		local ok, result = pcall(require, module)
+		if ok then
+			SocialHubBuilder = result
+		else
+			warn("[ASTREIA.MapBuilder] SocialHubBuilder n'a pas pu être chargé : " .. tostring(result))
+		end
+	end
+end
+
 -- ============================================================================
 -- Palette & constants
 -- ============================================================================
@@ -178,6 +192,11 @@ local function reservedFor(island: any): { Reserved }
 		table.insert(list, { position = island.Center + Vector3.new(-28, 0, -4), radius = 10 }) -- daily reward shrine (server)
 		table.insert(list, { position = island.Center + Vector3.new(28, 0, -4), radius = 10 }) -- sanctuary campfire (server)
 		table.insert(list, { position = island.Center, radius = 26 }) -- observatory plaza
+		if SocialHubBuilder then
+			for _, area in SocialHubBuilder.Reserved(island) do
+				table.insert(list, area) -- leaderboard monoliths + celestial shop
+			end
+		end
 	else
 		table.insert(list, { position = island.Center, radius = 30 }) -- comet zone
 	end
@@ -1509,6 +1528,12 @@ function MapBuilder.Build()
 		buildStarCascades(island, theme, islandModel, rng)
 		if island.Id == "SanctuaryIsle" then
 			spawn = buildObservatory(island, islandModel, rng)
+			if SocialHubBuilder then
+				local ok, err = pcall(SocialHubBuilder.Build, island, islandModel)
+				if not ok then
+					warn("[ASTREIA.MapBuilder] Échec SocialHubBuilder.Build() : " .. tostring(err))
+				end
+			end
 		elseif island.Id == "WhisperingAtoll" then
 			buildAtollFeatures(island, theme, islandModel, rng)
 		elseif island.Id == "CelestialSpire" then

@@ -21,6 +21,7 @@ local Modules = script.Parent:WaitForChild("Modules")
 local ClientState = require(Modules:WaitForChild("ClientState"))
 local Theme = require(Modules:WaitForChild("Theme"))
 local UIUtil = require(Modules:WaitForChild("UIUtil"))
+local UIBus = require(Modules:WaitForChild("UIBus"))
 local Audio = require(Modules:WaitForChild("Audio"))
 local Toast = require(Modules:WaitForChild("Toast"))
 local Net = require(Modules:WaitForChild("Net"))
@@ -45,6 +46,27 @@ local panel = Panel.new({
 	accent = Colors.Stardust,
 })
 local body = panel.body
+
+-- V4: "Échanges" opens the trade history (TradeUI.client)
+do
+	local historyButton: TextButton = create("TextButton", {
+		Name = "TradeHistory",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -64, 0, 16),
+		Size = UDim2.fromOffset(120, 32),
+		BackgroundColor3 = Colors.PanelHover,
+		AutoButtonColor = false,
+		FontFace = Theme.Fonts.BodyBold,
+		Text = "Échanges",
+		TextColor3 = Colors.Stardust,
+		TextSize = 15,
+		ZIndex = 5,
+		Parent = panel.header,
+	}, { UIUtil.corner(UDim.new(1, 0)), UIUtil.stroke(Colors.Stardust, 0.4) })
+	UIUtil.bindButton(historyButton, function()
+		UIBus.OpenPanel:Fire("TradeHistory")
+	end)
+end
 
 -- ============================================================================
 -- Toolbar

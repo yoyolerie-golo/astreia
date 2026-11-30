@@ -24,6 +24,7 @@ local UIUtil = require(Modules:WaitForChild("UIUtil"))
 local UIBus = require(Modules:WaitForChild("UIBus"))
 local Audio = require(Modules:WaitForChild("Audio"))
 local Toast = require(Modules:WaitForChild("Toast"))
+local Settings = require(Modules:WaitForChild("Settings"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
@@ -134,6 +135,39 @@ end
 
 local cardScale: UIScale = create("UIScale", { Parent = card })
 
+-- V4 polish: "!" badge on the card's corner while a reward is waiting.
+local badge: TextLabel = create("TextLabel", {
+	Name = "ReadyBadge",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(1, -4, 0, 4),
+	Size = UDim2.fromOffset(24, 24),
+	BackgroundColor3 = Color3.fromRGB(255, 96, 120),
+	FontFace = Theme.Fonts.Title,
+	Text = "!",
+	TextColor3 = Color3.new(1, 1, 1),
+	TextSize = 17,
+	Visible = false,
+	ZIndex = 8,
+	Parent = card,
+}, {
+	UIUtil.corner(UDim.new(1, 0)),
+	create("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 2 }),
+})
+local badgeScale: UIScale = create("UIScale", { Parent = badge })
+task.spawn(function()
+	while true do
+		if badge.Visible and not Settings.reducedMotion() then
+			UIUtil.tween(badgeScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1.25 })
+			task.wait(0.25)
+			UIUtil.tween(badgeScale, TweenInfo.new(0.3, Enum.EasingStyle.Sine), { Scale = 1 })
+			task.wait(1.6)
+		else
+			badgeScale.Scale = 1
+			task.wait(0.5)
+		end
+	end
+end)
+
 -- ============================================================================
 -- State
 -- ============================================================================
@@ -169,6 +203,7 @@ local function refresh()
 		pip.BackgroundTransparency = if collected or today then 0 else 0.6
 	end
 
+	badge.Visible = ready
 	if ready then
 		label.Text = string.format("Coffre prêt ! Jour %d/%d", day, STREAK_DAYS)
 		label.TextColor3 = GOLD
@@ -187,8 +222,12 @@ local function refresh()
 	end
 
 	if lastReady == false and ready then
-		Toast.show("Ton Coffre d'Offrande est prêt ! Rejoins l'autel du Sanctuaire.", "Rare", 4)
+		Toast.show("Ta récompense du jour est prête ! Clique sur la carte Coffre.", "Rare", 4)
+		-- Two-note chime
 		Audio.PlayUI("Gain", 1.2)
+		task.delay(0.16, function()
+			Audio.PlayUI("Gain", 1.6)
+		end)
 	end
 	lastReady = ready
 end
@@ -294,14 +333,9 @@ RunService.RenderStepped:Connect(function()
 	marker.Size = UDim2.fromOffset(9 * pulse, 7 * pulse)
 end)
 
+-- V4: the card opens the Daily Login & Codes window (DailyAndCodesUI.client);
+-- the compass marker still points at the 3D chest, which claims the same reward.
 UIUtil.bindButton(card, function()
 	highlightUntil = os.clock() + 8
-	local _, ready = attrs()
-	Toast.show(
-		if ready
-			then "L'autel du Coffre est à l'ouest de la place du Sanctuaire : suis le coffre doré sur la boussole."
-			else "Reviens au Coffre d'Offrande quand le compte à rebours sera fini.",
-		"Info",
-		4
-	)
+	UIBus.OpenPanel:Fire("DailyLogin")
 end)

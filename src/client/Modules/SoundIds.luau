@@ -34,6 +34,7 @@ local SoundIds = {
 	Stingers = {
 		WeatherChange = "",
 		RareDiscovery = "",
+		MythicAwaken = "", -- epic crystalline swell for the Mythic cutscene
 	},
 
 	-- UI feedback.

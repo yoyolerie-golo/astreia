@@ -82,6 +82,8 @@ UIBus.FlyToHud:Connect(function(kind: string, from: Vector2, color: Color3)
 		target = stardustWrapper
 	elseif kind == "Index" then
 		target = sideMenu:FindFirstChild("IndexButton") :: GuiObject?
+	elseif kind == "Inventory" then
+		target = sideMenu:FindFirstChild("InventoryButton") :: GuiObject?
 	end
 	if not target then
 		return
@@ -470,6 +472,10 @@ end
 
 Remotes.GetEvent("GlobalAnnouncement").OnClientEvent:Connect(function(payload: any)
 	if type(payload) ~= "table" then
+		return
+	end
+	-- Your own Mythic drop gets the full MythicCutscene ("MYTHIC AWAKENED").
+	if payload.kind == "MythicDrop" and payload.userId == localPlayer.UserId then
 		return
 	end
 	-- Keep the queue short: drop the oldest small banners if it piles up.
