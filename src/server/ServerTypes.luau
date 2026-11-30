@@ -129,6 +129,7 @@ export type DailyLoginManagerApi = {
 export type TradeManagerApi = {
 	IsPlayerInTrade: (userId: number) -> boolean,
 	IsEntryLockedInTrade: (userId: number, entryId: string) -> boolean,
+	StartSimulatedStudioTrade: (player: Player) -> boolean,
 }
 
 export type LaunchBonusesApi = {
@@ -156,6 +157,7 @@ export type ServerHealthApi = {
 export type TutorialManagerApi = {
 	GetState: (player: Player) -> Types.TutorialStateData?,
 	OnProfileMutated: (player: Player, reason: string) -> (),
+	ResetForStudio: (player: Player) -> boolean,
 }
 
 return {}

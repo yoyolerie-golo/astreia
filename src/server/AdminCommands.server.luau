@@ -15,6 +15,7 @@
 	  /adminboost [luckMult=2.0] [durationSeconds=300]
 	  /admintp <SanctuaryIsle|WhisperingAtoll|CelestialSpire>
 	  /adminperf
+	  /testv3 [all|trade|mythic|daily|tutorial] (Studio uniquement : test rapide V3/V4)
 	ServerScriptService.Server.AdminCommands
 ]]
 
@@ -98,6 +99,7 @@ local ADMIN_COMMAND_NAMES: { [string]: boolean } = {
 	adminboost = true,
 	admintp = true,
 	adminperf = true,
+	testv3 = true,
 }
 
 local hookedUsers: { [number]: boolean } = {}
@@ -523,6 +525,91 @@ local function handleAdminPerf(player: Player)
 	))
 end
 
+local function handleTestV3(player: Player, rawMode: string?)
+	if not RunService:IsStudio() then
+		warn("[ASTREIA.AdminCommands] /testv3 est réservé exclusivement à Roblox Studio.")
+		return
+	end
+
+	local mode = if rawMode and #rawMode > 0 then string.lower(rawMode) else "all"
+	if mode ~= "all" and mode ~= "trade" and mode ~= "mythic" and mode ~= "daily" and mode ~= "tutorial" then
+		warn(string.format(
+			"[ASTREIA.AdminCommands] Sous-commande /testv3 inconnue '%s'. Usage : /testv3 [all|trade|mythic|daily|tutorial]",
+			mode
+		))
+		return
+	end
+
+	local dailyLogin = Services.GetOptional("DailyLoginManager") :: ServerTypes.DailyLoginManagerApi?
+	local tradeManager = Services.GetOptional("TradeManager") :: ServerTypes.TradeManagerApi?
+	local tutorialManager = Services.GetOptional("TutorialManager") :: ServerTypes.TutorialManagerApi?
+
+	if mode == "daily" then
+		if dailyLogin then
+			local ok = dailyLogin.ResetForStudio(player)
+			print(string.format("[ASTREIA.TestV3] Reset Daily Login pour %s : %s", player.Name, tostring(ok)))
+		else
+			warn("[ASTREIA.TestV3] Service DailyLoginManager indisponible.")
+		end
+		return
+	end
+
+	if mode == "tutorial" then
+		if tutorialManager then
+			local ok = tutorialManager.ResetForStudio(player)
+			print(string.format("[ASTREIA.TestV3] Reset Tutoriel 3 étapes pour %s : %s", player.Name, tostring(ok)))
+		else
+			warn("[ASTREIA.TestV3] Service TutorialManager indisponible.")
+		end
+		return
+	end
+
+	if mode == "mythic" then
+		handleAdminDrop(player, "AstreiaHeart", "Celestial", "Gacha")
+		return
+	end
+
+	if mode == "trade" then
+		if tradeManager then
+			local ok = tradeManager.StartSimulatedStudioTrade(player)
+			print(string.format("[ASTREIA.TestV3] Ouverture du trade simulé (Orin Bot Test) pour %s : %s", player.Name, tostring(ok)))
+		else
+			warn("[ASTREIA.TestV3] Service TradeManager indisponible.")
+		end
+		return
+	end
+
+	-- Mode "all" : enchaîne reset Daily Login + cinématique Mythique + ouverture d'un trade simulé
+	local dailyOk = false
+	if dailyLogin then
+		dailyOk = dailyLogin.ResetForStudio(player)
+	end
+
+	handleAdminDrop(player, "AstreiaHeart", "Celestial", "Gacha")
+
+	print(string.format(
+		"[ASTREIA.TestV3] Suite V3 lancée pour %s | DailyReset=%s | Cinématique Mythique déclenchée | Trade simulé dans 3.0s...",
+		player.Name,
+		tostring(dailyOk)
+	))
+
+	task.delay(3.0, function()
+		if player.Parent ~= Players then
+			return
+		end
+		if tradeManager then
+			local tradeOk = tradeManager.StartSimulatedStudioTrade(player)
+			print(string.format(
+				"[ASTREIA.TestV3] Trade simulé (Orin Bot Test) ouvert pour %s : %s (ajoute un item ou Stardust puis clique Prêt -> Confirmer).",
+				player.Name,
+				tostring(tradeOk)
+			))
+		else
+			warn("[ASTREIA.TestV3] Service TradeManager indisponible.")
+		end
+	end)
+end
+
 -- ============================================================================
 -- Message Router & Deduplication
 -- ============================================================================
@@ -584,6 +671,8 @@ local function onAdminMessage(player: Player, message: string)
 		handleAdminTp(player, tokens[2])
 	elseif lowerCmd == "adminperf" then
 		handleAdminPerf(player)
+	elseif lowerCmd == "testv3" then
+		handleTestV3(player, tokens[2])
 	end
 end
 
@@ -606,6 +695,7 @@ local function registerTextChatCommands()
 		{ name = "AstreiaAdminBoost", primary = "/adminboost", secondary = "!adminboost" },
 		{ name = "AstreiaAdminTp", primary = "/admintp", secondary = "!admintp" },
 		{ name = "AstreiaAdminPerf", primary = "/adminperf", secondary = "!adminperf" },
+		{ name = "AstreiaAdminTestV3", primary = "/testv3", secondary = "!testv3" },
 	}
 
 	for _, def in ipairs(defs) do
@@ -656,4 +746,4 @@ for _, existingPlayer in ipairs(Players:GetPlayers()) do
 	hookPlayer(existingPlayer)
 end
 
-print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf")
+print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /testv3")

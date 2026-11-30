@@ -13,6 +13,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
@@ -78,6 +79,7 @@ type TradeSession = {
 	confirmUnlockAt: number,
 	cancelReason: string?,
 	executing: boolean,
+	isSimulatedBot: boolean?,
 }
 
 -- ============================================================================
@@ -675,6 +677,11 @@ RequestTradeSetReadyRemote.OnServerInvoke = function(
 	local ready = rawReady :: boolean
 	side.isReady = ready
 
+	-- In Studio simulated trade mode, the bot partner mirrors readiness automatically
+	if RunService:IsStudio() and session.isSimulatedBot == true then
+		session.sideB.isReady = ready
+	end
+
 	if not ready then
 		session.status = "Negotiating"
 		session.sideA.isConfirmed = false
@@ -736,6 +743,73 @@ RequestTradeConfirmRemote.OnServerInvoke = function(
 	end
 
 	side.isConfirmed = true
+
+	-- Studio-only simulated trade completion with Bot Partner (never active in production)
+	if RunService:IsStudio() and session.isSimulatedBot == true then
+		session.sideB.isConfirmed = true
+		session.executing = true
+
+		local sideA = session.sideA
+		local sideB = session.sideB
+		local profileA = DataStoreManager.GetProfile(player)
+		if not profileA then
+			closeAndUnlockSession(session, "Cancelled", "Profil joueur indisponible.", false)
+			return ServerUtils.Err("ERR_PROFILE_NOT_LOADED", "Ton profil n'est pas disponible.")
+		end
+
+		local itemsFromA, idsFromA, errCodeA, errMsgA = collectAndVerifyOfferedEntries(profileA, sideA.offeredEntryIds)
+		if not itemsFromA or not idsFromA then
+			closeAndUnlockSession(session, "Cancelled", errMsgA or "Offre invalide.", false)
+			return ServerUtils.Err(errCodeA or "ERR_STAR_NOT_FOUND", errMsgA or "Une étoile proposée n'est plus disponible.")
+		end
+
+		if profileA.Stardust < sideA.stardustOffer then
+			closeAndUnlockSession(session, "Cancelled", "Solde de Stardust insuffisant.", false)
+			return ServerUtils.Err("ERR_INSUFFICIENT_STARDUST", "Tu n'as pas assez de Stardust.")
+		end
+
+		local maxInvA = getEffectiveMaxInventory(player)
+		if (#profileA.StarInventory - #itemsFromA + #sideB.offeredStars) > maxInvA then
+			closeAndUnlockSession(session, "Cancelled", "Ton sac d'étoiles n'a pas assez de place.", false)
+			return ServerUtils.Err("ERR_INVENTORY_FULL", "Ton sac d'étoiles est plein.")
+		end
+
+		local netDelta = sideB.stardustOffer - sideA.stardustOffer
+		local botItemsClone = ServerUtils.DeepClone(sideB.offeredStars)
+
+		local okSim, simErrCode, simErrMsg = DataStoreManager.MutateProfile(
+			player,
+			"TradeComplete",
+			function(pA: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
+				local updatedInv: { Types.CaughtStarEntry } = {}
+				for _, entry in ipairs(pA.StarInventory) do
+					if not idsFromA[entry.EntryId] then
+						table.insert(updatedInv, entry)
+					end
+				end
+				for _, received in ipairs(botItemsClone) do
+					table.insert(updatedInv, received)
+				end
+				pA.StarInventory = updatedInv
+				pA.Stardust = math.max(0, pA.Stardust + netDelta)
+				return true, nil, nil
+			end
+		)
+
+		if not okSim then
+			closeAndUnlockSession(session, "Cancelled", simErrMsg or "Échec du trade simulé.", false)
+			return ServerUtils.Err(simErrCode or "ERR_INTERNAL", simErrMsg or "Impossible de finaliser le trade simulé.")
+		end
+
+		local completedSnapshot = closeAndUnlockSession(session, "Completed", nil, false)
+		print(string.format(
+			"[ASTREIA.TradeAudit] SIMULATED_STUDIO_OK | tradeId=%s | %s(%d) <-> Orin(Bot)",
+			session.tradeId,
+			player.Name,
+			player.UserId
+		))
+		return ServerUtils.Ok({ trade = completedSnapshot })
+	end
 
 	if not (session.sideA.isConfirmed and session.sideB.isConfirmed) then
 		local snapshot = emitTradeStateToParticipants(session)
@@ -1027,9 +1101,79 @@ end
 -- Service Registration (ServerTypes.TradeManagerApi)
 -- ============================================================================
 
+local function startSimulatedStudioTrade(player: Player): boolean
+	if not RunService:IsStudio() then
+		return false
+	end
+
+	local userId = player.UserId
+	if isPlayerInTrade(userId) then
+		local existingId = activeTradeIdByUser[userId]
+		if existingId and activeSessionsById[existingId] then
+			closeAndUnlockSession(activeSessionsById[existingId], "Cancelled", "Nouveau test de trade lancé.", false)
+		end
+	end
+
+	local profile = DataStoreManager.GetProfile(player)
+	if not profile then
+		return false
+	end
+
+	local botUserId = -9999
+	local botStarValue = Config.CalculateStarStardustValue("BorealShard", "Prismatic", true)
+	local botEntry: Types.CaughtStarEntry = {
+		EntryId = ServerUtils.GenerateId(),
+		StarId = "BorealShard",
+		MutationId = "Prismatic",
+		StardustValue = botStarValue,
+		CaughtAt = os.time(),
+		Locked = false,
+	}
+
+	local now = workspace:GetServerTimeNow()
+	local tradeId = "SIM_" .. ServerUtils.GenerateId()
+
+	local session: TradeSession = {
+		tradeId = tradeId,
+		status = "Negotiating",
+		sideA = {
+			userId = userId,
+			displayName = getPlayerDisplayName(player),
+			offeredEntryIds = {},
+			offeredStars = {},
+			stardustOffer = 0,
+			isReady = false,
+			isConfirmed = false,
+		},
+		sideB = {
+			userId = botUserId,
+			displayName = "Orin (Bot Test)",
+			offeredEntryIds = { botEntry.EntryId },
+			offeredStars = { botEntry },
+			stardustOffer = 250,
+			isReady = true,
+			isConfirmed = false,
+		},
+		lastOfferUpdatedAt = now,
+		confirmUnlockAt = now + Config.Trading.ConfirmSafetyDelaySeconds,
+		cancelReason = nil,
+		executing = false,
+		isSimulatedBot = true,
+	}
+
+	activeSessionsById[tradeId] = session
+	activeTradeIdByUser[userId] = tradeId
+	lockedEntriesByUser[userId] = {}
+	setPlayerInTradeAttribute(userId, true)
+
+	emitTradeStateToParticipants(session)
+	return true
+end
+
 local api: ServerTypes.TradeManagerApi = {
 	IsPlayerInTrade = isPlayerInTrade,
 	IsEntryLockedInTrade = isEntryLockedInTrade,
+	StartSimulatedStudioTrade = startSimulatedStudioTrade,
 }
 
 Services.Register("TradeManager", api)

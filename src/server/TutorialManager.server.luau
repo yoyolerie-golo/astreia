@@ -13,6 +13,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
@@ -268,6 +269,39 @@ end
 -- Service Registration & Cleanup
 -- ============================================================================
 
+local function resetForStudio(player: Player): boolean
+	if not RunService:IsStudio() then
+		return false
+	end
+
+	local resetState: Types.TutorialStateData? = nil
+	local ok = DataStoreManager.MutateProfile(
+		player,
+		"TutorialProgress",
+		function(profile: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
+			local fresh: Types.PlayerTutorialState = {
+				Steps = {
+					FirstCatch = false,
+					FirstGacha = false,
+					FirstEquipAura = false,
+				},
+				Completed = false,
+				Skipped = false,
+				RewardClaimed = false,
+			}
+			profile.Tutorial = fresh
+			resetState = buildStateData(fresh)
+			return true, nil, nil
+		end
+	)
+
+	if ok and resetState then
+		emitTutorialUpdated(player, resetState, nil, false, 0)
+		return true
+	end
+	return false
+end
+
 local api: ServerTypes.TutorialManagerApi = {
 	GetState = function(player: Player): Types.TutorialStateData?
 		local profile = DataStoreManager.GetProfile(player)
@@ -277,6 +311,7 @@ local api: ServerTypes.TutorialManagerApi = {
 		return buildStateData(ensureTutorialTable(profile))
 	end,
 	OnProfileMutated = onProfileMutated,
+	ResetForStudio = resetForStudio,
 }
 
 Services.Register("TutorialManager", api)

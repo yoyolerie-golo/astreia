@@ -1,80 +1,152 @@
-# ASTREIA — Checklist de Mise en Production Roblox (V2 Launch-Ready)
+# ASTREIA — Checklist de Mise en Production Roblox (V4 Launch-Ready)
 
-Ce guide résume les étapes finales pour passer du développement local (**Arch Linux + Vinegar + Rojo**) à un lancement public sur Roblox.
+Ce guide centralise **tous les identifiants, assets audio/3D et vérifications** restants à remplir avant la publication publique sur Roblox (**Arch Linux + Vinegar + Rojo**).
+
+> **Vérification automatique en 1 commande :**
+> ```bash
+> ./scripts/prelaunch-audit.sh          # Vérifie JSON, build Rojo, 46 remotes, casts Luau, glyphes & liste les TODOs
+> ./scripts/prelaunch-audit.sh --strict # Échoue tant qu'un ID Robux, GroupId ou slot audio reste vide
+> ```
 
 ---
 
-## 1. Publication & DataStores Persistants (Obligatoire)
-En place locale non publiée, tous les DataStores basculent automatiquement en **mode mémoire Studio** (0 crash). Pour activer la vraie persistance :
-1. Compile si besoin : `./scripts/build.sh` (ou synchronise via `./scripts/dev.sh` + Rojo Connect).
+## 1. Publication & DataStores Persistants (5 DataStores actifs)
+
+En place locale non publiée, tous les DataStores basculent automatiquement en **mode mémoire Studio** (0 crash). Pour activer la persistance réelle :
+1. Compile l'expérience : `./scripts/build.sh` (génère `build/ASTREIA.rbxl`, 0 erreur).
 2. Dans Roblox Studio : **File -> Publish to Roblox...** (crée l'expérience **ASTREIA**).
 3. Ouvre **Game Settings -> Security** -> active **Enable Studio Access to API Services**.
-4. Les **7 DataStores / OrderedDataStores** suivants s'activent automatiquement :
-   - `ASTREIA_PlayerData_v1` — Profils joueurs (Schema v2, verrou de session, migration v1 -> v2)
-   - `ASTREIA_TopStardust_v1` — `OrderedDataStore` (Top Stardust)
-   - `ASTREIA_TopRarities_v1` — `OrderedDataStore` (Top Raretés)
-   - `ASTREIA_TopIndex_v1` — `OrderedDataStore` (Top Index)
-   - `ASTREIA_DailyRewards_v1` — Série quotidienne 7 jours (Coffre du Sanctuaire)
-   - `ASTREIA_Receipts_v1` — Idempotence `MarketplaceService.ProcessReceipt`
-   - `ASTREIA_RedeemedCodes_v1` — Codes promo utilisés (1 fois par joueur)
+4. Les **5 DataStores / OrderedDataStores** suivants s'activent automatiquement :
+   - `ASTREIA_PlayerData_v1` — Profils joueurs **Schema v3** (verrou de session, migration auto v1 -> v2 -> v3, inclut Inventaire, Codex, Équipement, Quêtes, Série Daily Login 7J, Codes promo utilisés, Tutoriel 3 étapes)
+   - `ASTREIA_TopStardust_v1` — `OrderedDataStore` (Monolithe 3D Top Stardust)
+   - `ASTREIA_TopRarities_v1` — `OrderedDataStore` (Monolithe 3D Top Raretés)
+   - `ASTREIA_TopIndex_v1` — `OrderedDataStore` (Monolithe 3D Top Index)
+   - `ASTREIA_Receipts_v1` — `DataStore` (idempotence `MarketplaceService.ProcessReceipt`)
 
 ---
 
-## 2. Configurer les IDs Robux (Gamepasses & Developer Products)
-Crée tes Gamepasses et Developer Products sur le **Creator Dashboard** de ton expérience, puis renseigne leurs vrais IDs numériques dans `src/shared/Config.luau` :
+## 2. IDs à remplir dans `src/shared/Config.luau`
 
-### Gamepasses (`Config.Gamepasses`)
-| Clé (`Key`) | Nom | Prix conseillé | Effet |
-| --- | --- | --- | --- |
-| `DoubleLuck` | Chance x2 | 249 R$ | Multiplicateur `x2.0` Chance |
-| `VIPGolden` | VIP • Gardien Doré | 399 R$ | `x1.25` Chance, `+25` slots sac, titre *Gardien Doré* |
-| `ExtraStorage50` | Sac Stellaire +50 | 149 R$ | `+50` slots d'inventaire (cumulable VIP -> 275) |
-| `AutoRollGacha` | Auto-Roll Gacha | 199 R$ | Débloque le mode Auto-Roll Gacha |
+### A. Gamepasses (`Config.Gamepasses` — 4 IDs actuellement à `AssetId = 0`)
+Crée ces 4 Gamepasses sur le **Creator Dashboard** puis remplace `AssetId = 0` :
 
-### Developer Products (`Config.DevProducts`)
-| Clé (`Key`) | Nom | Prix conseillé | Effet |
-| --- | --- | --- | --- |
-| `ServerMeteorShower` | Pluie de Météores (Serveur) | 99 R$ | Déclenche/met en file `MeteorShower` + Bénédiction Partagée + 1 tirage offert |
-| `ServerAuroraBorealis` | Aurore Boréale (Serveur) | 149 R$ | Déclenche/met en file `AuroraBorealis` + Bénédiction Partagée + 1 tirage offert |
-| `ServerBloodMoon` | Lune de Sang (Serveur) | 249 R$ | Déclenche/met en file `BloodMoon` + Bénédiction Partagée + 2 tirages offerts |
-| `StardustPouchSmall` | Bourse de Stardust | 79 R$ | `+1 500` Stardust |
-| `StardustPouchLarge` | Coffre de Stardust | 199 R$ | `+5 000` Stardust |
+| Clé (`Key`) | Champ à remplir | Nom affiché | Prix conseillé | Effet serveur |
+| --- | --- | --- | --- | --- |
+| `DoubleLuck` | `AssetId` | Chance x2 | 249 R$ | Multiplicateur `x2.0` Chance (captures + Gacha) |
+| `VIPGolden` | `AssetId` | VIP • Gardien Doré | 399 R$ | `x1.25` Chance, `+25` slots sac, titre *Gardien Doré* |
+| `ExtraStorage50` | `AssetId` | Sac Stellaire +50 | 149 R$ | `+50` slots d'inventaire (cumulable VIP -> 275) |
+| `AutoRollGacha` | `AssetId` | Auto-Roll Gacha | 199 R$ | Débloque le mode Auto-Roll Gacha continu |
+
+### B. Developer Products (`Config.DevProducts` — 5 IDs actuellement à `ProductId = 0`)
+Crée ces 5 Developer Products sur le **Creator Dashboard** puis remplace `ProductId = 0` :
+
+| Clé (`Key`) | Champ à remplir | Nom affiché | Prix conseillé | Effet serveur |
+| --- | --- | --- | --- | --- |
+| `ServerMeteorShower` | `ProductId` | Pluie de Météores (Serveur) | 99 R$ | Déclenche/met en file `MeteorShower` + Bénédiction Partagée + 1 tirage offert |
+| `ServerAuroraBorealis` | `ProductId` | Aurore Boréale (Serveur) | 149 R$ | Déclenche/met en file `AuroraBorealis` + Bénédiction Partagée + 1 tirage offert |
+| `ServerBloodMoon` | `ProductId` | Lune de Sang (Serveur) | 249 R$ | Déclenche/met en file `BloodMoon` + Bénédiction Partagée + 2 tirages offerts |
+| `StardustPouchSmall` | `ProductId` | Bourse de Stardust (1 500) | 79 R$ | `+1 500` Stardust immédiats |
+| `StardustPouchLarge` | `ProductId` | Coffre de Stardust (5 000) | 199 R$ | `+5 000` Stardust immédiats |
 
 *(Tant qu'un ID reste à `0`, le serveur retourne proprement `ERR_PRODUCT_NOT_CONFIGURED` et le client affiche « Bientôt disponible ».)*
 
----
-
-## 3. Assets Audio & Modèles Blender (3D)
-- **Audio** : remplis tes `rbxassetid://...` (musiques par météo, ambiances vent/carillons, SFX) dans `src/client/Modules/SoundIds.luau` (géré par Claude Code).
-- **Modèles Blender `.fbx`** : dans Roblox Studio -> **View -> Asset Manager -> Bulk Import** -> importe les 6 `.fbx` depuis `assets/blender/export/`.
-- **Map 3D (`src/world/`)** : mappée automatiquement sur `ReplicatedStorage.AstreiaWorld` via `default.project.json` et construite au démarrage par `StarSpawner.server.luau` si `Workspace.FloatingIslands` est vide.
-
----
-
-## 4. Codes Promotionnels & Analytics de Lancement
-- **Codes promo actifs** dans `Config.PromoCodes` (testables dès maintenant dans le chat via `/code ASTREIA2026` ou via `RequestRedeemCode`) :
-  - `ASTREIA2026` (`+500 Stardust`)
-  - `TWILIGHT` (`+300 Stardust`)
-  - `STARWATCHER` (`+250 Stardust`)
-  - `METEOR` (`+400 Stardust`)
-- **Analytics Roblox (`AnalyticsTracker.server.luau`)** : enregistre automatiquement les 7 étapes d'onboarding (`Joined` -> `FirstStarCaught` -> `FirstStarSold` -> `FirstGachaRoll` -> `FirstEquipmentPurchased` -> `FirstDailyQuestClaimed` -> `FirstIndexMilestoneClaimed`) dans `AnalyticsService` dès que l'expérience est publiée.
+### C. Groupe Roblox, Événement de Lancement & Admins (`src/shared/Config.luau`)
+| Paramètre | Valeur actuelle | Action avant publication |
+| --- | --- | --- |
+| `Config.Launch.RobloxGroupId` | `0` | Renseigner l'ID de ton groupe Roblox (active automatiquement `+10 %` Chance permanent + `500 Stardust` de bienvenue) |
+| `Config.Launch.LaunchEventActive` | `true` | Laisser à `true` pour la Semaine de Lancement (`x1.5` Stardust global), passer à `false` après l'event |
+| `Config.AdminUserIds` | `{}` | Optionnel : ton compte créateur (`game.CreatorId`) et Studio sont déjà autorisés ; ajoute ici les UserIds d'éventuels co-admins / modérateurs |
 
 ---
 
-## 5. Sécurité & Anti-Cheat Production
-- `StudioDevCommands.server.luau` est strictement désactivé hors Studio (`if not RunService:IsStudio() then return end`).
-- Tous les **43 remotes** sont protégés côté serveur par `SecurityGuard` (rate-limiting burst global & par remote, validation stricte de types/longueurs/distances/durées) et par l'autorité serveur complète.
-- Le Trading (`TradeManager.server.luau`) verrouille les items pendant l'échange, impose une double validation avec délai de 2 s, effectue un swap atomique synchrone et force une double sauvegarde immédiate (`[ASTREIA.TradeAudit]`).
+## 3. Assets Audio à remplir (`src/client/Modules/SoundIds.luau` — 22 slots vides)
+
+Les 22 slots ci-dessous valent actuellement `""` (silencieusement ignorés tant qu'ils sont vides, donc 0 erreur). Remplis-les avec tes `rbxassetid://...` (les 9 autres SFX UI utilisent déjà des sons Roblox intégrés `rbxasset://sounds/...` que tu peux aussi remplacer à terme) :
+
+| Catégorie | Clé (`SoundIds.<Cat>.<Key>`) | Rôle |
+| --- | --- | --- |
+| `Music` (4) | `Music.TwilightCalm` | Boucle musicale principale — Crépuscule Calme |
+| `Music` | `Music.MeteorShower` | Boucle musicale — Pluie de Météores |
+| `Music` | `Music.AuroraBorealis` | Boucle musicale — Aurore Boréale |
+| `Music` | `Music.BloodMoon` | Boucle musicale — Lune de Sang |
+| `Ambience` (2) | `Ambience.Wind` | Boucle vent doux haute altitude |
+| `Ambience` | `Ambience.Chimes` | Boucle carillons éoliens espacés |
+| `World` (2) | `World.StarFall` | Whoosh 3D pendant la chute d'une étoile filante |
+| `World` | `World.StarLand` | Tintement doux 3D à l'atterrissage d'une étoile |
+| `Stingers` (3) | `Stingers.WeatherChange` | Jingle de transition météo |
+| `Stingers` | `Stingers.RareDiscovery` | Stinger de découverte Rare / Épique / Légendaire |
+| `Stingers` | `Stingers.MythicAwaken` | Montée cristalline épique de la cinématique Mythique |
+| `UI` (11) | `UI.Hover` | Survol bouton UI |
+| `UI` | `UI.Close` | Fermeture panneau UI |
+| `UI` | `UI.Denied` | Action refusée / erreur UI |
+| `UI` | `UI.Toast` | Apparition d'une notification toast |
+| `UI` | `UI.CatchMiss` | Mini-jeu capture : essai raté |
+| `UI` | `UI.CatchSeal` | Mini-jeu capture : scellement de l'étoile |
+| `UI` | `UI.CatchSuccess` | Mini-jeu capture : victoire |
+| `UI` | `UI.CatchFail` | Mini-jeu capture : échec |
+| `UI` | `UI.GachaBuild` | Gacha : montée lumineuse de l'orbe avant révélation |
+| `UI` | `UI.GachaRare` | Gacha : révélation Épique+ |
+| `UI` | `UI.GachaLegendary` | Gacha : révélation Légendaire / Mythique |
 
 ---
 
-## 6. Commandes Admin & Clips TikTok (`AdminCommands.server.luau`)
-Actives en Studio **et en serveur live** exclusivement pour **le créateur de la place** (`game.CreatorId`) et les UserIds ajoutés dans `Config.AdminUserIds` (`src/shared/Config.luau`) :
-- `/admindrop AstreiaHeart Celestial Gacha` — Déclenche la vraie cinématique Mythique + bannière globale sur commande.
-- `/adminweather BloodMoon` (ou `AuroraBorealis`, `MeteorShower`, `TwilightCalm`) — Change immédiatement le ciel pour un plan vidéo.
-- `/adminburst 10` — Fait pleuvoir jusqu'à 12 étoiles rares autour de toi d'un coup.
+## 4. Modèles 3D Blender & Map (`assets/blender/export/` & `src/world/`)
+
+- **6 modèles Blender `.fbx`** prêts pour **View -> Asset Manager -> Bulk Import** dans Roblox Studio :
+  1. `AstreiaCompanion.fbx`
+  2. `AstreiaLantern.fbx`
+  3. `AstreiaNet_T1_Osier.fbx`
+  4. `AstreiaNet_T2_Soie.fbx`
+  5. `AstreiaNet_T3_Aurore.fbx`
+  6. `AstreiaTelescope.fbx`
+- **Map 3D & Monolithes (`src/world/`)** : mappée automatiquement sur `ReplicatedStorage.AstreiaWorld`. L'ancienne stèle 3D de `LeaderboardBoard.server.luau` est automatiquement désactivée au profit des 3 monolithes `HubMonoliths` tout en conservant les `OrderedDataStore` et `GetLeaderboards` actifs.
+
+---
+
+## 5. Codes Promotionnels & Analytics de Lancement
+
+- **Codes actifs dès le lancement** (`Config.PromoCodes`) :
+  - `ASTREIA2026` — `+500 Stardust` + titre *Pionnier d'Astreia*
+  - `TWILIGHT` — `+300 Stardust` + boost Chance `x1.25` (5 min)
+  - `STARWATCHER` — `+250 Stardust` + boost Mutation `+15 %` (5 min)
+  - `METEOR` — `+400 Stardust` + boost Chance `x1.50` (10 min)
+- **Codes paliers de Likes prêts à activer** (passer `Active = true` quand le palier est atteint) :
+  - `100LIKES` (`+400 Stardust`)
+  - `500LIKES` (`+750 Stardust` + boost Chance `x1.50`, 10 min)
+  - `1KLIKES` (`+1 500 Stardust` + boost Chance `x2.0`, 15 min)
+- **Onboarding & Analytics (`TutorialManager.server.luau` + `AnalyticsTracker.server.luau`)** :
+  - Tutoriel serveur en 3 étapes (*Première capture* -> *Premier tirage Gacha* -> *Première aura équipée*) avec récompense automatique de **`+150 Stardust`**.
+  - 7 étapes d'onboarding tracées automatiquement dans `AnalyticsService` dès publication.
+
+---
+
+## 6. Commandes de Test Studio V3/V4 & Clips TikTok (`AdminCommands.server.luau`)
+
+### Test rapide V3/V4 dans Roblox Studio (`Play Solo`)
+Exclusivement actif en Studio (`RunService:IsStudio()`) :
+- `/testv3` *(ou `/testv3 all`)* — Enchaîne automatiquement :
+  1. Reset du **Daily Login 7J** (réclamable immédiatement),
+  2. Déclenchement de la **cinématique Mythique** (`AstreiaHeart Celestial`),
+  3. Ouverture après 3 s d'un **échange simulé** avec `Orin (Bot Test)` (offre `BorealShard Prismatic` + `250 Stardust`, répond Prêt/Confirmer automatiquement pour tester le trading en solo).
+- `/testv3 trade` — Ouvre directement le trade simulé avec `Orin (Bot Test)`.
+- `/testv3 mythic` — Déclenche uniquement la cinématique Mythique + bannière globale.
+- `/testv3 daily` — Réinitialise uniquement le timer Daily Login 7J.
+- `/testv3 tutorial` — Réinitialise le tutoriel 3 étapes à `0/3`.
+
+### Commandes Admin Live & Clips TikTok (Studio + Serveur Live pour `CreatorId` & `Config.AdminUserIds`)
+- `/admindrop AstreiaHeart Celestial Gacha` — Cinématique Mythique + bannière globale sur commande.
+- `/adminweather BloodMoon` *(ou `AuroraBorealis`, `MeteorShower`, `TwilightCalm`)* — Change immédiatement la météo.
+- `/adminburst 10` — Fait pleuvoir jusqu'à 12 étoiles rares autour de toi.
 - `/admincomet SanctuaryIsle` — Fait tomber une Comète d'Astreia géante immédiatement.
 - `/adminstardust 50000` — Crédite des Stardust instantanément.
 - `/adminboost 3 300` — Applique un boost temporaire (`x3` Chance pendant 5 min).
 - `/admintp CelestialSpire` — Téléportation instantanée entre les 3 îles.
-- `/adminperf` — Lance un balayage d'orphelins et affiche les métriques serveur dans l'Output.
+- `/adminperf` — Balayage des instances orphelines + métriques serveur dans l'Output.
+
+---
+
+## 7. Sécurité & Anti-Cheat Production
+
+- `StudioDevCommands.server.luau` et `/testv3` sont strictement verrouillés sur `RunService:IsStudio()`.
+- Tous les **46 remotes** (`29 RemoteFunctions` + `17 RemoteEvents`) sont protégés côté serveur par `SecurityGuard` (rate-limiting global & par remote, validation stricte de types/longueurs/distances/durées) et par l'autorité serveur complète.
+- Le Trading (`TradeManager.server.luau`) verrouille les items pendant l'échange, impose une double validation avec délai de sécurité de 2 s, effectue un swap atomique synchrone et force une double sauvegarde immédiate (`[ASTREIA.TradeAudit]`).
