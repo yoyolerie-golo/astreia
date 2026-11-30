@@ -149,7 +149,8 @@ function Audio.SetMusic(key: string)
 
 	sound.Volume = 0
 	sound:Play()
-	TweenService:Create(sound, TweenInfo.new(CROSSFADE_SECONDS, Enum.EasingStyle.Sine), { Volume = 1 }):Play()
+	local volume = SoundIds.MusicVolume[key] or 1
+	TweenService:Create(sound, TweenInfo.new(CROSSFADE_SECONDS, Enum.EasingStyle.Sine), { Volume = volume }):Play()
 	currentMusic = sound
 end
 

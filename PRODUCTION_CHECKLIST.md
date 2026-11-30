@@ -59,9 +59,9 @@ Crée ces 5 Developer Products sur le **Creator Dashboard** puis remplace `Produ
 
 ---
 
-## 3. Assets Audio à remplir (`src/client/Modules/SoundIds.luau` — 22 slots vides)
+## 3. Assets Audio (`src/client/Modules/SoundIds.luau` — 31 slots remplis)
 
-Les 22 slots ci-dessous valent actuellement `""` (silencieusement ignorés tant qu'ils sont vides, donc 0 erreur). Remplis-les avec tes `rbxassetid://...` (les 9 autres SFX UI utilisent déjà des sons Roblox intégrés `rbxasset://sounds/...` que tu peux aussi remplacer à terme) :
+Les 31 slots sont remplis avec des sons gratuits du Creator Store issus du catalogue sous licence Roblox (musiques `APMOfficial`, effets `ProSoundEffects`) : aucun upload n'est nécessaire. Le nom de chaque asset est en commentaire dans `SoundIds.luau` pour l'écouter ou le remplacer depuis la Toolbox. Roblox ne normalise pas le volume : mesure un son de remplacement avant de l'intégrer, et ajuste `SoundIds.MusicVolume` pour une musique plus forte que les autres. Rôle des 22 slots qui étaient vides :
 
 | Catégorie | Clé (`SoundIds.<Cat>.<Key>`) | Rôle |
 | --- | --- | --- |
