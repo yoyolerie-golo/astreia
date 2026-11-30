@@ -29,6 +29,8 @@ export type StarSpawnerApi = {
 	ReserveStar: (instanceId: string, userId: number) -> (boolean, Types.ErrorCode?),
 	ReleaseStar: (instanceId: string, userId: number) -> (),
 	ConsumeStar: (instanceId: string, reason: Types.StarDespawnReason, caughtByUserId: number?) -> boolean,
+	SpawnAdminBurst: (origin: Vector3, count: number) -> number,
+	GetActiveStarCount: () -> number,
 }
 
 export type WeatherSystemApi = {
@@ -133,6 +135,22 @@ export type LaunchBonusesApi = {
 	GetGroupLuckMultiplier: (player: Player) -> number,
 	GetLaunchStardustMultiplier: () -> number,
 	IsGroupMember: (player: Player) -> boolean,
+}
+
+export type ServerHealthSnapshot = {
+	PlayersCount: number,
+	ActiveStarsCount: number,
+	SpawnedStarsFolderCount: number,
+	OrphansCleanedTotal: number,
+	WeatherId: Types.WeatherId,
+	WeatherQueueLength: number,
+	CometActive: boolean,
+	UptimeSeconds: number,
+}
+
+export type ServerHealthApi = {
+	GetSnapshot: () -> ServerHealthSnapshot,
+	RunOrphanSweep: () -> number,
 }
 
 return {}

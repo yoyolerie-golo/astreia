@@ -63,4 +63,18 @@ Crée tes Gamepasses et Developer Products sur le **Creator Dashboard** de ton e
 
 ## 5. Sécurité & Anti-Cheat Production
 - `StudioDevCommands.server.luau` est strictement désactivé hors Studio (`if not RunService:IsStudio() then return end`).
-- Tous les **32 remotes** sont protégés côté serveur par `SecurityGuard` (rate-limiting burst global & par remote, validation stricte de types/longueurs/distances/durées) et par l'autorité serveur complète.
+- Tous les **43 remotes** sont protégés côté serveur par `SecurityGuard` (rate-limiting burst global & par remote, validation stricte de types/longueurs/distances/durées) et par l'autorité serveur complète.
+- Le Trading (`TradeManager.server.luau`) verrouille les items pendant l'échange, impose une double validation avec délai de 2 s, effectue un swap atomique synchrone et force une double sauvegarde immédiate (`[ASTREIA.TradeAudit]`).
+
+---
+
+## 6. Commandes Admin & Clips TikTok (`AdminCommands.server.luau`)
+Actives en Studio **et en serveur live** exclusivement pour **le créateur de la place** (`game.CreatorId`) et les UserIds ajoutés dans `Config.AdminUserIds` (`src/shared/Config.luau`) :
+- `/admindrop AstreiaHeart Celestial Gacha` — Déclenche la vraie cinématique Mythique + bannière globale sur commande.
+- `/adminweather BloodMoon` (ou `AuroraBorealis`, `MeteorShower`, `TwilightCalm`) — Change immédiatement le ciel pour un plan vidéo.
+- `/adminburst 10` — Fait pleuvoir jusqu'à 12 étoiles rares autour de toi d'un coup.
+- `/admincomet SanctuaryIsle` — Fait tomber une Comète d'Astreia géante immédiatement.
+- `/adminstardust 50000` — Crédite des Stardust instantanément.
+- `/adminboost 3 300` — Applique un boost temporaire (`x3` Chance pendant 5 min).
+- `/admintp CelestialSpire` — Téléportation instantanée entre les 3 îles.
+- `/adminperf` — Lance un balayage d'orphelins et affiche les métriques serveur dans l'Output.

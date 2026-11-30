@@ -60,6 +60,14 @@ local function syncQueueAttribute()
 	workspace:SetAttribute("WeatherQueueLength", #weatherQueue)
 end
 
+local function enforceQueueLimit()
+	local maxQueued = math.max(0, Config.Social.MaxQueuedWeatherEvents)
+	while #weatherQueue > maxQueued do
+		table.remove(weatherQueue)
+	end
+	syncQueueAttribute()
+end
+
 local function cloneWeatherState(state: Types.WeatherState): Types.WeatherState
 	return {
 		WeatherId = state.WeatherId,
@@ -183,23 +191,19 @@ local function cancelActiveCycleThread()
 end
 
 local function scheduleNextTransition(expectedGeneration: number, targetEndsAt: number)
-	activeCycleThread = task.spawn(function()
-		while cycleGeneration == expectedGeneration do
-			local remaining = targetEndsAt - workspace:GetServerTimeNow()
-			if remaining <= 0 then
-				break
-			end
-			task.wait(remaining)
-		end
+	cancelActiveCycleThread()
+	local waitDuration = math.max(0.05, targetEndsAt - workspace:GetServerTimeNow())
 
+	activeCycleThread = task.delay(waitDuration, function()
 		if cycleGeneration ~= expectedGeneration then
 			return
 		end
 
 		activeCycleThread = nil
-		if #weatherQueue > 0 then
+
+		while #weatherQueue > 0 do
 			local queued = table.remove(weatherQueue, 1)
-			syncQueueAttribute()
+			enforceQueueLimit()
 			if queued then
 				local queuedCfg = Config.WeathersById[queued.WeatherId]
 				if queuedCfg then
@@ -234,6 +238,7 @@ applyWeather = function(weatherCfg: Types.WeatherConfig, durationSeconds: number
 	currentState = nextState
 
 	syncWorkspaceAttributes(nextState)
+	enforceQueueLimit()
 	WeatherChangedRemote:FireAllClients(cloneWeatherState(nextState))
 
 	local hasSponsor = sponsorDisplayName ~= nil and sponsorDisplayName ~= ""
@@ -303,7 +308,9 @@ local function queuePurchasedWeather(weatherId: Types.WeatherId, sponsorDisplayN
 		return true, 0
 	end
 
-	if #weatherQueue >= Config.Social.MaxQueuedWeatherEvents then
+	local maxQueued = math.max(0, Config.Social.MaxQueuedWeatherEvents)
+	if #weatherQueue >= maxQueued then
+		enforceQueueLimit()
 		return false, #weatherQueue
 	end
 
@@ -311,7 +318,7 @@ local function queuePurchasedWeather(weatherId: Types.WeatherId, sponsorDisplayN
 		WeatherId = weatherCfg.Id,
 		SponsorName = sponsorDisplayName,
 	})
-	syncQueueAttribute()
+	enforceQueueLimit()
 
 	local position = #weatherQueue
 	local socialManager = Services.GetOptional("SocialManager") :: ServerTypes.SocialManagerApi?

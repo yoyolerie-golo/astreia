@@ -956,6 +956,10 @@ local DailyLoginRewards: { DailyLoginRewardConfig } = {
 	},
 }
 
+-- Liste des UserIds supplémentaires autorisés à exécuter les commandes /admin* en production.
+-- Note : le créateur de la place (game.CreatorId) et Roblox Studio (RunService:IsStudio())
+-- sont déjà autorisés automatiquement en tant qu'administrateurs.
+-- Exemple : local AdminUserIds: { number } = { 123456789, 987654321 }
 local AdminUserIds: { number } = {}
 
 -- ============================================================================

@@ -31,8 +31,14 @@ local RAYCAST_LENGTH = 160
 local MIN_STAR_SEPARATION = 8
 local POSITION_ATTEMPTS = 4
 local RESERVATION_TIMEOUT_SECONDS = 30
-local EXPIRATION_POLL_INTERVAL = 1.0
+local EXPIRATION_POLL_INTERVAL = 2.0
+local ORPHAN_SWEEP_EVERY_CYCLES = 15
 local WORLD_STATE_COOLDOWN_SECONDS = 1.0
+local ADMIN_BURST_MIN_COUNT = 1
+local ADMIN_BURST_MAX_COUNT = 12
+local ADMIN_BURST_MIN_RADIUS = 10
+local ADMIN_BURST_MAX_RADIUS = 26
+local ADMIN_BURST_SAFETY_OVERFLOW = 12
 
 type StarRecord = {
 	data: Types.ActiveStarData,
@@ -43,7 +49,11 @@ type StarRecord = {
 
 local rng = Random.new()
 local activeStars: { [string]: StarRecord } = {}
+local activeStarCount: number = 0
 local worldStateCooldowns = ServerUtils.CreateCooldownTracker()
+
+local spawnRaycastParams = RaycastParams.new()
+spawnRaycastParams.FilterType = Enum.RaycastFilterType.Exclude
 
 -- Remotes
 local GetWorldStateRemote = Remotes.GetFunction("GetWorldState")
@@ -447,11 +457,88 @@ local function cloneActiveStarData(data: Types.ActiveStarData): Types.ActiveStar
 end
 
 local function countActiveStars(): number
-	local count = 0
-	for _ in pairs(activeStars) do
-		count += 1
+	return activeStarCount
+end
+
+local function findNearestIsland(origin: Vector3): Types.IslandConfig
+	local nearest = Config.Islands[1]
+	local bestDistance = math.huge
+	for _, island in ipairs(Config.Islands) do
+		local dist = (island.Center - origin).Magnitude
+		if dist < bestDistance then
+			bestDistance = dist
+			nearest = island
+		end
 	end
-	return count
+	return nearest
+end
+
+local ADMIN_BURST_WEIGHT_BY_ORDER: { [number]: number } = {
+	[1] = 10, -- Common
+	[2] = 20, -- Uncommon
+	[3] = 55, -- Rare
+	[4] = 45, -- Epic
+	[5] = 28, -- Legendary
+	[6] = 8, -- Mythic
+}
+
+local function selectAdminBurstStar(weather: Types.WeatherState): Types.StarConfig
+	local candidates: { { star: Types.StarConfig, weight: number } } = {}
+	local totalWeight = 0
+
+	for _, star in ipairs(Config.Stars) do
+		local rarity = Config.RaritiesById[star.Rarity]
+		local order = if rarity then rarity.Order else 1
+		local weight = ADMIN_BURST_WEIGHT_BY_ORDER[order] or 15
+
+		if star.PreferredWeather ~= nil and star.PreferredWeather == weather.WeatherId then
+			weight *= 1.35
+		end
+
+		if weight > 0 then
+			totalWeight += weight
+			table.insert(candidates, { star = star, weight = weight })
+		end
+	end
+
+	if #candidates == 0 then
+		return Config.Stars[1]
+	end
+
+	local roll = rng:NextNumber() * totalWeight
+	local cumulative = 0
+	for _, entry in ipairs(candidates) do
+		cumulative += entry.weight
+		if roll <= cumulative then
+			return entry.star
+		end
+	end
+
+	return candidates[#candidates].star
+end
+
+local function refreshSpawnRaycastFilter()
+	local excludedInstances: { Instance } = { spawnedStarsFolder }
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player.Character then
+			table.insert(excludedInstances, player.Character)
+		end
+	end
+	spawnRaycastParams.FilterDescendantsInstances = excludedInstances
+end
+
+local function sweepOrphanStarAnchors(): number
+	local cleaned = 0
+	for _, child in ipairs(spawnedStarsFolder:GetChildren()) do
+		local attrId = child:GetAttribute("StarInstanceId")
+		local lookupId = if type(attrId) == "string" and attrId ~= "" then attrId else child.Name
+		local record = activeStars[lookupId]
+		if not record or record.anchor ~= child then
+			child:Destroy()
+			cleaned += 1
+		end
+	end
+	return cleaned
 end
 
 local function getActiveStarsSnapshot(): { Types.ActiveStarData }
@@ -530,16 +617,7 @@ local function isPositionFarEnough(candidate: Vector3): boolean
 end
 
 local function computeSpawnPosition(island: Types.IslandConfig): Vector3
-	local excludedInstances: { Instance } = { spawnedStarsFolder }
-	for _, player in ipairs(Players:GetPlayers()) do
-		if player.Character then
-			table.insert(excludedInstances, player.Character)
-		end
-	end
-
-	local rayParams = RaycastParams.new()
-	rayParams.FilterType = Enum.RaycastFilterType.Exclude
-	rayParams.FilterDescendantsInstances = excludedInstances
+	refreshSpawnRaycastFilter()
 
 	local chosenPosition = Vector3.new(island.Center.X, island.Center.Y + STAR_HEIGHT_ABOVE_SURFACE, island.Center.Z)
 
@@ -551,7 +629,7 @@ local function computeSpawnPosition(island: Types.IslandConfig): Vector3
 
 		local rayOrigin = Vector3.new(x, island.Center.Y + RAYCAST_START_OFFSET_Y, z)
 		local rayDirection = Vector3.new(0, -RAYCAST_LENGTH, 0)
-		local rayResult = workspace:Raycast(rayOrigin, rayDirection, rayParams)
+		local rayResult = workspace:Raycast(rayOrigin, rayDirection, spawnRaycastParams)
 
 		local candidate: Vector3
 		if rayResult then
@@ -635,6 +713,7 @@ local function consumeStar(
 	end
 
 	activeStars[instanceId] = nil
+	activeStarCount = math.max(0, activeStarCount - 1)
 
 	if record.anchor and record.anchor.Parent then
 		record.anchor:Destroy()
@@ -650,16 +729,11 @@ local function consumeStar(
 	return true
 end
 
-local function spawnOneStar()
-	if countActiveStars() >= Config.Gameplay.MaxActiveStars then
-		return
-	end
-
-	local weather = getCurrentWeather()
-	local island = selectWeightedIsland()
-	local starConfig = selectWeightedStar(island, weather)
-	local position = computeSpawnPosition(island)
-
+local function spawnStarRecord(
+	starConfig: Types.StarConfig,
+	island: Types.IslandConfig,
+	position: Vector3
+): Types.ActiveStarData
 	local instanceId = ServerUtils.GenerateId()
 	local now = workspace:GetServerTimeNow()
 	local expiresAt = now + Config.Gameplay.StarLifetimeSeconds
@@ -682,8 +756,72 @@ local function spawnOneStar()
 		reservedBy = nil,
 		reservedUntil = nil,
 	}
+	activeStarCount += 1
 
 	StarSpawnedRemote:FireAllClients(cloneActiveStarData(data))
+	return data
+end
+
+local function spawnOneStar()
+	if activeStarCount >= Config.Gameplay.MaxActiveStars then
+		return
+	end
+
+	local weather = getCurrentWeather()
+	local island = selectWeightedIsland()
+	local starConfig = selectWeightedStar(island, weather)
+	local position = computeSpawnPosition(island)
+
+	spawnStarRecord(starConfig, island, position)
+end
+
+local function spawnAdminBurst(origin: Vector3, count: number): number
+	if typeof(origin) ~= "Vector3" or not ServerUtils.IsFiniteNumber(count) then
+		return 0
+	end
+
+	local clampedCount = math.clamp(math.floor(count), ADMIN_BURST_MIN_COUNT, ADMIN_BURST_MAX_COUNT)
+	local maxBurstCeiling = Config.Gameplay.MaxActiveStars + ADMIN_BURST_SAFETY_OVERFLOW
+	local remainingSlots = maxBurstCeiling - activeStarCount
+	if remainingSlots <= 0 then
+		return 0
+	end
+
+	local targetCount = math.min(clampedCount, remainingSlots)
+	local nearestIsland = findNearestIsland(origin)
+	local weather = getCurrentWeather()
+	refreshSpawnRaycastFilter()
+
+	local baseAngle = rng:NextNumber(0, math.pi * 2)
+	local spawned = 0
+
+	for i = 1, targetCount do
+		if activeStarCount >= maxBurstCeiling then
+			break
+		end
+
+		local angle = baseAngle + ((i - 1) / targetCount) * math.pi * 2 + rng:NextNumber(-0.22, 0.22)
+		local radius = rng:NextNumber(ADMIN_BURST_MIN_RADIUS, ADMIN_BURST_MAX_RADIUS)
+		local x = origin.X + math.cos(angle) * radius
+		local z = origin.Z + math.sin(angle) * radius
+
+		local rayOrigin = Vector3.new(x, origin.Y + RAYCAST_START_OFFSET_Y, z)
+		local rayDirection = Vector3.new(0, -RAYCAST_LENGTH, 0)
+		local rayResult = workspace:Raycast(rayOrigin, rayDirection, spawnRaycastParams)
+
+		local position: Vector3
+		if rayResult then
+			position = Vector3.new(x, rayResult.Position.Y + STAR_HEIGHT_ABOVE_SURFACE, z)
+		else
+			position = Vector3.new(x, origin.Y + STAR_HEIGHT_ABOVE_SURFACE, z)
+		end
+
+		local starConfig = selectAdminBurstStar(weather)
+		spawnStarRecord(starConfig, nearestIsland, position)
+		spawned += 1
+	end
+
+	return spawned
 end
 
 -- ============================================================================
@@ -748,6 +886,8 @@ local StarSpawnerApi: ServerTypes.StarSpawnerApi = {
 	end,
 
 	ConsumeStar = consumeStar,
+	SpawnAdminBurst = spawnAdminBurst,
+	GetActiveStarCount = countActiveStars,
 }
 
 -- ============================================================================
@@ -801,16 +941,19 @@ task.spawn(function()
 		local interval = math.max(1.0, Config.Gameplay.BaseSpawnIntervalSeconds / spawnRateMult)
 		task.wait(interval)
 
-		if countActiveStars() < Config.Gameplay.MaxActiveStars then
+		if activeStarCount < Config.Gameplay.MaxActiveStars then
 			spawnOneStar()
 		end
 	end
 end)
 
--- Expiration janitor loop (every 1 s)
+-- Expiration & orphan-anchor janitor loop (every 2 s; orphan folder sweep every 15 cycles ~ 30 s)
 task.spawn(function()
+	local janitorCycles = 0
+
 	while true do
 		task.wait(EXPIRATION_POLL_INTERVAL)
+		janitorCycles += 1
 
 		local now = workspace:GetServerTimeNow()
 		local expiredIds: { string } = {}
@@ -824,6 +967,17 @@ task.spawn(function()
 
 		for _, instanceId in ipairs(expiredIds) do
 			consumeStar(instanceId, "Expired", nil)
+		end
+
+		if janitorCycles >= ORPHAN_SWEEP_EVERY_CYCLES then
+			janitorCycles = 0
+			local cleanedOrphans = sweepOrphanStarAnchors()
+			if cleanedOrphans > 0 then
+				warn(string.format(
+					"[ASTREIA.StarSpawner] Janitor : %d ancre(s) d'étoile orpheline(s) supprimée(s).",
+					cleanedOrphans
+				))
+			end
 		end
 	end
 end)

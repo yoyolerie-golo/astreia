@@ -753,6 +753,12 @@ RequestTradeConfirmRemote.OnServerInvoke = function(
 	local playerA = Players:GetPlayerByUserId(sideA.userId)
 	local playerB = Players:GetPlayerByUserId(sideB.userId)
 	if not playerA or playerA.Parent ~= Players or not playerB or playerB.Parent ~= Players then
+		warn(string.format(
+			"[ASTREIA.TradeAudit] ABORT | tradeId=%s | reason=ParticipantDisconnected | userA=%d | userB=%d",
+			session.tradeId,
+			sideA.userId,
+			sideB.userId
+		))
 		closeAndUnlockSession(session, "Cancelled", "Un participant s'est déconnecté avant la fin de l'échange.", false)
 		return ServerUtils.Err("ERR_TARGET_NOT_FOUND", "L'autre joueur s'est déconnecté.")
 	end
@@ -760,6 +766,14 @@ RequestTradeConfirmRemote.OnServerInvoke = function(
 	local profileA = DataStoreManager.GetProfile(playerA)
 	local profileB = DataStoreManager.GetProfile(playerB)
 	if not profileA or not profileB then
+		warn(string.format(
+			"[ASTREIA.TradeAudit] ABORT | tradeId=%s | reason=ProfileUnavailable | userA=%s(%d) | userB=%s(%d)",
+			session.tradeId,
+			playerA.Name,
+			sideA.userId,
+			playerB.Name,
+			sideB.userId
+		))
 		closeAndUnlockSession(session, "Cancelled", "Un profil joueur était indisponible.", false)
 		return ServerUtils.Err("ERR_PROFILE_NOT_LOADED", "Un profil joueur n'est pas disponible.")
 	end
@@ -784,18 +798,48 @@ RequestTradeConfirmRemote.OnServerInvoke = function(
 	-- Re-verify every offered EntryId on both sides (presence, unlocked, no duplicates)
 	local itemsFromA, idsFromA, errCodeA, errMsgA = collectAndVerifyOfferedEntries(profileA, sideA.offeredEntryIds)
 	if not itemsFromA or not idsFromA then
+		warn(string.format(
+			"[ASTREIA.TradeAudit] ABORT | tradeId=%s | reason=OfferInvalidA(%s) | userA=%s(%d) | userB=%s(%d)",
+			session.tradeId,
+			tostring(errCodeA),
+			playerA.Name,
+			sideA.userId,
+			playerB.Name,
+			sideB.userId
+		))
 		closeAndUnlockSession(session, "Cancelled", errMsgA or "L'offre d'un joueur n'est plus valide.", false)
 		return ServerUtils.Err(errCodeA or "ERR_STAR_NOT_FOUND", errMsgA or "Une étoile proposée n'est plus disponible.")
 	end
 
 	local itemsFromB, idsFromB, errCodeB, errMsgB = collectAndVerifyOfferedEntries(profileB, sideB.offeredEntryIds)
 	if not itemsFromB or not idsFromB then
+		warn(string.format(
+			"[ASTREIA.TradeAudit] ABORT | tradeId=%s | reason=OfferInvalidB(%s) | userA=%s(%d) | userB=%s(%d)",
+			session.tradeId,
+			tostring(errCodeB),
+			playerA.Name,
+			sideA.userId,
+			playerB.Name,
+			sideB.userId
+		))
 		closeAndUnlockSession(session, "Cancelled", errMsgB or "L'offre d'un joueur n'est plus valide.", false)
 		return ServerUtils.Err(errCodeB or "ERR_STAR_NOT_FOUND", errMsgB or "Une étoile proposée n'est plus disponible.")
 	end
 
 	-- Re-verify Stardust balances on both sides
 	if profileA.Stardust < sideA.stardustOffer or profileB.Stardust < sideB.stardustOffer then
+		warn(string.format(
+			"[ASTREIA.TradeAudit] ABORT | tradeId=%s | reason=InsufficientStardust | %s(%d) has %d/%d SD | %s(%d) has %d/%d SD",
+			session.tradeId,
+			playerA.Name,
+			sideA.userId,
+			profileA.Stardust,
+			sideA.stardustOffer,
+			playerB.Name,
+			sideB.userId,
+			profileB.Stardust,
+			sideB.stardustOffer
+		))
 		closeAndUnlockSession(session, "Cancelled", "Solde de Stardust insuffisant pour finaliser l'échange.", false)
 		return ServerUtils.Err("ERR_INSUFFICIENT_STARDUST", "Solde de Stardust insuffisant pour finaliser l'échange.")
 	end
@@ -807,6 +851,18 @@ RequestTradeConfirmRemote.OnServerInvoke = function(
 	local postCountB = #profileB.StarInventory - #itemsFromB + #itemsFromA
 
 	if postCountA > maxInvA or postCountB > maxInvB then
+		warn(string.format(
+			"[ASTREIA.TradeAudit] ABORT | tradeId=%s | reason=InventoryFull | %s(%d) post=%d/%d | %s(%d) post=%d/%d",
+			session.tradeId,
+			playerA.Name,
+			sideA.userId,
+			postCountA,
+			maxInvA,
+			playerB.Name,
+			sideB.userId,
+			postCountB,
+			maxInvB
+		))
 		closeAndUnlockSession(
 			session,
 			"Cancelled",
@@ -847,6 +903,15 @@ RequestTradeConfirmRemote.OnServerInvoke = function(
 	)
 
 	if not okA then
+		warn(string.format(
+			"[ASTREIA.TradeAudit] ABORT | tradeId=%s | reason=MutateProfileFailedA(%s) | userA=%s(%d) | userB=%s(%d)",
+			session.tradeId,
+			tostring(mutErrCodeA),
+			playerA.Name,
+			sideA.userId,
+			playerB.Name,
+			sideB.userId
+		))
 		closeAndUnlockSession(session, "Cancelled", mutErrMsgA or "Erreur lors de la mise à jour du profil.", false)
 		return ServerUtils.Err(mutErrCodeA or "ERR_INTERNAL", mutErrMsgA or "Impossible de finaliser l'échange.")
 	end
@@ -882,12 +947,34 @@ RequestTradeConfirmRemote.OnServerInvoke = function(
 				return true, nil, nil
 			end
 		)
+		warn(string.format(
+			"[ASTREIA.TradeAudit] ABORT | tradeId=%s | reason=MutateProfileFailedB_RollbackA(%s) | userA=%s(%d) | userB=%s(%d)",
+			session.tradeId,
+			tostring(mutErrCodeB),
+			playerA.Name,
+			sideA.userId,
+			playerB.Name,
+			sideB.userId
+		))
 		closeAndUnlockSession(session, "Cancelled", mutErrMsgB or "Échange annulé suite à une erreur interne.", false)
 		return ServerUtils.Err(mutErrCodeB or "ERR_INTERNAL", mutErrMsgB or "Impossible de finaliser l'échange.")
 	end
 
-	-- Release locks, apply 5s cooldown, notify participants, and save BOTH profiles immediately
+	-- Release locks, apply 5s cooldown, notify participants, log audit, and save BOTH profiles immediately
 	local completedSnapshot = closeAndUnlockSession(session, "Completed", nil, true)
+
+	print(string.format(
+		"[ASTREIA.TradeAudit] OK | tradeId=%s | %s(%d) gave %d stars + %d SD <-> %s(%d) gave %d stars + %d SD",
+		session.tradeId,
+		playerA.Name,
+		sideA.userId,
+		#itemsFromA,
+		sideA.stardustOffer,
+		playerB.Name,
+		sideB.userId,
+		#itemsFromB,
+		sideB.stardustOffer
+	))
 
 	task.spawn(DataStoreManager.SavePlayerNow, playerA)
 	task.spawn(DataStoreManager.SavePlayerNow, playerB)
