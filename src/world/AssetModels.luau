@@ -897,13 +897,103 @@ local NET_MESHES: { [string]: string } = {
 }
 local LANTERN_MESH = "AstreiaLantern"
 
+-- FBX imports lose their Blender colours: every mesh is named
+-- "<Part>_<RobloxMaterial>" by assets/blender, so material and colour are
+-- restored from the name (and the model name for the net tiers).
+local IMPORT_MATERIALS: { [string]: Enum.Material } = {
+	Metal = Enum.Material.Metal,
+	Wood = Enum.Material.Wood,
+	Neon = Enum.Material.Neon,
+	Glass = Enum.Material.Glass,
+	Fabric = Enum.Material.Fabric,
+	SmoothPlastic = Enum.Material.SmoothPlastic,
+}
+local BRASS = Color3.fromRGB(214, 168, 96)
+local IMPORT_COLORS: { [string]: Color3 } = {
+	-- Telescope
+	Tube = BRASS,
+	Mount = BRASS,
+	Bands = Color3.fromRGB(120, 90, 180),
+	Dial = Color3.fromRGB(36, 28, 64),
+	Tripod = Color3.fromRGB(122, 86, 66),
+	Lens = Color3.fromRGB(88, 232, 214),
+	Stars = Color3.fromRGB(255, 204, 122),
+	-- Lantern
+	Base = Color3.fromRGB(84, 58, 48),
+	Frame = BRASS,
+	Cap = BRASS,
+	Star = Color3.fromRGB(255, 204, 122),
+	Trim = Color3.fromRGB(88, 232, 214),
+	-- Nets (tier overrides below)
+	Handle = Color3.fromRGB(122, 86, 66),
+	Hoop = BRASS,
+	Grip = Color3.fromRGB(120, 90, 180),
+	Charm = Color3.fromRGB(255, 204, 122),
+	Crescent = Color3.fromRGB(150, 210, 255),
+	Crystals = Color3.fromRGB(88, 232, 214),
+	Net = Color3.fromRGB(230, 214, 186),
+	-- Companion
+	Body = Color3.fromRGB(108, 238, 212),
+	Belly = Color3.fromRGB(255, 242, 224),
+	Eyes = Color3.fromRGB(30, 20, 50),
+	Shine = Color3.new(1, 1, 1),
+	Blush = Color3.fromRGB(255, 140, 200),
+	Ears = Color3.fromRGB(108, 238, 212),
+	Antenna = Color3.fromRGB(108, 238, 212),
+	Bud = Color3.fromRGB(255, 204, 122),
+	Tail = Color3.fromRGB(108, 238, 212),
+}
+local NET_TIER_COLORS: { [string]: { [string]: Color3 } } = {
+	T1 = { Hoop = Color3.fromRGB(84, 58, 48), Net = Color3.fromRGB(230, 214, 186) },
+	T2 = { Hoop = Color3.fromRGB(196, 206, 228), Net = Color3.fromRGB(168, 212, 255), Handle = Color3.fromRGB(84, 58, 48) },
+	T3 = { Hoop = BRASS, Net = Color3.fromRGB(108, 238, 212), Handle = Color3.fromRGB(36, 28, 64) },
+}
+
+function AssetModels.StyleImported(model: Instance)
+	local tier = string.match(model.Name, "_(T%d)_")
+	local overrides = if tier then NET_TIER_COLORS[tier] else nil
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			local prefix, suffix = string.match(d.Name, "^([%a]+)_([%a]+)")
+			if prefix and suffix then
+				local material = IMPORT_MATERIALS[suffix]
+				if material then
+					d.Material = material
+				end
+				local color = (overrides and overrides[prefix]) or IMPORT_COLORS[prefix]
+				if color then
+					d.Color = color
+				end
+				if suffix == "Glass" then
+					d.Transparency = 0.5
+				end
+				if d:IsA("MeshPart") then
+					-- Imported texture maps would override the colour.
+					(d :: MeshPart).TextureID = ""
+				end
+				local appearance = d:FindFirstChildOfClass("SurfaceAppearance")
+				if appearance then
+					appearance:Destroy()
+				end
+			end
+		end
+	end
+end
+
 local function importedModel(name: string): Model?
-	local folder = ReplicatedStorage:FindFirstChild("AstreiaMeshes")
-	local source = folder and folder:FindFirstChild(name)
-	if not source or not source:IsA("Model") then
+	local source: Instance? = nil
+	for _, container in { ReplicatedStorage:FindFirstChild("AstreiaMeshes"), ReplicatedStorage:FindFirstChild("AstreiaWorld"), ReplicatedStorage } do
+		local found = container and container:FindFirstChild(name)
+		if found and found:IsA("Model") then
+			source = found
+			break
+		end
+	end
+	if not source then
 		return nil
 	end
-	local clone = source:Clone()
+	local clone = (source :: Model):Clone()
+	AssetModels.StyleImported(clone)
 	for _, d in clone:GetDescendants() do
 		if d:IsA("BasePart") then
 			d.Anchored = true

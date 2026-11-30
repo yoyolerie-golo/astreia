@@ -62,7 +62,7 @@ local function cometCard(islandName: string): (Frame, TextLabel)
 	cometOrder += 1
 	local wrapper, face = UIUtil.glassPanel({
 		Name = "CometCard",
-		Position = UDim2.fromOffset(Theme.EDGE_MARGIN, Theme.EDGE_MARGIN + 60 + 10 + 44 + 10 + 40 + (cometOrder - 1) % 3 * 60),
+		Position = UDim2.fromOffset(Theme.EDGE_MARGIN, Theme.EDGE_MARGIN + 60 + 10 + 44 + 10 + 48 + 36 + (cometOrder - 1) % 3 * 60),
 		Size = UDim2.fromOffset(250, 52),
 		Parent = canvas,
 	})

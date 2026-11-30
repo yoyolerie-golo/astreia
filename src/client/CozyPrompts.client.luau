@@ -32,6 +32,10 @@ local HANDLED: { [string]: boolean } = {
 	AstreiaCatchPrompt = true,
 	TeleportPrompt = true,
 	HarvestPrompt = true,
+	-- Sanctuary props & boards (server)
+	OpenDailyRewardPrompt = true,
+	ToggleLeaderboardTabPrompt = true,
+	InspectOrRenewQuestsPrompt = true,
 }
 
 local ISLAND_TINTS: { [string]: Color3 } = {

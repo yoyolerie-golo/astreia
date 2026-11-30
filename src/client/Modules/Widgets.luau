@@ -130,6 +130,76 @@ function Widgets.starOrb(parent: Instance, star: any, size: number, opts: { silh
 	return holder
 end
 
+--[[
+	3D star portrait: the real AssetModels star model spinning inside a
+	ViewportFrame. Falls back to the 2D starOrb when AssetModels is not
+	replicated (or for silhouettes). Particles/lights do not render in
+	ViewportFrames, so the neon colours carry the look.
+]]
+local RunService = game:GetService("RunService")
+local WorldAssets = require(script.Parent.WorldAssets)
+WorldAssets.peek() -- start resolving AssetModels early
+
+function Widgets.starPortrait(parent: Instance, star: any, size: number, opts: { silhouette: boolean?, z: number?, mutationId: string? }?): GuiObject
+	local silhouette = opts ~= nil and opts.silhouette == true
+	local assetModels = if silhouette then nil else WorldAssets.peek()
+	if not assetModels or not assetModels.BuildStar then
+		return Widgets.starOrb(parent, star, size, opts)
+	end
+	local ok, model = pcall(assetModels.BuildStar, star.Id, { anchored = true, mutationId = opts and opts.mutationId })
+	if not ok or not model then
+		return Widgets.starOrb(parent, star, size, opts)
+	end
+
+	local z = (opts and opts.z) or 5
+	local viewport: ViewportFrame = create("ViewportFrame", {
+		Name = "StarPortrait",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(size * 1.35, size * 1.35),
+		Ambient = Color3.fromRGB(190, 180, 230),
+		LightColor = Color3.fromRGB(255, 246, 230),
+		LightDirection = Vector3.new(-0.4, -1, -0.6),
+		ZIndex = z,
+		Parent = parent,
+	})
+	-- Soft halo behind the model (ViewportFrames have no bloom).
+	create("Frame", {
+		Name = "Halo",
+		BackgroundColor3 = star.AuraColor,
+		BackgroundTransparency = 0.72,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.62, 0.62),
+		ZIndex = z - 1,
+		Parent = viewport,
+	}, {
+		UIUtil.corner(UDim.new(1, 0)),
+		create("UIGradient", { Transparency = NumberSequence.new(0.1, 1), Rotation = 90 }),
+	})
+
+	local worldModel = create("WorldModel", { Parent = viewport })
+	model:PivotTo(CFrame.identity)
+	model.Parent = worldModel
+	local _, extents = model:GetBoundingBox()
+	local radius = math.max(extents.X, extents.Y, extents.Z) * 0.6
+	local camera = create("Camera", { FieldOfView = 35, Parent = viewport })
+	local distance = radius / math.tan(math.rad(35 / 2)) * 1.05
+	camera.CFrame = CFrame.lookAt(Vector3.new(0, radius * 0.25, distance), Vector3.zero)
+	viewport.CurrentCamera = camera
+
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		if not viewport.Parent then
+			conn:Disconnect()
+			return
+		end
+		local t = os.clock()
+		model:PivotTo(CFrame.Angles(math.sin(t * 0.8) * 0.15, t * 0.9, 0) * CFrame.new(0, math.sin(t * 1.6) * radius * 0.05, 0))
+	end)
+	return viewport
+end
+
 export type ButtonOptions = {
 	text: string,
 	color: Color3?,

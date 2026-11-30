@@ -273,7 +273,7 @@ local function renderDetail()
 	local rarity = Config.RaritiesById[star.Rarity]
 	local mutation = entry.MutationId and Config.MutationsById[entry.MutationId]
 
-	local orb = Widgets.starOrb(paneContent, star, 92, { z = 6 })
+	local orb = Widgets.starPortrait(paneContent, star, 92, { z = 6, mutationId = entry.MutationId })
 	orb.Position = UDim2.new(0.5, 0, 0, 70)
 
 	UIUtil.label({

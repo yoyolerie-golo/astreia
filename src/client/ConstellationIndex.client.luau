@@ -279,7 +279,7 @@ local function renderDetail()
 	local count = if profile then profile.UnlockedAuras[star.Id] or 0 else 0
 	local equipped = profile ~= nil and profile.EquippedAura == star.Id
 
-	local orb = Widgets.starOrb(paneContent, star, 104, { silhouette = not discovered, z = 6 })
+	local orb = Widgets.starPortrait(paneContent, star, 104, { silhouette = not discovered, z = 6 })
 	orb.Position = UDim2.new(0.5, 0, 0, 74)
 
 	UIUtil.label({

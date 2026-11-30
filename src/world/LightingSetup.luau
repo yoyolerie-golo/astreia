@@ -99,9 +99,10 @@ function LightingSetup.Apply()
 	-- Bloom: neon flowers, crystals and lanterns softly bleed light.
 	setProps(findOrCreate("BloomEffect", "AstreiaBloom"), {
 		Enabled = true,
-		Intensity = 0.65,
-		Size = 30,
-		Threshold = 0.92,
+		-- Soft: strong bloom made every small neon on the ground look like a star.
+		Intensity = 0.35,
+		Size = 22,
+		Threshold = 0.97,
 	})
 
 	-- Colour grading: slightly richer, cool shadows, faint violet tint.

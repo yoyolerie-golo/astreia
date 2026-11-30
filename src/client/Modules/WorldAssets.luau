@@ -44,4 +44,18 @@ function WorldAssets.get(): any
 	return nil
 end
 
+-- Non-yielding: returns AssetModels if already resolved, else nil and starts
+-- resolving in the background (for UI code that must not block).
+local resolving = false
+function WorldAssets.peek(): any
+	if resolved then
+		return cached
+	end
+	if not resolving then
+		resolving = true
+		task.spawn(WorldAssets.get)
+	end
+	return nil
+end
+
 return WorldAssets

@@ -316,7 +316,7 @@ local function buildIslandBase(island: any, theme: any, parent: Model, rng: Rand
 			Parent = underside,
 		})
 		if i % 3 == 0 then
-			light(crystal, theme.crystal, 14, 1.2)
+			light(crystal, theme.crystal, 12, 0.7)
 		end
 	end
 end
@@ -335,17 +335,29 @@ local function flower(parent: Instance, pos: Vector3, color: Color3, rng: Random
 		CFrame = CFrame.new(pos + Vector3.new(0, h / 2, 0)) * CFrame.Angles(rng:NextNumber(-0.2, 0.2), 0, rng:NextNumber(-0.2, 0.2)),
 		Parent = parent,
 	})
+	-- Matte petals: glowing ground decor read like catchable stars, so only a
+	-- small, half-transparent heart glows on the flowers that carry a light.
 	local bloom = decor("Part", {
 		Name = "Bloom",
 		Shape = Enum.PartType.Ball,
-		Material = Enum.Material.Neon,
-		Color = color,
-		Size = Vector3.one * rng:NextNumber(0.4, 0.7),
+		Material = Enum.Material.SmoothPlastic,
+		Color = color:Lerp(Color3.fromRGB(40, 34, 70), 0.35),
+		Size = Vector3.one * rng:NextNumber(0.35, 0.55),
 		CFrame = CFrame.new(pos + Vector3.new(0, h, 0)),
 		Parent = parent,
 	})
 	if withLight then
-		light(bloom, color, 7, 0.9)
+		decor("Part", {
+			Name = "BloomHeart",
+			Shape = Enum.PartType.Ball,
+			Material = Enum.Material.Neon,
+			Color = color,
+			Transparency = 0.45,
+			Size = Vector3.one * 0.16,
+			CFrame = bloom.CFrame * CFrame.new(0, 0.18, 0),
+			Parent = parent,
+		})
+		light(bloom, color, 5, 0.35)
 	end
 end
 
@@ -361,10 +373,12 @@ local function mushroom(parent: Instance, pos: Vector3, color: Color3, rng: Rand
 	})
 	local w = rng:NextNumber(1.2, 2.2)
 	-- Flattened dome: Block + Sphere mesh (Ball parts cannot be non-uniform).
+	local glowing = rng:NextNumber() < 0.33
 	local cap = decor("Part", {
 		Name = "MushroomCap",
-		Material = Enum.Material.Neon,
-		Color = color,
+		Material = if glowing then Enum.Material.Neon else Enum.Material.SmoothPlastic,
+		Color = if glowing then color:Lerp(Color3.fromRGB(40, 34, 70), 0.3) else color:Lerp(Color3.fromRGB(40, 34, 70), 0.45),
+		Transparency = if glowing then 0.3 else 0,
 		Size = Vector3.new(w, w * 0.45, w),
 		CFrame = CFrame.new(pos + Vector3.new(0, h, 0)),
 		Parent = parent,
@@ -377,9 +391,9 @@ local function grassTuft(parent: Instance, pos: Vector3, color: Color3, rng: Ran
 		local h = rng:NextNumber(0.6, 1.4)
 		decor("WedgePart", {
 			Name = "GlowBlade",
-			Material = Enum.Material.Neon,
-			Color = color,
-			Transparency = 0.15,
+			Material = Enum.Material.SmoothPlastic,
+			Color = color:Lerp(Color3.fromRGB(50, 90, 96), 0.55),
+			Transparency = 0,
 			Size = Vector3.new(0.12, h, 0.5),
 			CFrame = CFrame.new(pos + Vector3.new(rng:NextNumber(-0.4, 0.4), h / 2, rng:NextNumber(-0.4, 0.4)))
 				* CFrame.Angles(0, i * 2.1, rng:NextNumber(-0.25, 0.25)),
@@ -481,10 +495,10 @@ local function scatterFlora(island: any, theme: any, parent: Model, rng: Random)
 		local p = spot(4, R - 4, 0)
 		if p then
 			local color = theme.flowers[(i % #theme.flowers) + 1]
-			flower(flora, p, color, rng, i % 7 == 0)
+			flower(flora, p, color, rng, i % 10 == 0)
 		end
 	end
-	for _ = 1, math.floor(R * 0.9) do
+	for _ = 1, math.floor(R * 0.5) do
 		local p = spot(4, R - 3, 0)
 		if p then
 			grassTuft(flora, p, theme.crystal:Lerp(C.AuroraTeal, 0.5), rng)
@@ -541,16 +555,16 @@ local function buildStarCascades(island: any, theme: any, parent: Model, rng: Ra
 			})
 			make("ParticleEmitter", {
 				Name = "Stardrops",
-				Color = ColorSequence.new(Color3.new(1, 1, 1), theme.crystal),
+				Color = ColorSequence.new(theme.crystal:Lerp(Color3.new(1, 1, 1), 0.35), theme.crystal),
 				LightEmission = 1,
 				LightInfluence = 0,
 				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.35),
-					NumberSequenceKeypoint.new(1, 0.08),
+					NumberSequenceKeypoint.new(0, 0.22),
+					NumberSequenceKeypoint.new(1, 0.05),
 				}),
-				Transparency = NumberSequence.new(0, 1),
+				Transparency = NumberSequence.new(0.3, 1),
 				Lifetime = NumberRange.new(5, 8),
-				Rate = 32,
+				Rate = 12,
 				Speed = NumberRange.new(1, 3),
 				EmissionDirection = Enum.NormalId.Bottom,
 				SpreadAngle = Vector2.new(10, 10),
@@ -564,19 +578,21 @@ local function buildStarCascades(island: any, theme: any, parent: Model, rng: Ra
 				Attachment0 = top,
 				Attachment1 = bottom,
 				Color = ColorSequence.new(theme.crystal, C.NebulaViolet),
+				-- Faint, thin veil: a wide opaque beam read as a white plank.
 				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.55),
+					NumberSequenceKeypoint.new(0, 0.8),
+					NumberSequenceKeypoint.new(0.6, 0.92),
 					NumberSequenceKeypoint.new(1, 1),
 				}),
-				LightEmission = 1,
+				LightEmission = 0.6,
 				LightInfluence = 0,
-				Width0 = 5,
-				Width1 = 10,
+				Width0 = 1.4,
+				Width1 = 2.6,
 				FaceCamera = true,
 				TextureSpeed = 1,
 				Parent = source,
 			})
-			light(source, theme.crystal, 16, 1)
+			light(source, theme.crystal, 12, 0.5)
 		end
 	end
 	local _ = rng:NextNumber() -- keep the stream stable whatever was placed
@@ -594,7 +610,7 @@ local function runeCircle(parent: Instance, pos: Vector3, radius: number, color:
 			Name = "Rune",
 			Material = Enum.Material.Neon,
 			Color = color,
-			Transparency = 0.2,
+			Transparency = 0.5,
 			Size = Vector3.new(0.5, 0.08, radius * 2 * math.pi / count * 0.6),
 			CFrame = CFrame.new(pos + Vector3.new(math.cos(a) * radius, 0.06, math.sin(a) * radius)) * CFrame.Angles(0, -a, 0),
 			Parent = parent,
@@ -683,7 +699,7 @@ local function lanternPost(parent: Instance, pos: Vector3, color: Color3)
 		CFrame = orb.CFrame,
 		Parent = parent,
 	})
-	light(orb, color, 16, 1.4)
+	light(orb, color, 14, 0.8)
 end
 
 local function buildObservatory(island: any, parent: Model, rng: Random)
@@ -705,7 +721,7 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 		Name = "Plaza",
 		Shape = Enum.PartType.Cylinder,
 		Material = Enum.Material.Slate,
-		Color = C.StonePale,
+		Color = C.StonePale:Lerp(C.RockLight, 0.35),
 		Size = Vector3.new(0.7, 40, 40),
 		CFrame = discCFrame(c, top + 1.4, 0.7),
 		Parent = obs,
@@ -780,7 +796,7 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 		CFrame = CFrame.new(crystalCenter),
 		Parent = altar,
 	})
-	light(core, C.WarmGold, 28, 2.2)
+	light(core, C.WarmGold, 24, 1.3)
 	make("ParticleEmitter", {
 		Name = "Wishes",
 		Color = ColorSequence.new(C.WarmGold, C.RosePink),
@@ -918,9 +934,54 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 	})
 
 	-- ---------------- Stylised telescope (north) ----------------
-	local scope = model("Telescope", obs)
-	scope:SetAttribute("AstreiaRole", "Telescope")
 	local base = Vector3.new(c.X, top + 1.4, c.Z - 12)
+	-- Imported Blender hero mesh (assets/blender/export/AstreiaTelescope.fbx),
+	-- if the user imported it into ReplicatedStorage.AstreiaMeshes.
+	-- Looked up in ReplicatedStorage.AstreiaMeshes, .AstreiaWorld, or directly
+	-- in ReplicatedStorage (wherever the import was dropped).
+	local heroScope: Instance? = nil
+	for _, container in { ReplicatedStorage:FindFirstChild("AstreiaMeshes"), ReplicatedStorage:FindFirstChild("AstreiaWorld"), ReplicatedStorage } do
+		local found = container and container:FindFirstChild("AstreiaTelescope")
+		if found and found:IsA("Model") then
+			heroScope = found
+			break
+		end
+	end
+	if heroScope and heroScope:IsA("Model") then
+		local clone = (heroScope :: Model):Clone()
+		-- Restore colours/materials lost by the FBX import.
+		local ok, assetModels = pcall(require, script.Parent:FindFirstChild("AssetModels") :: ModuleScript)
+		if ok and assetModels and assetModels.StyleImported then
+			assetModels.StyleImported(clone)
+		end
+		clone.Name = "Telescope"
+		clone:SetAttribute("AstreiaBuilt", true)
+		clone:SetAttribute("AstreiaRole", "Telescope")
+		for _, d in clone:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.Anchored = true
+				d.CanQuery = false
+			end
+		end
+		-- Model pivot = between the tripod feet; optional "YawDegrees" attribute
+		-- on the source model lets you turn it toward the north sky.
+		local yaw = heroScope:GetAttribute("YawDegrees")
+		clone:PivotTo(CFrame.new(base) * CFrame.Angles(0, math.rad(if type(yaw) == "number" then yaw else 0), 0))
+		clone.Parent = obs
+		-- Lens glow (FBX has no lights)
+		local lens: BasePart? = nil
+		for _, d in clone:GetDescendants() do
+			if d:IsA("BasePart") and string.find(d.Name, "^Lens") then
+				lens = d
+				break
+			end
+		end
+		if lens then
+			light(lens, C.AuroraTeal, 12, 1.1)
+		end
+	end
+	local scope = model(if heroScope then "TelescopeProcedural" else "Telescope", obs)
+	scope:SetAttribute("AstreiaRole", "Telescope")
 	-- Tripod
 	for i = 0, 2 do
 		local a = i * math.pi * 2 / 3
@@ -987,6 +1048,11 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 	})
 	light(lens, C.AuroraTeal, 12, 1.2)
 
+	-- The imported hero mesh replaces the procedural telescope.
+	if heroScope then
+		scope:Destroy()
+	end
+
 	-- ---------------- Lantern posts around the plaza ----------------
 	for i = 0, 7 do
 		local a = i * math.pi / 4 + math.pi / 8
@@ -1015,7 +1081,8 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 					Shape = Enum.PartType.Ball,
 					Material = Enum.Material.Neon,
 					Color = C.AuroraTeal,
-					Size = Vector3.one * 0.35,
+					Transparency = 0.55,
+					Size = Vector3.one * 0.22,
 					CFrame = CFrame.new(p + Vector3.new(1.8, 0.3, 0)),
 					Parent = paths,
 				})
@@ -1049,11 +1116,14 @@ local function crystalCluster(parent: Instance, pos: Vector3, color: Color3, rng
 	for i = 1, rng:NextInteger(3, 6) do
 		local h = rng:NextNumber(2, 6) * scale
 		local w = rng:NextNumber(0.8, 1.6) * scale
+		-- Tinted glass shards (neon everywhere was blinding); one small neon
+		-- core per cluster below gives the bioluminescent hint.
 		decor("Part", {
 			Name = "Crystal",
-			Material = if i % 3 == 0 then Enum.Material.Glass else Enum.Material.Neon,
-			Color = color:Lerp(Color3.new(1, 1, 1), rng:NextNumber(0, 0.25)),
-			Transparency = if i % 3 == 0 then 0.35 else 0.05,
+			Material = Enum.Material.Glass,
+			Color = color:Lerp(Color3.fromRGB(40, 50, 90), rng:NextNumber(0.25, 0.45)),
+			Transparency = 0.25,
+			Reflectance = 0.15,
 			Size = Vector3.new(w, h, w),
 			CFrame = CFrame.new(pos + Vector3.new(rng:NextNumber(-1.5, 1.5) * scale, h / 2 - 0.4, rng:NextNumber(-1.5, 1.5) * scale))
 				* CFrame.Angles(rng:NextNumber(-0.45, 0.45), rng:NextNumber(0, 3), rng:NextNumber(-0.45, 0.45)),
@@ -1061,10 +1131,16 @@ local function crystalCluster(parent: Instance, pos: Vector3, color: Color3, rng
 			Parent = cluster,
 		})
 	end
-	local glow = cluster:FindFirstChild("Crystal") :: BasePart?
-	if glow then
-		light(glow, color, 14 * scale, 1.3)
-	end
+	local core = decor("Part", {
+		Name = "CrystalCore",
+		Material = Enum.Material.Neon,
+		Color = color,
+		Transparency = 0.35,
+		Size = Vector3.new(0.35, 1.2, 0.35) * scale,
+		CFrame = CFrame.new(pos + Vector3.new(0, 0.5 * scale, 0)) * CFrame.Angles(0, rng:NextNumber(0, 3), 0.2),
+		Parent = cluster,
+	})
+	light(core, color, 9 * scale, 0.55)
 end
 
 local function buildAtollFeatures(island: any, theme: any, parent: Model, rng: Random)

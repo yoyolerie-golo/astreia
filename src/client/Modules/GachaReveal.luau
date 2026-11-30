@@ -124,7 +124,10 @@ local function buildFront(face: Frame, outcome: Types.GachaRollOutcome, hero: bo
 	local orbSize = if hero then 130 else 70
 	local z = 70
 
-	local orb = Widgets.starOrb(face, star, orbSize, { z = z })
+	-- Hero card: the real 3D star (with its mutation); small cards stay 2D.
+	local orb = if hero
+		then Widgets.starPortrait(face, star, orbSize, { z = z, mutationId = outcome.mutationId })
+		else Widgets.starOrb(face, star, orbSize, { z = z })
 	orb.Position = UDim2.new(0.5, 0, 0, if hero then 100 else 54)
 
 	UIUtil.label({

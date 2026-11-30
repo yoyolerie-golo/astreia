@@ -83,7 +83,7 @@ local function setHidden(entry: Decorated, hidden: boolean)
 	if entry.model then
 		entry.model.Parent = if hidden then nil else fxFolder
 	end
-	entry.halo.Transparency = if hidden then 1 else 0.82
+	entry.halo.Transparency = if hidden then 1 else (if entry.model then 0.95 else 0.85)
 	for _, child in entry.anchor:GetDescendants() do
 		if child:IsA("PointLight") or child:IsA("ParticleEmitter") then
 			child.Enabled = not hidden
@@ -162,7 +162,7 @@ local function playFall(entry: Decorated, star: Types.StarConfig, order: number)
 		-- Pop the halo in.
 		entry.halo.Size = Vector3.one * 0.5
 		TweenService:Create(entry.halo, TweenInfo.new(0.5, Enum.EasingStyle.Back), {
-			Size = Vector3.one * (entry.anchor.Size.X * 1.9),
+			Size = Vector3.one * (entry.anchor.Size.X * 1.5),
 		}):Play()
 	end
 end
@@ -188,7 +188,7 @@ local function decorate(instance: Instance)
 		Material = Enum.Material.Neon,
 		Color = starConfig.SecondaryColor,
 		Transparency = 0.82,
-		Size = Vector3.one * (anchor.Size.X * 1.9),
+		Size = Vector3.one * (anchor.Size.X * 1.5),
 		Anchored = true,
 		CanCollide = false,
 		CanQuery = false,
@@ -226,7 +226,7 @@ local function decorate(instance: Instance)
 			starModel = built
 			built.Parent = fxFolder
 			anchor.LocalTransparencyModifier = 1
-			halo.Transparency = 0.92
+			halo.Transparency = 0.95
 		end
 	end
 

@@ -294,7 +294,8 @@ end)
 local buffBar: Frame = create("Frame", {
 	Name = "BuffBar",
 	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(Theme.EDGE_MARGIN, ROW_Y + 44 + 10),
+	-- Below the daily chest card (DailyChest.client, 40 px tall)
+	Position = UDim2.fromOffset(Theme.EDGE_MARGIN, ROW_Y + 44 + 10 + 40 + 8),
 	Size = UDim2.fromOffset(520, 28),
 	Parent = canvas,
 }, {
