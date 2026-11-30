@@ -38,6 +38,9 @@ export type TutorialStepConfig = Types.TutorialStepConfig
 export type ForgeRecipeId = Types.ForgeRecipeId
 export type ForgeRecipeConfig = Types.ForgeRecipeConfig
 export type AfkZoneConfig = Types.AfkZoneConfig
+export type BadgeKey = Types.BadgeKey
+export type BadgeConfig = Types.BadgeConfig
+export type RitualConfig = Types.RitualConfig
 
 local function deepFreeze<T>(value: T): T
 	if type(value) ~= "table" then
@@ -1156,6 +1159,57 @@ local AfkZone: AfkZoneConfig = {
 }
 
 -- ============================================================================
+-- 9G. Roblox Badges & Co-op Server Ritual Event (V5 Phase 13)
+-- ============================================================================
+
+local Badges: { BadgeConfig } = {
+	{
+		Key = "FirstStar",
+		BadgeId = 0,
+		DisplayName = "Première Étoile",
+		Description = "Capturez votre toute première étoile filante sur l'archipel d'Astreia.",
+	},
+	{
+		Key = "FirstMythic",
+		BadgeId = 0,
+		DisplayName = "Première Mythique",
+		Description = "Obtenez une étoile ou aura Mythique (Cœur d'Astreia).",
+	},
+	{
+		Key = "MutationHunter",
+		BadgeId = 0,
+		DisplayName = "Chasseur de Mutations",
+		Description = "Découvrez 3 mutations distinctes ou capturez 10 étoiles mutées.",
+	},
+	{
+		Key = "Index100",
+		BadgeId = 0,
+		DisplayName = "Index 100 %",
+		Description = "Complétez les 10 étoiles du Codex stellaire d'Astreia.",
+	},
+	{
+		Key = "DawnKeeperDay7",
+		BadgeId = 0,
+		DisplayName = "Gardien de l'Aube (Jour 7)",
+		Description = "Atteignez le Jour 7 de la série de connexion quotidienne.",
+	},
+	{
+		Key = "ForgeMaster",
+		BadgeId = 0,
+		DisplayName = "Maître de la Forge",
+		Description = "Réalisez 5 fusions ou élixirs à la Forge Stellaire.",
+	},
+}
+
+local Ritual: RitualConfig = {
+	TargetCaptures = 100,
+	BlessingDurationSeconds = 180,
+	BlessingLuckMultiplier = 4.0,
+	BlessingLabel = "Bénédiction Cosmique (x4 Chance)",
+	MilestoneThresholds = { 50, 90 },
+}
+
+-- ============================================================================
 -- 10. O(1) Lookup Maps
 -- ============================================================================
 
@@ -1230,6 +1284,11 @@ end
 local ForgeRecipesById: { [ForgeRecipeId]: ForgeRecipeConfig } = {}
 for _, recipe in ipairs(ForgeRecipes) do
 	ForgeRecipesById[recipe.Id] = recipe
+end
+
+local BadgesByKey: { [BadgeKey]: BadgeConfig } = {}
+for _, badge in ipairs(Badges) do
+	BadgesByKey[badge.Key] = badge
 end
 
 -- ============================================================================
@@ -1355,6 +1414,10 @@ local Config = {
 	ForgeRecipes = ForgeRecipes,
 	ForgeRecipesById = ForgeRecipesById,
 	AfkZone = AfkZone,
+
+	Badges = Badges,
+	BadgesByKey = BadgesByKey,
+	Ritual = Ritual,
 
 	CalculateStarStardustValue = CalculateStarStardustValue,
 	GetCombinedEquipmentStats = GetCombinedEquipmentStats,

@@ -123,6 +123,14 @@ export type ForgeRecipeId =
 	| "ElixirMutation"
 	| "ElixirTwilight"
 
+export type BadgeKey =
+	"FirstStar"
+	| "FirstMythic"
+	| "MutationHunter"
+	| "Index100"
+	| "DawnKeeperDay7"
+	| "ForgeMaster"
+
 export type ErrorCode =
 	"ERR_INVALID_PAYLOAD"
 	| "ERR_PROFILE_NOT_LOADED"
@@ -355,6 +363,21 @@ export type AfkZoneConfig = {
 	DetectionRadius: number,
 }
 
+export type BadgeConfig = {
+	Key: BadgeKey,
+	BadgeId: number,
+	DisplayName: string,
+	Description: string,
+}
+
+export type RitualConfig = {
+	TargetCaptures: number,
+	BlessingDurationSeconds: number,
+	BlessingLuckMultiplier: number,
+	BlessingLabel: string,
+	MilestoneThresholds: { number },
+}
+
 -- ============================================================================
 -- Runtime World & Player Data
 -- ============================================================================
@@ -448,6 +471,7 @@ export type PlayerProfile = {
 	ActiveBoosts: { ActiveBoostEntry },
 	GroupWelcomeClaimed: boolean?,
 	Tutorial: PlayerTutorialState?,
+	UnlockedBadges: { [BadgeKey]: boolean }?,
 }
 
 export type WeatherState = {
@@ -951,6 +975,29 @@ export type AfkRewardTickPayload = {
 	sessionStardustEarned: number,
 	sessionStardustCap: number,
 	sessionCapReached: boolean,
+}
+
+-- ============================================================================
+-- Roblox Badges & Co-op Ritual Event Types (Domain M - V5 Phase 13)
+-- ============================================================================
+
+export type BadgeUnlockedPayload = {
+	badgeKey: BadgeKey,
+	badgeId: number,
+	displayName: string,
+	description: string,
+	awardedViaRoblox: boolean,
+}
+
+export type RitualStateData = {
+	Progress: number,
+	Target: number,
+	IsActive: boolean,
+	LuckMultiplier: number,
+	StartedAt: number,
+	EndsAt: number,
+	Label: string,
+	LastContributorName: string?,
 }
 
 return {}

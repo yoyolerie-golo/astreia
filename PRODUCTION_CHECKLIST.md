@@ -1,11 +1,11 @@
-# ASTREIA — Checklist de Mise en Production Roblox (V4 Launch-Ready)
+# ASTREIA — Checklist de Mise en Production Roblox (V5 Launch-Ready)
 
-Ce guide centralise **tous les identifiants, assets audio/3D et vérifications** restants à remplir avant la publication publique sur Roblox (**Arch Linux + Vinegar + Rojo**).
+Ce guide centralise **tous les identifiants, badges, assets audio/3D et vérifications** restants à remplir avant la publication publique sur Roblox (**Arch Linux + Vinegar + Rojo**).
 
 > **Vérification automatique en 1 commande :**
 > ```bash
-> ./scripts/prelaunch-audit.sh          # Vérifie JSON, build Rojo, 46 remotes, casts Luau, glyphes & liste les TODOs
-> ./scripts/prelaunch-audit.sh --strict # Échoue tant qu'un ID Robux, GroupId ou slot audio reste vide
+> ./scripts/prelaunch-audit.sh          # Vérifie JSON, build Rojo, 53 remotes, casts Luau, glyphes & liste les TODOs
+> ./scripts/prelaunch-audit.sh --strict # Échoue tant qu'un ID Robux, BadgeId, GroupId ou slot audio reste vide
 > ```
 
 ---
@@ -50,7 +50,21 @@ Crée ces 5 Developer Products sur le **Creator Dashboard** puis remplace `Produ
 
 *(Tant qu'un ID reste à `0`, le serveur retourne proprement `ERR_PRODUCT_NOT_CONFIGURED` et le client affiche « Bientôt disponible ».)*
 
-### C. Groupe Roblox, Événement de Lancement & Admins (`src/shared/Config.luau`)
+### C. Badges Roblox (`Config.Badges` — 6 IDs actuellement à `BadgeId = 0`)
+Crée ces 6 Badges dans le **Creator Dashboard** puis remplace `BadgeId = 0` dans `src/shared/Config.luau` :
+
+| Clé (`Key`) | Champ à remplir | Nom affiché | Condition serveur (`BadgeManager.server.luau`) |
+| --- | --- | --- | --- |
+| `FirstStar` | `BadgeId` | Première Étoile | `TotalStarsCaught >= 1` |
+| `FirstMythic` | `BadgeId` | Première Mythique | Rareté Mythique obtenue (`AstreiaHeart`) |
+| `MutationHunter` | `BadgeId` | Chasseur de Mutations | 3 mutations distinctes OU 10 étoiles mutées |
+| `Index100` | `BadgeId` | Index 100 % | 10/10 étoiles découvertes dans le Codex |
+| `DawnKeeperDay7` | `BadgeId` | Gardien de l'Aube (Jour 7) | Série Daily Login Jour 7 atteinte |
+| `ForgeMaster` | `BadgeId` | Maître de la Forge | `TotalForges >= 5` à la Forge Stellaire |
+
+*(Tant qu'un `BadgeId` vaut `0`, `BadgeService:AwardBadge` est ignoré sans erreur tout en traçant `profile.UnlockedBadges` et en synchronisant rétroactivement dès que l'ID est rempli.)*
+
+### D. Groupe Roblox, Événement de Lancement & Admins (`src/shared/Config.luau`)
 | Paramètre | Valeur actuelle | Action avant publication |
 | --- | --- | --- |
 | `Config.Launch.RobloxGroupId` | `0` | Renseigner l'ID de ton groupe Roblox (active automatiquement `+10 %` Chance permanent + `500 Stardust` de bienvenue) |
@@ -142,11 +156,12 @@ Exclusivement actif en Studio (`RunService:IsStudio()`) :
 - `/adminboost 3 300` — Applique un boost temporaire (`x3` Chance pendant 5 min).
 - `/admintp CelestialSpire` — Téléportation instantanée entre les 3 îles.
 - `/adminperf` — Balayage des instances orphelines + métriques serveur dans l'Output.
+- `/adminritual [1..100 | trigger]` — Ajoute des captures au Rituel Coopératif ou déclenche immédiatement la **Bénédiction Cosmique (x4 Chance, 3 min)**.
 
 ---
 
 ## 7. Sécurité & Anti-Cheat Production
 
 - `StudioDevCommands.server.luau` et `/testv3` sont strictement verrouillés sur `RunService:IsStudio()`.
-- Tous les **46 remotes** (`29 RemoteFunctions` + `17 RemoteEvents`) sont protégés côté serveur par `SecurityGuard` (rate-limiting global & par remote, validation stricte de types/longueurs/distances/durées) et par l'autorité serveur complète.
+- Tous les **53 remotes** (`32 RemoteFunctions` + `21 RemoteEvents`) sont protégés côté serveur par `SecurityGuard` (rate-limiting global & par remote, validation stricte de types/longueurs/distances/durées) et par l'autorité serveur complète.
 - Le Trading (`TradeManager.server.luau`) verrouille les items pendant l'échange, impose une double validation avec délai de sécurité de 2 s, effectue un swap atomique synchrone et force une double sauvegarde immédiate (`[ASTREIA.TradeAudit]`).

@@ -524,6 +524,11 @@ RequestCatchCompleteRemote.OnServerInvoke = function(
 		afkZone.ResetSessionCapOnActivePlay(player)
 	end
 
+	local ritualManager = Services.GetOptional("RitualEventManager") :: ServerTypes.RitualEventManagerApi?
+	if ritualManager then
+		ritualManager.RecordServerCatch(player, 1)
+	end
+
 	local questManager = Services.GetOptional("QuestManager") :: ServerTypes.QuestManagerApi?
 	if questManager then
 		questManager.RecordProgress(player, "Catch", 1)

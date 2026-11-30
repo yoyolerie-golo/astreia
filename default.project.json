@@ -109,6 +109,9 @@
         "RequestForgeCraft": {
           "$className": "RemoteFunction"
         },
+        "GetRitualState": {
+          "$className": "RemoteFunction"
+        },
         "ProfileUpdated": {
           "$className": "RemoteEvent"
         },
@@ -164,6 +167,12 @@
           "$className": "RemoteEvent"
         },
         "AfkRewardTick": {
+          "$className": "RemoteEvent"
+        },
+        "RitualStateChanged": {
+          "$className": "RemoteEvent"
+        },
+        "BadgeUnlocked": {
           "$className": "RemoteEvent"
         }
       }

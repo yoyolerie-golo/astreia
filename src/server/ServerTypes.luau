@@ -182,4 +182,15 @@ export type AfkZoneManagerApi = {
 	ResetSessionCapOnActivePlay: (player: Player) -> (),
 }
 
+export type BadgeManagerApi = {
+	EvaluatePlayer: (player: Player, reason: string?) -> (),
+}
+
+export type RitualEventManagerApi = {
+	GetState: () -> Types.RitualStateData,
+	GetActiveLuckMultiplier: () -> number,
+	RecordServerCatch: (player: Player?, amount: number?) -> Types.RitualStateData,
+	TriggerBlessingForAdmin: (player: Player) -> Types.RitualStateData,
+}
+
 return {}

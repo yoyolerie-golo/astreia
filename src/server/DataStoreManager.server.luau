@@ -239,6 +239,7 @@ local function createDefaultProfile(): Types.PlayerProfile
 			Skipped = false,
 			RewardClaimed = false,
 		},
+		UnlockedBadges = {},
 	}
 end
 
@@ -604,6 +605,20 @@ local function sanitizeProfile(rawData: any): Types.PlayerProfile
 			RewardClaimed = veteranDone,
 		}
 	end
+
+	-- V5 Phase 13: UnlockedBadges (optional map validated against Config.BadgesByKey)
+	local unlockedBadges: { [Types.BadgeKey]: boolean } = {}
+	if type(raw.UnlockedBadges) == "table" then
+		for rawKey, rawOwned in pairs(raw.UnlockedBadges :: { [any]: any }) do
+			if type(rawKey) == "string" and rawOwned == true then
+				local badgeCfg = Config.BadgesByKey[rawKey :: Types.BadgeKey]
+				if badgeCfg ~= nil then
+					unlockedBadges[badgeCfg.Key] = true
+				end
+			end
+		end
+	end
+	profile.UnlockedBadges = unlockedBadges
 
 	return profile
 end
@@ -1180,6 +1195,12 @@ local function mutateProfile(
 			local tutorialMgr = Services.GetOptional("TutorialManager") :: ServerTypes.TutorialManagerApi?
 			if tutorialMgr then
 				task.defer(tutorialMgr.OnProfileMutated, player, reason)
+			end
+		end
+		if reason ~= "BadgeUnlock" then
+			local badgeMgr = Services.GetOptional("BadgeManager") :: ServerTypes.BadgeManagerApi?
+			if badgeMgr then
+				task.defer(badgeMgr.EvaluatePlayer, player, reason)
 			end
 		end
 		return true, nil, nil

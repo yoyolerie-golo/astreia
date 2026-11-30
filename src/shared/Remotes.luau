@@ -42,6 +42,7 @@ local FunctionNames = table.freeze({
 	RequestSkipTutorial = "RequestSkipTutorial",
 	GetForgeCatalog = "GetForgeCatalog",
 	RequestForgeCraft = "RequestForgeCraft",
+	GetRitualState = "GetRitualState",
 })
 
 local EventNames = table.freeze({
@@ -64,6 +65,8 @@ local EventNames = table.freeze({
 	TutorialUpdated = "TutorialUpdated",
 	ForgeCompleted = "ForgeCompleted",
 	AfkRewardTick = "AfkRewardTick",
+	RitualStateChanged = "RitualStateChanged",
+	BadgeUnlocked = "BadgeUnlocked",
 })
 
 export type FunctionName =
@@ -98,6 +101,7 @@ export type FunctionName =
 	| "RequestSkipTutorial"
 	| "GetForgeCatalog"
 	| "RequestForgeCraft"
+	| "GetRitualState"
 
 export type EventName =
 	"ProfileUpdated"
@@ -119,6 +123,8 @@ export type EventName =
 	| "TutorialUpdated"
 	| "ForgeCompleted"
 	| "AfkRewardTick"
+	| "RitualStateChanged"
+	| "BadgeUnlocked"
 
 local function getRemotesFolder(timeoutSeconds: number?): Folder
 	local timeout = timeoutSeconds or DEFAULT_WAIT_TIMEOUT

@@ -227,6 +227,11 @@ RequestGachaRollRemote.OnServerInvoke = function(
 				effectiveLuck *= launchBonuses.GetGroupLuckMultiplier(player)
 			end
 
+			local ritualManager = Services.GetOptional("RitualEventManager") :: ServerTypes.RitualEventManagerApi?
+			if ritualManager then
+				effectiveLuck *= ritualManager.GetActiveLuckMultiplier()
+			end
+
 			for _ = 1, count do
 				profile.PityCounter += 1
 				profile.HardPityCounter += 1
