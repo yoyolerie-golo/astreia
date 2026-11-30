@@ -27,26 +27,26 @@ En place locale non publiée, tous les DataStores basculent automatiquement en *
 
 ## 2. IDs à remplir dans `src/shared/Config.luau`
 
-### A. Gamepasses (`Config.Gamepasses` — 4 IDs actuellement à `AssetId = 0`)
-Crée ces 4 Gamepasses sur le **Creator Dashboard** puis remplace `AssetId = 0` :
+### A. Gamepasses (`Config.Gamepasses` — 4 IDs renseignés)
+Créés sur l'univers `10780111314` (en vente, icônes dans `assets/icons/`) :
 
 | Clé (`Key`) | Champ à remplir | Nom affiché | Prix conseillé | Effet serveur |
 | --- | --- | --- | --- | --- |
-| `DoubleLuck` | `AssetId` | Chance x2 | 249 R$ | Multiplicateur `x2.0` Chance (captures + Gacha) |
-| `VIPGolden` | `AssetId` | VIP • Gardien Doré | 399 R$ | `x1.25` Chance, `+25` slots sac, titre *Gardien Doré* |
-| `ExtraStorage50` | `AssetId` | Sac Stellaire +50 | 149 R$ | `+50` slots d'inventaire (cumulable VIP -> 275) |
-| `AutoRollGacha` | `AssetId` | Auto-Roll Gacha | 199 R$ | Débloque le mode Auto-Roll Gacha continu |
+| `DoubleLuck` | `2104774267` | Chance x2 | 249 R$ | Multiplicateur `x2.0` Chance (captures + Gacha) |
+| `VIPGolden` | `2104966276` | VIP • Gardien Doré | 399 R$ | `x1.25` Chance, `+25` slots sac, titre *Gardien Doré* |
+| `ExtraStorage50` | `2104696267` | Sac Stellaire +50 | 149 R$ | `+50` slots d'inventaire (cumulable VIP -> 275) |
+| `AutoRollGacha` | `2105278260` | Auto-Roll Gacha | 199 R$ | Débloque le mode Auto-Roll Gacha continu |
 
-### B. Developer Products (`Config.DevProducts` — 5 IDs actuellement à `ProductId = 0`)
-Crée ces 5 Developer Products sur le **Creator Dashboard** puis remplace `ProductId = 0` :
+### B. Developer Products (`Config.DevProducts` — 5 IDs renseignés)
+Créés sur l'univers `10780111314` (en vente, icônes dans `assets/icons/`) :
 
 | Clé (`Key`) | Champ à remplir | Nom affiché | Prix conseillé | Effet serveur |
 | --- | --- | --- | --- | --- |
-| `ServerMeteorShower` | `ProductId` | Pluie de Météores (Serveur) | 99 R$ | Déclenche/met en file `MeteorShower` + Bénédiction Partagée + 1 tirage offert |
-| `ServerAuroraBorealis` | `ProductId` | Aurore Boréale (Serveur) | 149 R$ | Déclenche/met en file `AuroraBorealis` + Bénédiction Partagée + 1 tirage offert |
-| `ServerBloodMoon` | `ProductId` | Lune de Sang (Serveur) | 249 R$ | Déclenche/met en file `BloodMoon` + Bénédiction Partagée + 2 tirages offerts |
-| `StardustPouchSmall` | `ProductId` | Bourse de Stardust (1 500) | 79 R$ | `+1 500` Stardust immédiats |
-| `StardustPouchLarge` | `ProductId` | Coffre de Stardust (5 000) | 199 R$ | `+5 000` Stardust immédiats |
+| `ServerMeteorShower` | `3737906847` | Pluie de Météores (Serveur) | 99 R$ | Déclenche/met en file `MeteorShower` + Bénédiction Partagée + 1 tirage offert |
+| `ServerAuroraBorealis` | `3737906858` | Aurore Boréale (Serveur) | 149 R$ | Déclenche/met en file `AuroraBorealis` + Bénédiction Partagée + 1 tirage offert |
+| `ServerBloodMoon` | `3737906870` | Lune de Sang (Serveur) | 249 R$ | Déclenche/met en file `BloodMoon` + Bénédiction Partagée + 2 tirages offerts |
+| `StardustPouchSmall` | `3737906882` | Bourse de Stardust (1 500) | 79 R$ | `+1 500` Stardust immédiats |
+| `StardustPouchLarge` | `3737906889` | Coffre de Stardust (5 000) | 199 R$ | `+5 000` Stardust immédiats |
 
 *(Tant qu'un ID reste à `0`, le serveur retourne proprement `ERR_PRODUCT_NOT_CONFIGURED` et le client affiche « Bientôt disponible ».)*
 
@@ -92,13 +92,13 @@ Les 31 slots sont remplis avec des sons gratuits du Creator Store issus du catal
 
 ## 4. Modèles 3D Blender & Map (`assets/blender/export/` & `src/world/`)
 
-- **6 modèles Blender `.fbx`** prêts pour **View -> Asset Manager -> Bulk Import** dans Roblox Studio :
-  1. `AstreiaCompanion.fbx`
-  2. `AstreiaLantern.fbx`
-  3. `AstreiaNet_T1_Osier.fbx`
-  4. `AstreiaNet_T2_Soie.fbx`
-  5. `AstreiaNet_T3_Aurore.fbx`
-  6. `AstreiaTelescope.fbx`
+- **6 modèles Blender `.fbx`** importés (approuvés) et rangés dans `ReplicatedStorage.AstreiaMeshes` de la place publiée :
+  1. `AstreiaCompanion` — asset `73776198514577`
+  2. `AstreiaLantern` — asset `87967941535297` (pivot déplacé à l'anneau du haut dans la place)
+  3. `AstreiaNet_T1_Osier` — asset `124112387655924`
+  4. `AstreiaNet_T2_Soie` — asset `124337391632346`
+  5. `AstreiaNet_T3_Aurore` — asset `110114913219080`
+  6. `AstreiaTelescope` — asset `136183033309682`
 - **Map 3D & Monolithes (`src/world/`)** : mappée automatiquement sur `ReplicatedStorage.AstreiaWorld`. L'ancienne stèle 3D de `LeaderboardBoard.server.luau` est automatiquement désactivée au profit des 3 monolithes `HubMonoliths` tout en conservant les `OrderedDataStore` et `GetLeaderboards` actifs.
 
 ---

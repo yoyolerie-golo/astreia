@@ -715,7 +715,7 @@ local DailyQuests: { DailyQuestConfig } = {
 local Gamepasses: { GamepassConfig } = {
 	{
 		Key = "DoubleLuck",
-		AssetId = 0,
+		AssetId = 2104774267,
 		DisplayName = "Chance x2",
 		PriceRobux = 249,
 		Description = "Double de façon permanente votre chance lors des captures d'étoiles et des tirages Gacha.",
@@ -723,7 +723,7 @@ local Gamepasses: { GamepassConfig } = {
 	},
 	{
 		Key = "VIPGolden",
-		AssetId = 0,
+		AssetId = 2104966276,
 		DisplayName = "VIP • Gardien Doré",
 		PriceRobux = 399,
 		Description = "Confère le titre exclusif Gardien Doré, un bonus de chance x1,25 et +25 emplacements dans le sac stellaire.",
@@ -733,7 +733,7 @@ local Gamepasses: { GamepassConfig } = {
 	},
 	{
 		Key = "ExtraStorage50",
-		AssetId = 0,
+		AssetId = 2104696267,
 		DisplayName = "Sac Stellaire +50",
 		PriceRobux = 149,
 		Description = "Agrandit définitivement votre sac d'étoiles de 50 emplacements supplémentaires.",
@@ -741,7 +741,7 @@ local Gamepasses: { GamepassConfig } = {
 	},
 	{
 		Key = "AutoRollGacha",
-		AssetId = 0,
+		AssetId = 2105278260,
 		DisplayName = "Auto-Roll Gacha",
 		PriceRobux = 199,
 		Description = "Débloque le mode de tirage automatique continu au sanctuaire Gacha.",
@@ -752,7 +752,7 @@ local Gamepasses: { GamepassConfig } = {
 local DevProducts: { DevProductConfig } = {
 	{
 		Key = "ServerMeteorShower",
-		ProductId = 0,
+		ProductId = 3737906847,
 		DisplayName = "Pluie de Météores (Serveur)",
 		PriceRobux = 99,
 		Description = "Déclenche ou place en file une Pluie de Météores pour tout le serveur et offre 1 tirage Gacha gratuit.",
@@ -761,7 +761,7 @@ local DevProducts: { DevProductConfig } = {
 	},
 	{
 		Key = "ServerAuroraBorealis",
-		ProductId = 0,
+		ProductId = 3737906858,
 		DisplayName = "Aurore Boréale (Serveur)",
 		PriceRobux = 149,
 		Description = "Invoque une Aurore Boréale sur tout le serveur (mutations accrues) et offre 1 tirage Gacha gratuit.",
@@ -770,7 +770,7 @@ local DevProducts: { DevProductConfig } = {
 	},
 	{
 		Key = "ServerBloodMoon",
-		ProductId = 0,
+		ProductId = 3737906870,
 		DisplayName = "Lune de Sang (Serveur)",
 		PriceRobux = 249,
 		Description = "Invoque la légendaire Lune de Sang pour tout le serveur (chance x2,5, mutations x3) et offre 2 tirages Gacha gratuits.",
@@ -779,7 +779,7 @@ local DevProducts: { DevProductConfig } = {
 	},
 	{
 		Key = "StardustPouchSmall",
-		ProductId = 0,
+		ProductId = 3737906882,
 		DisplayName = "Bourse de Stardust (1 500)",
 		PriceRobux = 79,
 		Description = "Accorde immédiatement 1 500 Stardust pour vos équipements et tirages d'auras.",
@@ -787,7 +787,7 @@ local DevProducts: { DevProductConfig } = {
 	},
 	{
 		Key = "StardustPouchLarge",
-		ProductId = 0,
+		ProductId = 3737906889,
 		DisplayName = "Coffre de Stardust (5 000)",
 		PriceRobux = 199,
 		Description = "Accorde immédiatement 5 000 Stardust dans votre réserve stellaire.",
