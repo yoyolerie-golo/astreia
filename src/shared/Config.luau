@@ -33,6 +33,8 @@ export type DevProductConfig = Types.DevProductConfig
 export type DailyLoginRewardConfig = Types.DailyLoginRewardConfig
 export type PromoCodeConfig = Types.PromoCodeConfig
 export type ActiveBoostEntry = Types.ActiveBoostEntry
+export type TutorialStepId = Types.TutorialStepId
+export type TutorialStepConfig = Types.TutorialStepConfig
 
 local function deepFreeze<T>(value: T): T
 	if type(value) ~= "table" then
@@ -984,6 +986,36 @@ local Launch = {
 }
 
 -- ============================================================================
+-- 9E. Onboarding Tutorial (3 Steps - V4 Phase 10)
+-- ============================================================================
+
+local TutorialSteps: { TutorialStepConfig } = {
+	{
+		Id = "FirstCatch",
+		Order = 1,
+		Title = "Première capture",
+		Description = "Approche-toi d'une étoile filante sur une île et capture-la avec ton filet.",
+	},
+	{
+		Id = "FirstGacha",
+		Order = 2,
+		Title = "Premier tirage Gacha",
+		Description = "Ouvre l'onglet Vœux (G) et effectue ton premier tirage stellaire.",
+	},
+	{
+		Id = "FirstEquipAura",
+		Order = 3,
+		Title = "Première aura équipée",
+		Description = "Ouvre ton Codex (C) ou ton Sac et équipe une aura débloquée.",
+	},
+}
+
+local Tutorial = {
+	CompletionRewardStardust = 150,
+	Steps = TutorialSteps,
+}
+
+-- ============================================================================
 -- 10. O(1) Lookup Maps
 -- ============================================================================
 
@@ -1173,6 +1205,7 @@ local Config = {
 
 	Trading = Trading,
 	Launch = Launch,
+	Tutorial = Tutorial,
 
 	CalculateStarStardustValue = CalculateStarStardustValue,
 	GetCombinedEquipmentStats = GetCombinedEquipmentStats,

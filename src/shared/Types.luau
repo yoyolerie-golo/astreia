@@ -105,6 +105,11 @@ export type DevProductKey =
 	| "StardustPouchSmall"
 	| "StardustPouchLarge"
 
+export type TutorialStepId =
+	"FirstCatch"
+	| "FirstGacha"
+	| "FirstEquipAura"
+
 export type ErrorCode =
 	"ERR_INVALID_PAYLOAD"
 	| "ERR_PROFILE_NOT_LOADED"
@@ -297,6 +302,13 @@ export type DailyLoginRewardConfig = {
 	Description: string,
 }
 
+export type TutorialStepConfig = {
+	Id: TutorialStepId,
+	Order: number,
+	Title: string,
+	Description: string,
+}
+
 -- ============================================================================
 -- Runtime World & Player Data
 -- ============================================================================
@@ -360,6 +372,13 @@ export type PlayerDailyLoginState = {
 	TotalClaims: number,
 }
 
+export type PlayerTutorialState = {
+	Steps: { [TutorialStepId]: boolean },
+	Completed: boolean,
+	Skipped: boolean,
+	RewardClaimed: boolean,
+}
+
 export type PlayerProfile = {
 	SchemaVersion: number,
 	Stardust: number,
@@ -380,6 +399,7 @@ export type PlayerProfile = {
 	DailyLogin: PlayerDailyLoginState,
 	ActiveBoosts: { ActiveBoostEntry },
 	GroupWelcomeClaimed: boolean?,
+	Tutorial: PlayerTutorialState?,
 }
 
 export type WeatherState = {
@@ -807,6 +827,28 @@ export type TradeCancelPayload = {
 
 export type TradeActionResultData = {
 	trade: TradeSessionSnapshot,
+}
+
+-- ============================================================================
+-- Onboarding Tutorial Types (Domain K - V4 Phase 10)
+-- ============================================================================
+
+export type TutorialStateData = {
+	Steps: { [TutorialStepId]: boolean },
+	CompletedCount: number,
+	TotalSteps: number,
+	CurrentStepId: TutorialStepId?,
+	Completed: boolean,
+	Skipped: boolean,
+	RewardClaimed: boolean,
+	RewardStardust: number,
+}
+
+export type TutorialUpdatedPayload = {
+	state: TutorialStateData,
+	newlyCompletedStepId: TutorialStepId?,
+	justCompletedTutorial: boolean,
+	stardustRewarded: number,
 }
 
 return {}

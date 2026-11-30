@@ -16,7 +16,7 @@ ReplicatedStorage
 │   ├── Config                     # ModuleScript (--!strict, table.freeze profond)
 │   └── Remotes                    # ModuleScript (--!strict, registre + getters typés)
 ├── AstreiaWorld                   # -> src/world/ (optionnel : Rojo 7.4+ "$path": { "optional": "src/world" })
-└── Remotes                        # Folder (27 RemoteFunctions + 16 RemoteEvents = 43 Remotes)
+└── Remotes                        # Folder (29 RemoteFunctions + 17 RemoteEvents = 46 Remotes)
     ├── [RemoteFunction] GetPlayerProfile
     ├── [RemoteFunction] GetWorldState
     ├── [RemoteFunction] RequestCatchStart
@@ -44,6 +44,8 @@ ReplicatedStorage
     ├── [RemoteFunction] RequestTradeSetReady
     ├── [RemoteFunction] RequestTradeConfirm
     ├── [RemoteFunction] RequestTradeCancel
+    ├── [RemoteFunction] GetTutorialState
+    ├── [RemoteFunction] RequestSkipTutorial
     ├── [RemoteEvent]    ProfileUpdated
     ├── [RemoteEvent]    StarSpawned
     ├── [RemoteEvent]    StarDespawned
@@ -59,7 +61,8 @@ ReplicatedStorage
     ├── [RemoteEvent]    MonetizationUpdated
     ├── [RemoteEvent]    ActiveBoostsUpdated
     ├── [RemoteEvent]    TradeInviteReceived
-    └── [RemoteEvent]    TradeStateChanged
+    ├── [RemoteEvent]    TradeStateChanged
+    └── [RemoteEvent]    TutorialUpdated
 
 Workspace
 ├── FloatingIslands                # Folder (modèles d'îles créés dans Studio)
@@ -139,6 +142,8 @@ export type ApiResponse<T> = {
       DailyLogin: Types.PlayerDailyLoginState,                      -- { LastClaimAt: number, StreakDay: number, TotalClaims: number }
       ActiveBoosts: { Types.ActiveBoostEntry },                     -- boosts temporaires actifs ({ Id, Label, LuckMultiplier, MutationBonus, ExpiresAt })
       GroupWelcomeClaimed: boolean?,                                -- true une fois le bonus de bienvenue Groupe Roblox (+500 Stardust) crédité (V3 Phase 8, optionnel)
+      -- Champ ajouté en V4 Phase 10 (100 % rétrocompatible, optionnel) :
+      Tutorial: Types.PlayerTutorialState?,                         -- { Steps: { [TutorialStepId]: boolean }, Completed: boolean, Skipped: boolean, RewardClaimed: boolean }
   }
   ```
 - **Validation & Cooldown :** Attend jusqu'à 10 s que le DataStore termine le chargement au join ; retourne `ERR_PROFILE_NOT_LOADED` sinon. Cooldown : `1.0 s`.
@@ -1144,6 +1149,100 @@ end)
 
 ---
 
+### Domaine K — Tutoriel d'Onboarding (V4 Phase 10)
+
+La configuration immuable du tutoriel 3 étapes est centralisée dans `Config.Tutorial` (`CompletionRewardStardust = 150`, `Steps: { Types.TutorialStepConfig }`) :
+1. **`"FirstCatch"`** (*Order = 1*, *Première capture*) : « Approche-toi d'une étoile filante sur une île et capture-la avec ton filet. »
+2. **`"FirstGacha"`** (*Order = 2*, *Premier tirage Gacha*) : « Ouvre l'onglet Vœux (G) et effectue ton premier tirage stellaire. »
+3. **`"FirstEquipAura"`** (*Order = 3*, *Première aura équipée*) : « Ouvre ton Codex (C) ou ton Sac et équipe une aura débloquée. »
+
+La progression est **100 % autoritaire côté serveur** (déclenchée automatiquement lors d'une capture réussie, d'un tirage Gacha et de l'équipement d'une aura) et persistée dans `profile.Tutorial` (`Types.PlayerTutorialState?`, champ optionnel 100 % rétrocompatible avec les profils existants). Une fois les 3 étapes complétées (sans passer le tutoriel), le serveur crédite automatiquement la récompense unique `Config.Tutorial.CompletionRewardStardust` (`150` Stardust).
+
+#### K1. `GetTutorialState`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** aucune (`nil`)
+- **Réponse :** `ApiResponse<Types.TutorialStateData>`
+  ```luau
+  {
+      Steps: { [Types.TutorialStepId]: boolean }, -- état de validation de chaque étape ("FirstCatch", "FirstGacha", "FirstEquipAura")
+      CompletedCount: number,                     -- nombre d'étapes complétées (0 .. 3)
+      TotalSteps: number,                         -- nombre total d'étapes (#Config.Tutorial.Steps = 3)
+      CurrentStepId: Types.TutorialStepId?,       -- prochaine étape à accomplir, ou nil si terminé/passé
+      Completed: boolean,                         -- true lorsque toutes les étapes sont validées (ou tutoriel terminé)
+      Skipped: boolean,                           -- true si le joueur a passé le tutoriel via RequestSkipTutorial
+      RewardClaimed: boolean,                     -- true une fois la récompense de 150 Stardust créditée
+      RewardStardust: number,                     -- récompense de complétion (Config.Tutorial.CompletionRewardStardust = 150)
+  }
+  ```
+- **Validation & Cooldown :** Cooldown `1.0 s` (`ERR_COOLDOWN_ACTIVE`) + rate-limit serveur (`ERR_RATE_LIMITED`). Attend le chargement du profil (`ERR_PROFILE_NOT_LOADED` sinon). Pour les joueurs existants ayant déjà accompli ces actions avant la V4 Phase 10, le serveur peut pré-synchroniser l'état depuis le profil.
+- **Exemple client :**
+```luau
+local tutRes = Remotes.GetFunction("GetTutorialState"):InvokeServer() :: Types.ApiResponse<Types.TutorialStateData>
+if tutRes.ok and tutRes.data then
+	local state = tutRes.data
+	if not state.Completed and not state.Skipped and state.CurrentStepId then
+		print("Étape active :", state.CurrentStepId, state.CompletedCount, "/", state.TotalSteps)
+	end
+end
+```
+
+#### K2. `RequestSkipTutorial`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** aucune (`nil`)
+- **Réponse :** `ApiResponse<Types.TutorialStateData>`
+  ```luau
+  {
+      Steps: { [Types.TutorialStepId]: boolean },
+      CompletedCount: number,
+      TotalSteps: number,
+      CurrentStepId: Types.TutorialStepId?, -- nil après skip
+      Completed: boolean,
+      Skipped: boolean,                     -- true
+      RewardClaimed: boolean,
+      RewardStardust: number,
+  }
+  ```
+- **Validation serveur & Anti-triche :**
+  - Vérifie le chargement du profil (`ERR_PROFILE_NOT_LOADED`), cooldown `1.0 s` (`ERR_COOLDOWN_ACTIVE`) et rate-limit serveur (`ERR_RATE_LIMITED`).
+  - Idempotent : si le tutoriel est déjà terminé ou passé, retourne simplement l'état courant sans erreur ni double crédit.
+  - Passer le tutoriel positionne `Skipped = true` et `CurrentStepId = nil` (sans attribuer la récompense de complétion si non encore obtenue), met à jour les attributs répliqués (`TutorialCompleted = true`, `TutorialCurrentStep = 4`), émet `ProfileUpdated` (`reason = "SkipTutorial"`) et `TutorialUpdated`.
+- **Exemple client :**
+```luau
+local skipRes = Remotes.GetFunction("RequestSkipTutorial"):InvokeServer() :: Types.ApiResponse<Types.TutorialStateData>
+if skipRes.ok and skipRes.data then
+	-- Masquer le widget d'onboarding
+end
+```
+
+#### K3. `TutorialUpdated`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client (Single)`
+- **Payload :** `Types.TutorialUpdatedPayload`
+  ```luau
+  {
+      state: Types.TutorialStateData,          -- nouvel état complet du tutoriel
+      newlyCompletedStepId: Types.TutorialStepId?, -- étape venant tout juste d'être validée (nil si skip ou synchro initiale)
+      justCompletedTutorial: boolean,          -- true uniquement sur la transition qui achève les 3 étapes
+      stardustRewarded: number,                -- 150 si la récompense vient d'être créditée, 0 sinon
+  }
+  ```
+- **Notes :** Émis au joueur dès qu'une étape progresse (`FirstCatch`, `FirstGacha`, `FirstEquipAura`), lors de la complétion finale (avec `justCompletedTutorial = true` et `stardustRewarded = 150`) ou après un `RequestSkipTutorial`. Synchronisé avec les attributs répliqués `TutorialCompleted` et `TutorialCurrentStep` sur l'instance `Player`.
+- **Exemple client :**
+```luau
+Remotes.GetEvent("TutorialUpdated").OnClientEvent:Connect(function(payload: Types.TutorialUpdatedPayload)
+	if payload.newlyCompletedStepId then
+		print("Étape tutoriel validée :", payload.newlyCompletedStepId)
+	end
+	if payload.justCompletedTutorial then
+		print("Tutoriel terminé ! Récompense :", payload.stardustRewarded, "Stardust")
+	end
+end)
+```
+
+---
+
 ## 5. Codes d'erreur standardisés (`ERR_*`)
 
 | Code d'erreur | Signification | Action UI recommandée |
@@ -1199,9 +1298,9 @@ end)
 ## 6. Notes d'intégration pour Claude Code (`src/client/`)
 
 ### 6.1 Séquence de démarrage recommandée
-1. Connecter d'abord les écouteurs `OnClientEvent` (`ProfileUpdated`, `StarSpawned`, `StarDespawned`, `WeatherChanged`, `RareDiscoveryAnnounced`, `PlayerAuraChanged`, `DailyQuestUpdated`, `IndexMilestoneUnlocked`, `PlayerTitleChanged`, `PlayerCompanionChanged`, `GlobalAnnouncement`, `MonetizationUpdated`, `ActiveBoostsUpdated`, `TradeInviteReceived`, `TradeStateChanged`).
-2. Appeler en parallèle `GetPlayerProfile:InvokeServer()`, `GetWorldState:InvokeServer()`, `GetMonetizationState:InvokeServer()`, `GetDailyLoginState:InvokeServer()` et (optionnellement) `GetSocialRoster:InvokeServer()` / `GetLeaderboards:InvokeServer()`.
-3. Hydrater l'état client (HUD, inventaire et capacité effective `EffectiveMaxInventory`, équipement, quêtes journalières, paliers d'Index, titres, compagnon, Gamepasses / Auto-Roll / Bonus d'amis, Daily Login 7 jours, boosts temporaires actifs, météo courante, étoiles déjà actives dans `WorldStateData.ActiveStars`).
+1. Connecter d'abord les écouteurs `OnClientEvent` (`ProfileUpdated`, `StarSpawned`, `StarDespawned`, `WeatherChanged`, `RareDiscoveryAnnounced`, `PlayerAuraChanged`, `DailyQuestUpdated`, `IndexMilestoneUnlocked`, `PlayerTitleChanged`, `PlayerCompanionChanged`, `GlobalAnnouncement`, `MonetizationUpdated`, `ActiveBoostsUpdated`, `TradeInviteReceived`, `TradeStateChanged`, `TutorialUpdated`).
+2. Appeler en parallèle `GetPlayerProfile:InvokeServer()`, `GetWorldState:InvokeServer()`, `GetMonetizationState:InvokeServer()`, `GetDailyLoginState:InvokeServer()`, `GetTutorialState:InvokeServer()` et (optionnellement) `GetSocialRoster:InvokeServer()` / `GetLeaderboards:InvokeServer()`.
+3. Hydrater l'état client (HUD, inventaire et capacité effective `EffectiveMaxInventory`, équipement, quêtes journalières, paliers d'Index, titres, compagnon, Gamepasses / Auto-Roll / Bonus d'amis, Daily Login 7 jours, boosts temporaires actifs, tutoriel d'onboarding 3 étapes, météo courante, étoiles déjà actives dans `WorldStateData.ActiveStars`).
 4. Parcourir `Players:GetPlayers()` et lire `player:GetAttribute("EquippedAura")`, `player:GetAttribute("EquippedCompanion")` ainsi que `player:GetAttribute("EquippedTitle")` (ou utiliser le résultat de `GetSocialRoster`) pour afficher immédiatement les auras, compagnons et titres des joueurs déjà présents.
 
 ### 6.2 Conventions d'attributs répliqués par le serveur
@@ -1240,12 +1339,16 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
   - *(Trading & Groupe Roblox — V3 Phase 8)* `IsInTrade: boolean` — `true` tant que le joueur participe à une session de trade active
   - *(Trading & Groupe Roblox — V3 Phase 8)* `IsGroupMember: boolean` — `true` si le joueur est membre du groupe Roblox `Config.Launch.RobloxGroupId`
   - *(Trading & Groupe Roblox — V3 Phase 8)* `GroupLuckMultiplier: number` — multiplicateur de chance Groupe (`1.10` si membre, `1.0` sinon)
+  - *(Tutoriel d'Onboarding — V4 Phase 10)* `TutorialCompleted: boolean` — `true` lorsque le tutoriel 3 étapes est terminé ou passé
+  - *(Tutoriel d'Onboarding — V4 Phase 10)* `TutorialCurrentStep: number` — étape courante du tutoriel (`1..3`, ou `4` si terminé/passé)
 - Sur `Workspace` *(météo live, file d'attente & Semaine de Lancement)* :
   - `CurrentWeather: Types.WeatherId`, `WeatherStartedAt: number`, `WeatherEndsAt: number`
   - `WeatherLuckMultiplier: number`, `WeatherSpawnRateMultiplier: number`, `WeatherMutationMultiplier: number`
   - `Workspace.WeatherQueueLength: number` *(attribut `WeatherQueueLength` sur `Workspace` — nombre d'événements météo serveur en attente, V2 Phase 6)*
   - `Workspace.LaunchEventActive: boolean` *(attribut `LaunchEventActive` sur `Workspace` — `true` tant que la Semaine de Lancement est active, V3 Phase 8)*
   - `Workspace.LaunchEventStardustMultiplier: number` *(attribut `LaunchEventStardustMultiplier` sur `Workspace` — multiplicateur de Stardust actif pendant l'événement de lancement, `1.50` par défaut, V3 Phase 8)*
+- **Stèle 3D héritée `LeaderboardBoard` vs Hub Social (`SocialHub` / `HubMonoliths`) :**
+  - Lorsque la zone 3D `SocialHub` ou `HubMonoliths` est présente dans le monde (`Workspace`), la stèle 3D héritée `LeaderboardBoard` est **désactivée automatiquement** côté serveur pour éviter tout doublon visuel, tout en conservant le remote `GetLeaderboards` 100 % actif et rétrocompatible pour le client et les monolithes du Hub.
 
 ### 6.3 Frontière Client (simulation/présentation) vs Serveur (autorité)
 
@@ -1258,3 +1361,4 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
 | **Données & Boutique** | Affiche les prix/stats depuis `Config`, propose vente/verrouillage/achat. | Vérifie les fonds, applique les transactions, sauvegarde dans DataStore. |
 | **Monétisation & Amis** | Affiche le catalogue Robux depuis `Config`, appelle `RequestPromptPurchase`, affiche le badge Bonus d'Amis et l'état Auto-Roll. | Valide `MarketplaceService` (`ProcessReceipt` idempotent, `UserOwnsGamePassAsync`), calcule le bonus d'amis, applique le rate-limiting global et met en file les météos serveur. |
 | **Trading & Lancement** | Affiche invitations, fenêtre d'échange bilatérale, compte à rebours `confirmUnlockAt`, badges Groupe & Semaine de Lancement. | Verrouille les `EntryId`, applique la double validation + délai 2 s, exécute l'échange atomique sans modifier le Codex, sauvegarde immédiatement les 2 profils, attribue les bonus Groupe/Lancement. |
+| **Tutoriel d'Onboarding** | Affiche le bandeau/checklist 3 étapes depuis `Config.Tutorial`, le bouton « Passer » (`RequestSkipTutorial`) et les célébrations sur `TutorialUpdated`. | Suit de façon autoritaire les 3 jalons (`FirstCatch`, `FirstGacha`, `FirstEquipAura`), persiste `profile.Tutorial`, réplique `TutorialCompleted`/`TutorialCurrentStep` et crédite la récompense unique de `150` Stardust. |

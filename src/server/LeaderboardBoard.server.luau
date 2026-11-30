@@ -970,9 +970,34 @@ end
 -- Initialization & Background Refresh Loop
 -- ============================================================================
 
+local function hasHubMonoliths(): boolean
+	local floatingIslands = workspace:FindFirstChild("FloatingIslands")
+	local sanctuary = if floatingIslands then floatingIslands:FindFirstChild("SanctuaryIsle") else nil
+	if sanctuary and sanctuary:FindFirstChild("SocialHub") then
+		return true
+	end
+
+	local astreiaWorld = ReplicatedStorage:FindFirstChild("AstreiaWorld")
+	if astreiaWorld and astreiaWorld:FindFirstChild("SocialHubBuilder") then
+		return true
+	end
+
+	return false
+end
+
 local boardsFolder = ensureBoardsFolder()
 initializeOrderedDataStores()
-buildLeaderboardBoard(boardsFolder)
+
+-- V4 Phase 10: avoid duplicating the 3D leaderboard stele when Claude Code's HubMonoliths are present.
+-- OrderedDataStore syncing and GetLeaderboards remain 100% active to feed HubMonoliths and Leaderboards UI.
+if hasHubMonoliths() then
+	local legacyModel = boardsFolder:FindFirstChild(BOARD_MODEL_NAME)
+	if legacyModel then
+		legacyModel:Destroy()
+	end
+else
+	buildLeaderboardBoard(boardsFolder)
+end
 
 Players.PlayerRemoving:Connect(function(player: Player)
 	cooldowns:ClearPlayer(player.UserId)

@@ -97,6 +97,12 @@
         "RequestTradeCancel": {
           "$className": "RemoteFunction"
         },
+        "GetTutorialState": {
+          "$className": "RemoteFunction"
+        },
+        "RequestSkipTutorial": {
+          "$className": "RemoteFunction"
+        },
         "ProfileUpdated": {
           "$className": "RemoteEvent"
         },
@@ -143,6 +149,9 @@
           "$className": "RemoteEvent"
         },
         "TradeStateChanged": {
+          "$className": "RemoteEvent"
+        },
+        "TutorialUpdated": {
           "$className": "RemoteEvent"
         }
       }

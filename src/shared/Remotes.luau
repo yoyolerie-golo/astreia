@@ -38,6 +38,8 @@ local FunctionNames = table.freeze({
 	RequestTradeSetReady = "RequestTradeSetReady",
 	RequestTradeConfirm = "RequestTradeConfirm",
 	RequestTradeCancel = "RequestTradeCancel",
+	GetTutorialState = "GetTutorialState",
+	RequestSkipTutorial = "RequestSkipTutorial",
 })
 
 local EventNames = table.freeze({
@@ -57,6 +59,7 @@ local EventNames = table.freeze({
 	ActiveBoostsUpdated = "ActiveBoostsUpdated",
 	TradeInviteReceived = "TradeInviteReceived",
 	TradeStateChanged = "TradeStateChanged",
+	TutorialUpdated = "TutorialUpdated",
 })
 
 export type FunctionName =
@@ -87,6 +90,8 @@ export type FunctionName =
 	| "RequestTradeSetReady"
 	| "RequestTradeConfirm"
 	| "RequestTradeCancel"
+	| "GetTutorialState"
+	| "RequestSkipTutorial"
 
 export type EventName =
 	"ProfileUpdated"
@@ -105,6 +110,7 @@ export type EventName =
 	| "ActiveBoostsUpdated"
 	| "TradeInviteReceived"
 	| "TradeStateChanged"
+	| "TutorialUpdated"
 
 local function getRemotesFolder(timeoutSeconds: number?): Folder
 	local timeout = timeoutSeconds or DEFAULT_WAIT_TIMEOUT
@@ -164,6 +170,8 @@ local function getAllFunctions(timeoutSeconds: number?): { [FunctionName]: Remot
 		RequestTradeSetReady = getRemoteFunction("RequestTradeSetReady", timeoutSeconds),
 		RequestTradeConfirm = getRemoteFunction("RequestTradeConfirm", timeoutSeconds),
 		RequestTradeCancel = getRemoteFunction("RequestTradeCancel", timeoutSeconds),
+		GetTutorialState = getRemoteFunction("GetTutorialState", timeoutSeconds),
+		RequestSkipTutorial = getRemoteFunction("RequestSkipTutorial", timeoutSeconds),
 	}
 	return table.freeze(result)
 end
@@ -186,6 +194,7 @@ local function getAllEvents(timeoutSeconds: number?): { [EventName]: RemoteEvent
 		ActiveBoostsUpdated = getRemoteEvent("ActiveBoostsUpdated", timeoutSeconds),
 		TradeInviteReceived = getRemoteEvent("TradeInviteReceived", timeoutSeconds),
 		TradeStateChanged = getRemoteEvent("TradeStateChanged", timeoutSeconds),
+		TutorialUpdated = getRemoteEvent("TutorialUpdated", timeoutSeconds),
 	}
 	return table.freeze(result)
 end

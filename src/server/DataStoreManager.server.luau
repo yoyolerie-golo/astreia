@@ -228,6 +228,16 @@ local function createDefaultProfile(): Types.PlayerProfile
 		},
 		ActiveBoosts = {},
 		GroupWelcomeClaimed = false,
+		Tutorial = {
+			Steps = {
+				FirstCatch = false,
+				FirstGacha = false,
+				FirstEquipAura = false,
+			},
+			Completed = false,
+			Skipped = false,
+			RewardClaimed = false,
+		},
 	}
 end
 
@@ -552,6 +562,41 @@ local function sanitizeProfile(rawData: any): Types.PlayerProfile
 	-- Schema v3 (Phase 8): GroupWelcomeClaimed
 	profile.GroupWelcomeClaimed = raw.GroupWelcomeClaimed == true
 
+	-- V4 Phase 10: Onboarding Tutorial (with smart veteran migration if absent)
+	if type(raw.Tutorial) == "table" then
+		local rawTut = raw.Tutorial :: { [any]: any }
+		local rawSteps = if type(rawTut.Steps) == "table" then (rawTut.Steps :: { [any]: any }) else {}
+		local sCatch = rawSteps.FirstCatch == true
+		local sGacha = rawSteps.FirstGacha == true
+		local sAura = rawSteps.FirstEquipAura == true
+		local allDone = sCatch and sGacha and sAura
+		profile.Tutorial = {
+			Steps = {
+				FirstCatch = sCatch,
+				FirstGacha = sGacha,
+				FirstEquipAura = sAura,
+			},
+			Completed = rawTut.Completed == true or allDone,
+			Skipped = rawTut.Skipped == true,
+			RewardClaimed = rawTut.RewardClaimed == true,
+		}
+	else
+		local alreadyCaught = profile.Stats.TotalStarsCaught > 0
+		local alreadyRolled = profile.Stats.TotalGachaRolls > 0
+		local alreadyEquipped = profile.EquippedAura ~= nil
+		local veteranDone = alreadyCaught and alreadyRolled and alreadyEquipped
+		profile.Tutorial = {
+			Steps = {
+				FirstCatch = alreadyCaught,
+				FirstGacha = alreadyRolled,
+				FirstEquipAura = alreadyEquipped,
+			},
+			Completed = veteranDone,
+			Skipped = false,
+			RewardClaimed = veteranDone,
+		}
+	end
+
 	return profile
 end
 
@@ -747,6 +792,22 @@ local function syncPlayerAttributes(player: Player, profile: Types.PlayerProfile
 	player:SetAttribute("DailyStreakDay", nextRewardDay)
 	player:SetAttribute("DailyRewardReady", dailyReady)
 	player:SetAttribute("DailyNextClaimAt", nextClaimAt)
+
+	-- V4 Phase 10: Tutorial replicated attributes
+	local tutorial = profile.Tutorial
+	local tutorialDone = if tutorial then (tutorial.Completed == true or tutorial.Skipped == true) else false
+	local tutorialStep = 4
+	if not tutorialDone then
+		if not tutorial or tutorial.Steps.FirstCatch ~= true then
+			tutorialStep = 1
+		elseif tutorial.Steps.FirstGacha ~= true then
+			tutorialStep = 2
+		elseif tutorial.Steps.FirstEquipAura ~= true then
+			tutorialStep = 3
+		end
+	end
+	player:SetAttribute("TutorialCompleted", tutorialDone)
+	player:SetAttribute("TutorialCurrentStep", tutorialStep)
 
 	local social = Services.GetOptional("SocialManager") :: ServerTypes.SocialManagerApi?
 	if social then
@@ -1100,6 +1161,12 @@ local function mutateProfile(
 		local analytics = Services.GetOptional("AnalyticsTracker") :: ServerTypes.AnalyticsTrackerApi?
 		if analytics then
 			analytics.OnProfileMutated(player, reason)
+		end
+		if reason ~= "TutorialProgress" and reason ~= "TutorialSkip" then
+			local tutorialMgr = Services.GetOptional("TutorialManager") :: ServerTypes.TutorialManagerApi?
+			if tutorialMgr then
+				task.defer(tutorialMgr.OnProfileMutated, player, reason)
+			end
 		end
 		return true, nil, nil
 	end

@@ -153,4 +153,9 @@ export type ServerHealthApi = {
 	RunOrphanSweep: () -> number,
 }
 
+export type TutorialManagerApi = {
+	GetState: (player: Player) -> Types.TutorialStateData?,
+	OnProfileMutated: (player: Player, reason: string) -> (),
+}
+
 return {}
