@@ -284,13 +284,19 @@ local function handleQuestsCommand(player: Player)
 end
 
 local function handleDailyCommand(player: Player)
-	local dailyShrine = Services.GetOptional("DailyRewardShrine") :: ServerTypes.DailyRewardShrineApi?
-	if not dailyShrine then
-		warn("[ASTREIA.StudioDevCommands] DailyRewardShrine indisponible — impossible de réinitialiser le coffre quotidien.")
-		return
+	local resetOk = false
+	local dailyLogin = Services.GetOptional("DailyLoginManager") :: ServerTypes.DailyLoginManagerApi?
+	if dailyLogin then
+		resetOk = dailyLogin.ResetForStudio(player)
+	else
+		local dailyShrine = Services.GetOptional("DailyRewardShrine") :: ServerTypes.DailyRewardShrineApi?
+		if not dailyShrine then
+			warn("[ASTREIA.StudioDevCommands] DailyLoginManager et DailyRewardShrine indisponibles — impossible de réinitialiser le coffre quotidien.")
+			return
+		end
+		resetOk = dailyShrine.ResetPlayerDaily(player)
 	end
 
-	local resetOk = dailyShrine.ResetPlayerDaily(player)
 	if resetOk then
 		print(string.format(
 			"[ASTREIA.StudioDevCommands] Coffre d'Offrande Quotidienne immédiatement ouvrable pour %s (Jour %s).",

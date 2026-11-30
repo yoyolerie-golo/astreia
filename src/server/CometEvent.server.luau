@@ -503,12 +503,25 @@ local function handleCometHarvest(player: Player, expectedGeneration: number)
 					then monetization.GetCombinedLuckMultiplier(player)
 					else 1.0
 
+				local activeBoostLuckMultiplier = 1.0
+				local activeBoostMutationBonus = 0.0
+				local dailyLogin = Services.GetOptional("DailyLoginManager") :: ServerTypes.DailyLoginManagerApi?
+				if dailyLogin then
+					local boost = dailyLogin.GetActiveBoostMultipliers(player)
+					activeBoostLuckMultiplier = boost.LuckMultiplier
+					activeBoostMutationBonus = boost.MutationBonus
+				end
+
 				local effectiveLuck = weather.LuckMultiplier
 					* equipStats.LuckMultiplier
 					* codexBonus.LuckMultiplier
 					* campfireLuckMultiplier
 					* monetizationLuckMultiplier
-				local mutationBonus = equipStats.MutationBonus + codexBonus.MutationBonus + campfireMutationBonus
+					* activeBoostLuckMultiplier
+				local mutationBonus = equipStats.MutationBonus
+					+ codexBonus.MutationBonus
+					+ campfireMutationBonus
+					+ activeBoostMutationBonus
 
 				local star, rarity = rollCometStar(weather, effectiveLuck)
 				local mutationId = rollCometMutation(weather, mutationBonus)

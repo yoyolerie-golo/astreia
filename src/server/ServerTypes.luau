@@ -102,4 +102,26 @@ export type AnalyticsTrackerApi = {
 	OnProfileMutated: (player: Player, reason: string) -> (),
 }
 
+export type ActiveBoostSummary = {
+	LuckMultiplier: number,
+	MutationBonus: number,
+	LatestExpiresAt: number,
+	ActiveBoosts: { Types.ActiveBoostEntry },
+}
+
+export type DailyLoginManagerApi = {
+	GetState: (player: Player) -> Types.DailyLoginStateData?,
+	ClaimDaily: (player: Player) -> Types.ApiResponse<Types.ClaimDailyLoginResultData>,
+	ResetForStudio: (player: Player) -> boolean,
+	GrantTemporaryBoost: (
+		player: Player,
+		id: string,
+		label: string,
+		luckMultiplier: number,
+		mutationBonus: number,
+		durationSeconds: number
+	) -> Types.ActiveBoostEntry?,
+	GetActiveBoostMultipliers: (player: Player) -> ActiveBoostSummary,
+}
+
 return {}

@@ -73,6 +73,12 @@
         "RequestRedeemCode": {
           "$className": "RemoteFunction"
         },
+        "GetDailyLoginState": {
+          "$className": "RemoteFunction"
+        },
+        "RequestClaimDailyLogin": {
+          "$className": "RemoteFunction"
+        },
         "ProfileUpdated": {
           "$className": "RemoteEvent"
         },
@@ -110,6 +116,9 @@
           "$className": "RemoteEvent"
         },
         "MonetizationUpdated": {
+          "$className": "RemoteEvent"
+        },
+        "ActiveBoostsUpdated": {
           "$className": "RemoteEvent"
         }
       }

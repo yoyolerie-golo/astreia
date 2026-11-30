@@ -66,6 +66,8 @@ export type TitleId =
 	| "AstralCartographer"
 	| "CelestialArchivist"
 	| "GoldenVIP"
+	| "DawnKeeper"
+	| "LaunchPioneer"
 
 export type IndexMilestoneId =
 	"Index25"
@@ -138,6 +140,7 @@ export type ErrorCode =
 	| "ERR_INVALID_CODE"
 	| "ERR_CODE_ALREADY_REDEEMED"
 	| "ERR_CODE_EXPIRED"
+	| "ERR_DAILY_NOT_READY"
 	| "ERR_INTERNAL"
 
 -- ============================================================================
@@ -273,6 +276,18 @@ export type DevProductConfig = {
 	BonusFreeRolls: number?,
 }
 
+export type DailyLoginRewardConfig = {
+	Day: number,
+	DisplayName: string,
+	RewardStardust: number,
+	RewardTitleId: TitleId?,
+	RewardBoostLuck: number?,
+	RewardBoostMutation: number?,
+	RewardBoostDurationSeconds: number?,
+	IsSpecial: boolean,
+	Description: string,
+}
+
 -- ============================================================================
 -- Runtime World & Player Data
 -- ============================================================================
@@ -322,6 +337,20 @@ export type PlayerDailyQuestState = {
 	AllCompletedBonusClaimed: boolean,
 }
 
+export type ActiveBoostEntry = {
+	Id: string,
+	Label: string,
+	LuckMultiplier: number,
+	MutationBonus: number,
+	ExpiresAt: number,
+}
+
+export type PlayerDailyLoginState = {
+	LastClaimAt: number,
+	StreakDay: number,
+	TotalClaims: number,
+}
+
 export type PlayerProfile = {
 	SchemaVersion: number,
 	Stardust: number,
@@ -338,6 +367,9 @@ export type PlayerProfile = {
 	UnlockedTitles: { [TitleId]: boolean },
 	ClaimedIndexMilestones: { [IndexMilestoneId]: boolean },
 	DailyQuests: PlayerDailyQuestState,
+	RedeemedCodes: { [string]: boolean },
+	DailyLogin: PlayerDailyLoginState,
+	ActiveBoosts: { ActiveBoostEntry },
 }
 
 export type WeatherState = {
@@ -646,6 +678,10 @@ export type PromoCodeConfig = {
 	RewardStardust: number,
 	Active: boolean,
 	Description: string,
+	RewardTitleId: TitleId?,
+	RewardBoostLuck: number?,
+	RewardBoostMutation: number?,
+	RewardBoostDurationSeconds: number?,
 }
 
 export type RedeemCodePayload = {
@@ -657,6 +693,35 @@ export type RedeemCodeResultData = {
 	stardustEarned: number,
 	newStardustTotal: number,
 	description: string,
+	unlockedTitleId: TitleId?,
+	grantedBoost: ActiveBoostEntry?,
+}
+
+export type DailyLoginStateData = {
+	CurrentDay: number,
+	NextRewardDay: number,
+	CanClaim: boolean,
+	ClaimedToday: boolean,
+	NextClaimAt: number,
+	StreakExpiresAt: number,
+	TotalClaims: number,
+	Rewards: { DailyLoginRewardConfig },
+}
+
+export type ClaimDailyLoginResultData = {
+	claimedDay: number,
+	stardustEarned: number,
+	newStardustTotal: number,
+	unlockedTitleId: TitleId?,
+	grantedBoost: ActiveBoostEntry?,
+	nextClaimAt: number,
+	isSpecialDay7: boolean,
+}
+
+export type ActiveBoostsUpdatedPayload = {
+	activeBoosts: { ActiveBoostEntry },
+	combinedLuckMultiplier: number,
+	combinedMutationBonus: number,
 }
 
 return {}

@@ -215,6 +215,13 @@ RequestGachaRollRemote.OnServerInvoke = function(
 				effectiveLuck *= monetization.GetCombinedLuckMultiplier(player)
 			end
 
+			local dailyLogin = Services.GetOptional("DailyLoginManager") :: ServerTypes.DailyLoginManagerApi?
+			if dailyLogin then
+				local boost = dailyLogin.GetActiveBoostMultipliers(player)
+				effectiveLuck *= boost.LuckMultiplier
+				mutationBonus += boost.MutationBonus
+			end
+
 			for _ = 1, count do
 				profile.PityCounter += 1
 				profile.HardPityCounter += 1

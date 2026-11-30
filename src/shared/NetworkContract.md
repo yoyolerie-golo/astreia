@@ -16,7 +16,7 @@ ReplicatedStorage
 │   ├── Config                     # ModuleScript (--!strict, table.freeze profond)
 │   └── Remotes                    # ModuleScript (--!strict, registre + getters typés)
 ├── AstreiaWorld                   # -> src/world/ (optionnel : Rojo 7.4+ "$path": { "optional": "src/world" })
-└── Remotes                        # Folder (19 RemoteFunctions + 13 RemoteEvents = 32 Remotes)
+└── Remotes                        # Folder (21 RemoteFunctions + 14 RemoteEvents = 35 Remotes)
     ├── [RemoteFunction] GetPlayerProfile
     ├── [RemoteFunction] GetWorldState
     ├── [RemoteFunction] RequestCatchStart
@@ -36,6 +36,8 @@ ReplicatedStorage
     ├── [RemoteFunction] GetMonetizationState
     ├── [RemoteFunction] RequestPromptPurchase
     ├── [RemoteFunction] RequestRedeemCode
+    ├── [RemoteFunction] GetDailyLoginState
+    ├── [RemoteFunction] RequestClaimDailyLogin
     ├── [RemoteEvent]    ProfileUpdated
     ├── [RemoteEvent]    StarSpawned
     ├── [RemoteEvent]    StarDespawned
@@ -48,7 +50,8 @@ ReplicatedStorage
     ├── [RemoteEvent]    PlayerTitleChanged
     ├── [RemoteEvent]    PlayerCompanionChanged
     ├── [RemoteEvent]    GlobalAnnouncement
-    └── [RemoteEvent]    MonetizationUpdated
+    ├── [RemoteEvent]    MonetizationUpdated
+    └── [RemoteEvent]    ActiveBoostsUpdated
 
 Workspace
 ├── FloatingIslands                # Folder (modèles d'îles créés dans Studio)
@@ -104,10 +107,10 @@ export type ApiResponse<T> = {
 - **Type :** `RemoteFunction`
 - **Direction :** `Client -> Server -> Client`
 - **Entrée :** aucune (`nil`)
-- **Réponse :** `ApiResponse<Types.PlayerProfile>` (**Schema v2** : `Config.Gameplay.SchemaVersion = 2`)
+- **Réponse :** `ApiResponse<Types.PlayerProfile>` (**Schema v3** : `Config.Gameplay.SchemaVersion = 3`)
   ```luau
   {
-      SchemaVersion: number,                                        -- 2 (V2)
+      SchemaVersion: number,                                        -- 3 (V3 Phase 7)
       Stardust: number,
       PityCounter: number,
       HardPityCounter: number,
@@ -123,6 +126,10 @@ export type ApiResponse<T> = {
       UnlockedTitles: { [Types.TitleId]: boolean },                 -- titres débloqués par le joueur
       ClaimedIndexMilestones: { [Types.IndexMilestoneId]: boolean }, -- paliers Codex réclamés ("Index25" | "Index50" | "Index100")
       DailyQuests: Types.PlayerDailyQuestState,                     -- { DayKey: string, Quests: { DailyQuestProgress }, AllCompletedBonusClaimed: boolean }
+      -- Champs ajoutés en Schema v3 (100 % rétrocompatibles avec V1/V2) :
+      RedeemedCodes: { [string]: boolean },                         -- codes promo déjà utilisés (clés en MAJUSCULES)
+      DailyLogin: Types.PlayerDailyLoginState,                      -- { LastClaimAt: number, StreakDay: number, TotalClaims: number }
+      ActiveBoosts: { Types.ActiveBoostEntry },                     -- boosts temporaires actifs ({ Id, Label, LuckMultiplier, MutationBonus, ExpiresAt })
   }
   ```
 - **Validation & Cooldown :** Attend jusqu'à 10 s que le DataStore termine le chargement au join ; retourne `ERR_PROFILE_NOT_LOADED` sinon. Cooldown : `1.0 s`.
@@ -840,9 +847,17 @@ end)
 
 ---
 
-### Domaine I — Codes Promotionnels de Lancement
+### Domaine I — Codes Promotionnels, Daily Login 7 Jours & Boosts Temporaires (V3 Phase 7)
 
-Les codes actifs sont configurés dans `Config.PromoCodes` / `Config.PromoCodesByCode` (`ASTREIA2026`, `TWILIGHT`, `STARWATCHER`, `METEOR`). Chaque code est utilisable **1 seule fois par joueur** (persisté dans `ASTREIA_RedeemedCodes_v1`). En plus du remote ci-dessous, les joueurs peuvent aussi taper `/code ASTREIA2026` directement dans le chat !
+Les codes promo actifs sont définis dans `Config.PromoCodes` / `Config.PromoCodesByCode` :
+- `ASTREIA2026` : `+500 Stardust` + titre `"LaunchPioneer"` (*Pionnier d'Astreia*).
+- `TWILIGHT` : `+300 Stardust` + boost `1.25x` Luck pendant `300 s` (5 min).
+- `STARWATCHER` : `+250 Stardust` + boost `+0.15` Mutation pendant `300 s` (5 min).
+- `METEOR` : `+400 Stardust` + boost `1.50x` Luck pendant `600 s` (10 min).
+
+Chaque code est utilisable **1 seule fois par joueur** (persisté dans `profile.RedeemedCodes`, avec rétrocompatibilité DataStore). En plus du remote ci-dessous, les joueurs peuvent aussi taper `/code ASTREIA2026` directement dans le chat.
+
+Les récompenses de connexion 7 jours sont définies dans `Config.DailyLoginRewards` / `Config.DailyLoginRewardsByDay` (J1 `150`, J2 `250`, J3 `400`, J4 `600` + boost `1.25x` Luck `600 s`, J5 `850`, J6 `1100`, **J7 Spécial** `1500 Stardust` + titre `"DawnKeeper"` + boost `1.50x` Luck & `+0.15` Mutation `1200 s`), avec cooldown `Config.Gameplay.DailyLoginCooldownSeconds` (`72000 s` = 20 h) et fenêtre de série `Config.Gameplay.DailyLoginStreakWindowSeconds` (`172800 s` = 48 h).
 
 #### I1. `RequestRedeemCode`
 - **Type :** `RemoteFunction`
@@ -851,13 +866,100 @@ Les codes actifs sont configurés dans `Config.PromoCodes` / `Config.PromoCodesB
 - **Réponse :** `ApiResponse<Types.RedeemCodeResultData>`
   ```luau
   {
-      code: string,             -- code normalisé en majuscules
-      stardustEarned: number,   -- Stardust crédités
-      newStardustTotal: number,
-      description: string,
+      code: string,                       -- code normalisé en majuscules
+      stardustEarned: number,             -- Stardust crédités
+      newStardustTotal: number,           -- nouveau solde total
+      description: string,                -- description du code dans Config.PromoCodes
+      unlockedTitleId: Types.TitleId?,    -- titre débloqué si le code en accorde un (ex: "LaunchPioneer")
+      grantedBoost: Types.ActiveBoostEntry?, -- boost temporaire accordé si le code en contient un
   }
   ```
-- **Validation & Cooldown :** Cooldown `1.0 s`, rate-limit serveur (`ERR_RATE_LIMITED`), trim + majuscules automatiques, vérification d'existence (`ERR_INVALID_CODE`), d'activité (`ERR_CODE_EXPIRED`) et d'unicité par joueur (`ERR_CODE_ALREADY_REDEEMED`).
+- **Validation & Cooldown :** Cooldown `1.0 s`, rate-limit serveur (`ERR_RATE_LIMITED`), trim + majuscules automatiques, vérification d'existence (`ERR_INVALID_CODE`), d'activité (`ERR_CODE_EXPIRED`) et d'unicité par joueur dans `profile.RedeemedCodes` (`ERR_CODE_ALREADY_REDEEMED`). Émet `ProfileUpdated` (`reason = "RedeemCode"`) et, si un boost est accordé, `ActiveBoostsUpdated`.
+- **Exemple client :**
+```luau
+local redeemRes = Remotes.GetFunction("RequestRedeemCode"):InvokeServer({
+	code = "ASTREIA2026",
+}) :: Types.ApiResponse<Types.RedeemCodeResultData>
+
+if redeemRes.ok and redeemRes.data then
+	print("Stardust:", redeemRes.data.stardustEarned, "Titre:", redeemRes.data.unlockedTitleId, "Boost:", redeemRes.data.grantedBoost)
+end
+```
+
+#### I2. `GetDailyLoginState`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** aucune (`nil`)
+- **Réponse :** `ApiResponse<Types.DailyLoginStateData>`
+  ```luau
+  {
+      CurrentDay: number,                         -- dernier jour réclamé de la série en cours (0 si aucun ou série expirée)
+      NextRewardDay: number,                      -- prochain jour à réclamer (1 .. 7)
+      CanClaim: boolean,                          -- true si le joueur peut réclamer immédiatement
+      ClaimedToday: boolean,                      -- true si le cooldown de 20 h est encore en cours
+      NextClaimAt: number,                        -- timestamp serveur (s) de disponibilité de la prochaine réclamation (0 si prêt)
+      StreakExpiresAt: number,                    -- timestamp serveur (s) d'expiration de la série (48 h après LastClaimAt, 0 si aucune)
+      TotalClaims: number,                        -- nombre total de récompenses journalières réclamées à vie
+      Rewards: { Types.DailyLoginRewardConfig },  -- calendrier complet des 7 jours (Config.DailyLoginRewards)
+  }
+  ```
+- **Validation & Cooldown :** Cooldown `1.0 s` (`ERR_COOLDOWN_ACTIVE`) + rate-limit serveur (`ERR_RATE_LIMITED`). Attend le chargement du profil (`ERR_PROFILE_NOT_LOADED` sinon).
+- **Exemple client :**
+```luau
+local dailyRes = Remotes.GetFunction("GetDailyLoginState"):InvokeServer() :: Types.ApiResponse<Types.DailyLoginStateData>
+if dailyRes.ok and dailyRes.data then
+	local state = dailyRes.data
+	print("Jour suivant:", state.NextRewardDay, "Prêt:", state.CanClaim, "Expire à:", state.StreakExpiresAt)
+end
+```
+
+#### I3. `RequestClaimDailyLogin`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** aucune (`nil`)
+- **Réponse :** `ApiResponse<Types.ClaimDailyLoginResultData>`
+  ```luau
+  {
+      claimedDay: number,                    -- jour réclamé (1 .. 7)
+      stardustEarned: number,                -- Stardust crédités (150 .. 1500)
+      newStardustTotal: number,              -- nouveau solde total de Stardust
+      unlockedTitleId: Types.TitleId?,       -- "DawnKeeper" au Jour 7 (ou nil)
+      grantedBoost: Types.ActiveBoostEntry?, -- boost temporaire accordé (J4 ou J7) ou nil
+      nextClaimAt: number,                   -- timestamp serveur (s) de la prochaine réclamation (+72000 s)
+      isSpecialDay7: boolean,                -- true si la récompense spéciale Jour 7 vient d'être réclamée
+  }
+  ```
+- **Validation serveur & Anti-triche :**
+  - Vérifie le chargement du profil (`ERR_PROFILE_NOT_LOADED`), cooldown `1.0 s` (`ERR_COOLDOWN_ACTIVE`) et rate-limit (`ERR_RATE_LIMITED`).
+  - Vérifie `serverNow - profile.DailyLogin.LastClaimAt >= Config.Gameplay.DailyLoginCooldownSeconds` (`72000 s`) ; sinon retourne `ERR_DAILY_NOT_READY`.
+  - Si `serverNow - profile.DailyLogin.LastClaimAt > Config.Gameplay.DailyLoginStreakWindowSeconds` (`172800 s`) ou si le précédent cycle atteignait le Jour 7, réinitialise le jour à `1` ; sinon incrémente `StreakDay` (`1..7`).
+  - Crédite les Stardust, débloque `RewardTitleId` si présent (`"DawnKeeper"`), ajoute l'éventuel boost dans `profile.ActiveBoosts`, met à jour les attributs Daily Login & Active Boosts sur `Player`, émet `ProfileUpdated` (`reason = "ClaimDailyLogin"`) et `ActiveBoostsUpdated` si un boost est actif.
+- **Exemple client :**
+```luau
+local claimDailyRes = Remotes.GetFunction("RequestClaimDailyLogin"):InvokeServer() :: Types.ApiResponse<Types.ClaimDailyLoginResultData>
+if claimDailyRes.ok and claimDailyRes.data then
+	print("Jour réclamé:", claimDailyRes.data.claimedDay, "Spécial J7:", claimDailyRes.data.isSpecialDay7)
+end
+```
+
+#### I4. `ActiveBoostsUpdated`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client (Single)`
+- **Payload :** `Types.ActiveBoostsUpdatedPayload`
+  ```luau
+  {
+      activeBoosts: { Types.ActiveBoostEntry }, -- liste des boosts encore valides ({ Id, Label, LuckMultiplier, MutationBonus, ExpiresAt })
+      combinedLuckMultiplier: number,           -- multiplicateur de chance cumulé des boosts actifs (1.0 si aucun)
+      combinedMutationBonus: number,            -- bonus additif de mutation cumulé des boosts actifs (0.0 si aucun)
+  }
+  ```
+- **Notes :** Émis au joueur à la connexion (s'il possède des boosts persistés non expirés), lors de l'activation d'un boost (code promo, Daily Login J4/J7, etc.) et dès qu'un boost expire côté serveur. Synchronisé avec les attributs répliqués `ActiveBoostLuckMultiplier`, `ActiveBoostMutationBonus` et `ActiveBoostExpiresAt` sur `Player`.
+- **Exemple client :**
+```luau
+Remotes.GetEvent("ActiveBoostsUpdated").OnClientEvent:Connect(function(payload: Types.ActiveBoostsUpdatedPayload)
+	-- Afficher la barre/les badges de boosts actifs avec compte à rebours jusqu'à boost.ExpiresAt
+end)
+```
 
 ---
 
@@ -899,6 +1001,7 @@ Les codes actifs sont configurés dans `Config.PromoCodes` / `Config.PromoCodesB
 | `ERR_INVALID_CODE` | Code promotionnel inconnu. | Secouer le champ texte + toast « Code inconnu ». |
 | `ERR_CODE_ALREADY_REDEEMED` | Code promotionnel déjà utilisé par ce joueur. | Toast « Tu as déjà utilisé ce code ». |
 | `ERR_CODE_EXPIRED` | Code promotionnel désactivé / expiré. | Toast « Ce code a expiré ». |
+| `ERR_DAILY_NOT_READY` | Récompense Daily Login déjà réclamée (cooldown 20 h non écoulé). | Afficher le compte à rebours jusqu'à `NextClaimAt`. |
 | `ERR_INTERNAL` | Erreur interne serveur inattendue. | Toast générique « Une perturbation stellaire est survenue ». |
 
 ---
@@ -906,9 +1009,9 @@ Les codes actifs sont configurés dans `Config.PromoCodes` / `Config.PromoCodesB
 ## 6. Notes d'intégration pour Claude Code (`src/client/`)
 
 ### 6.1 Séquence de démarrage recommandée
-1. Connecter d'abord les écouteurs `OnClientEvent` (`ProfileUpdated`, `StarSpawned`, `StarDespawned`, `WeatherChanged`, `RareDiscoveryAnnounced`, `PlayerAuraChanged`, `DailyQuestUpdated`, `IndexMilestoneUnlocked`, `PlayerTitleChanged`, `PlayerCompanionChanged`, `GlobalAnnouncement`, `MonetizationUpdated`).
-2. Appeler en parallèle `GetPlayerProfile:InvokeServer()`, `GetWorldState:InvokeServer()`, `GetMonetizationState:InvokeServer()` et (optionnellement) `GetSocialRoster:InvokeServer()` / `GetLeaderboards:InvokeServer()`.
-3. Hydrater l'état client (HUD, inventaire et capacité effective `EffectiveMaxInventory`, équipement, quêtes journalières, paliers d'Index, titres, compagnon, Gamepasses / Auto-Roll / Bonus d'amis, météo courante, étoiles déjà actives dans `WorldStateData.ActiveStars`).
+1. Connecter d'abord les écouteurs `OnClientEvent` (`ProfileUpdated`, `StarSpawned`, `StarDespawned`, `WeatherChanged`, `RareDiscoveryAnnounced`, `PlayerAuraChanged`, `DailyQuestUpdated`, `IndexMilestoneUnlocked`, `PlayerTitleChanged`, `PlayerCompanionChanged`, `GlobalAnnouncement`, `MonetizationUpdated`, `ActiveBoostsUpdated`).
+2. Appeler en parallèle `GetPlayerProfile:InvokeServer()`, `GetWorldState:InvokeServer()`, `GetMonetizationState:InvokeServer()`, `GetDailyLoginState:InvokeServer()` et (optionnellement) `GetSocialRoster:InvokeServer()` / `GetLeaderboards:InvokeServer()`.
+3. Hydrater l'état client (HUD, inventaire et capacité effective `EffectiveMaxInventory`, équipement, quêtes journalières, paliers d'Index, titres, compagnon, Gamepasses / Auto-Roll / Bonus d'amis, Daily Login 7 jours, boosts temporaires actifs, météo courante, étoiles déjà actives dans `WorldStateData.ActiveStars`).
 4. Parcourir `Players:GetPlayers()` et lire `player:GetAttribute("EquippedAura")`, `player:GetAttribute("EquippedCompanion")` ainsi que `player:GetAttribute("EquippedTitle")` (ou utiliser le résultat de `GetSocialRoster`) pour afficher immédiatement les auras, compagnons et titres des joueurs déjà présents.
 
 ### 6.2 Conventions d'attributs répliqués par le serveur
@@ -934,7 +1037,10 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
   - *(Optionnels / bonus Phase 5)* `PerfectCatchStreak: number`, `StreakMutationBonus: number`
   - *(Optionnels / bonus Phase 5)* `QuestsCompletedCount: number`, `QuestsTotalCount: number`
   - *(Optionnels / bonus Phase 6)* `CampfireBuffActive: boolean`, `CampfireBuffIsCoop: boolean`, `CampfireBuffEndsAt: number`, `CampfireLuckMultiplier: number`, `CampfireMutationBonus: number`
-  - *(Optionnels / bonus Phase 6)* `DailyStreakDay: number`, `DailyRewardReady: boolean`, `DailyNextClaimAt: number`
+  - *(Daily Login 7 jours — V3 Phase 7)* `DailyStreakDay: number`, `DailyRewardReady: boolean`, `DailyNextClaimAt: number`
+  - *(Boosts Temporaires — V3 Phase 7)* `ActiveBoostLuckMultiplier: number` — multiplicateur de chance cumulé des boosts actifs (`1.0` si aucun)
+  - *(Boosts Temporaires — V3 Phase 7)* `ActiveBoostMutationBonus: number` — bonus additif de mutation cumulé des boosts actifs (`0.0` si aucun)
+  - *(Boosts Temporaires — V3 Phase 7)* `ActiveBoostExpiresAt: number` — timestamp serveur (s) de fin du boost actif le plus long (`0` si aucun)
   - *(Monétisation & Amis — V2 Phase 6)* `HasDoubleLuck: boolean` — possession du Gamepass `DoubleLuck`
   - *(Monétisation & Amis — V2 Phase 6)* `IsVIP: boolean` — possession du Gamepass `VIPGolden`
   - *(Monétisation & Amis — V2 Phase 6)* `HasAutoRoll: boolean` — possession du Gamepass `AutoRollGacha`

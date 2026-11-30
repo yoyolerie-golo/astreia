@@ -421,9 +421,20 @@ RequestCatchCompleteRemote.OnServerInvoke = function(
 		end
 	end
 
+	local activeBoostMutationBonus = 0.0
+	local dailyLogin = Services.GetOptional("DailyLoginManager") :: ServerTypes.DailyLoginManagerApi?
+	if dailyLogin then
+		local boost = dailyLogin.GetActiveBoostMultipliers(player)
+		activeBoostMutationBonus = boost.MutationBonus
+	end
+
 	local mutationId = rollServerMutation(
 		weather,
-		equipStats.MutationBonus + codexBonus.MutationBonus + streakMutationBonus + campfireMutationBonus
+		equipStats.MutationBonus
+			+ codexBonus.MutationBonus
+			+ streakMutationBonus
+			+ campfireMutationBonus
+			+ activeBoostMutationBonus
 	)
 	local stardustValue = Config.CalculateStarStardustValue(session.starId, mutationId, perfectBonusApplied)
 	local baseCatchStardust = math.max(1, math.floor(stardustValue * CATCH_IMMEDIATE_STARDUST_RATIO + 0.5))

@@ -30,6 +30,8 @@ local FunctionNames = table.freeze({
 	GetMonetizationState = "GetMonetizationState",
 	RequestPromptPurchase = "RequestPromptPurchase",
 	RequestRedeemCode = "RequestRedeemCode",
+	GetDailyLoginState = "GetDailyLoginState",
+	RequestClaimDailyLogin = "RequestClaimDailyLogin",
 })
 
 local EventNames = table.freeze({
@@ -46,6 +48,7 @@ local EventNames = table.freeze({
 	PlayerCompanionChanged = "PlayerCompanionChanged",
 	GlobalAnnouncement = "GlobalAnnouncement",
 	MonetizationUpdated = "MonetizationUpdated",
+	ActiveBoostsUpdated = "ActiveBoostsUpdated",
 })
 
 export type FunctionName =
@@ -68,6 +71,8 @@ export type FunctionName =
 	| "GetMonetizationState"
 	| "RequestPromptPurchase"
 	| "RequestRedeemCode"
+	| "GetDailyLoginState"
+	| "RequestClaimDailyLogin"
 
 export type EventName =
 	"ProfileUpdated"
@@ -83,6 +88,7 @@ export type EventName =
 	| "PlayerCompanionChanged"
 	| "GlobalAnnouncement"
 	| "MonetizationUpdated"
+	| "ActiveBoostsUpdated"
 
 local function getRemotesFolder(timeoutSeconds: number?): Folder
 	local timeout = timeoutSeconds or DEFAULT_WAIT_TIMEOUT
@@ -134,6 +140,8 @@ local function getAllFunctions(timeoutSeconds: number?): { [FunctionName]: Remot
 		GetMonetizationState = getRemoteFunction("GetMonetizationState", timeoutSeconds),
 		RequestPromptPurchase = getRemoteFunction("RequestPromptPurchase", timeoutSeconds),
 		RequestRedeemCode = getRemoteFunction("RequestRedeemCode", timeoutSeconds),
+		GetDailyLoginState = getRemoteFunction("GetDailyLoginState", timeoutSeconds),
+		RequestClaimDailyLogin = getRemoteFunction("RequestClaimDailyLogin", timeoutSeconds),
 	}
 	return table.freeze(result)
 end
@@ -153,6 +161,7 @@ local function getAllEvents(timeoutSeconds: number?): { [EventName]: RemoteEvent
 		PlayerCompanionChanged = getRemoteEvent("PlayerCompanionChanged", timeoutSeconds),
 		GlobalAnnouncement = getRemoteEvent("GlobalAnnouncement", timeoutSeconds),
 		MonetizationUpdated = getRemoteEvent("MonetizationUpdated", timeoutSeconds),
+		ActiveBoostsUpdated = getRemoteEvent("ActiveBoostsUpdated", timeoutSeconds),
 	}
 	return table.freeze(result)
 end

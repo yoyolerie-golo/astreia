@@ -3,7 +3,7 @@
 	ASTREIA - DataStore & Player Profile Manager
 	Handles DataStore persistence (ASTREIA_PlayerData_v1) with session locking,
 	exponential backoff retries, graceful Studio/offline memory fallback,
-	lossless schema v1 -> v2 migration & sanitization, periodic autosave,
+	lossless schema v1/v2 -> v3 migration & sanitization, periodic autosave,
 	BindToClose flush, replicated Player attributes, and profile/inventory remotes.
 	ServerScriptService.Server.DataStoreManager
 ]]
@@ -220,6 +220,13 @@ local function createDefaultProfile(): Types.PlayerProfile
 		},
 		ClaimedIndexMilestones = {},
 		DailyQuests = generateDailyQuestsForDay(getCurrentUtcDayKey()),
+		RedeemedCodes = {},
+		DailyLogin = {
+			LastClaimAt = 0,
+			StreakDay = 0,
+			TotalClaims = 0,
+		},
+		ActiveBoosts = {},
 	}
 end
 
@@ -471,6 +478,76 @@ local function sanitizeProfile(rawData: any): Types.PlayerProfile
 
 	profile.DailyQuests = validDailyState or generateDailyQuestsForDay(todayKey)
 
+	-- Schema v3: RedeemedCodes (normalized uppercase keys -> true)
+	local redeemedCodes: { [string]: boolean } = {}
+	if type(raw.RedeemedCodes) == "table" then
+		for rawCode, rawRedeemed in pairs(raw.RedeemedCodes :: { [any]: any }) do
+			if type(rawCode) == "string" and rawRedeemed == true then
+				local trimmed = string.match(rawCode, "^%s*(.-)%s*$") or ""
+				local normalized = string.upper(trimmed)
+				if #normalized > 0 then
+					redeemedCodes[normalized] = true
+				end
+			end
+		end
+	end
+	profile.RedeemedCodes = redeemedCodes
+
+	-- Schema v3: DailyLogin (7-day streak state)
+	local maxDailyDay = math.max(1, #Config.DailyLoginRewards)
+	local dailyLogin: Types.PlayerDailyLoginState = {
+		LastClaimAt = 0,
+		StreakDay = 0,
+		TotalClaims = 0,
+	}
+	if type(raw.DailyLogin) == "table" then
+		local rawDailyLogin = raw.DailyLogin :: { [any]: any }
+		dailyLogin.LastClaimAt = sanitizeNonNegativeInt(rawDailyLogin.LastClaimAt, 0)
+		dailyLogin.StreakDay = math.clamp(sanitizeNonNegativeInt(rawDailyLogin.StreakDay, 0), 0, maxDailyDay)
+		dailyLogin.TotalClaims = sanitizeNonNegativeInt(rawDailyLogin.TotalClaims, 0)
+	end
+	profile.DailyLogin = dailyLogin
+
+	-- Schema v3: ActiveBoosts (keep only valid non-expired boosts)
+	local now = os.time()
+	local activeBoosts: { Types.ActiveBoostEntry } = {}
+	if type(raw.ActiveBoosts) == "table" then
+		for _, rawBoost in ipairs(raw.ActiveBoosts :: { any }) do
+			if type(rawBoost) == "table" then
+				local bTbl = rawBoost :: { [any]: any }
+				local rawId = bTbl.Id
+				local rawLabel = bTbl.Label
+				local rawLuck = bTbl.LuckMultiplier
+				local rawMut = bTbl.MutationBonus
+				local rawExpiresAt = bTbl.ExpiresAt
+
+				if
+					type(rawId) == "string"
+					and #(rawId :: string) > 0
+					and type(rawLabel) == "string"
+					and #(rawLabel :: string) > 0
+					and ServerUtils.IsFiniteNumber(rawLuck)
+					and (rawLuck :: number) >= 1.0
+					and ServerUtils.IsFiniteNumber(rawMut)
+					and (rawMut :: number) >= 0
+					and ServerUtils.IsFiniteNumber(rawExpiresAt)
+				then
+					local expiresAt = math.floor(rawExpiresAt :: number)
+					if expiresAt > now then
+						table.insert(activeBoosts, {
+							Id = rawId :: string,
+							Label = rawLabel :: string,
+							LuckMultiplier = rawLuck :: number,
+							MutationBonus = rawMut :: number,
+							ExpiresAt = expiresAt,
+						})
+					end
+				end
+			end
+		end
+	end
+	profile.ActiveBoosts = activeBoosts
+
 	return profile
 end
 
@@ -620,6 +697,52 @@ local function syncPlayerAttributes(player: Player, profile: Types.PlayerProfile
 	player:SetAttribute("ToolSetBonusTier", equipStats.SetBonusTier)
 
 	CodexRewards.SyncPlayerAttributes(player, profile)
+
+	-- Schema v3: Active Boosts replicated attributes
+	local now = os.time()
+	local activeBoostLuck = 1.0
+	local activeBoostMut = 0.0
+	local latestExpiresAt = 0
+	for _, boost in ipairs(profile.ActiveBoosts) do
+		if boost.ExpiresAt > now then
+			activeBoostLuck *= math.max(1.0, boost.LuckMultiplier)
+			activeBoostMut += math.max(0.0, boost.MutationBonus)
+			if boost.ExpiresAt > latestExpiresAt then
+				latestExpiresAt = boost.ExpiresAt
+			end
+		end
+	end
+	player:SetAttribute("ActiveBoostLuckMultiplier", activeBoostLuck)
+	player:SetAttribute("ActiveBoostMutationBonus", activeBoostMut)
+	player:SetAttribute("ActiveBoostExpiresAt", latestExpiresAt)
+
+	-- Schema v3: Daily Login replicated attributes
+	local dailyCooldown = Config.Gameplay.DailyLoginCooldownSeconds
+	local dailyStreakWindow = Config.Gameplay.DailyLoginStreakWindowSeconds
+	local maxDailyDay = math.max(1, #Config.DailyLoginRewards)
+	local lastClaimAt = profile.DailyLogin.LastClaimAt
+	local streakDay = math.clamp(profile.DailyLogin.StreakDay, 0, maxDailyDay)
+
+	local dailyReady = false
+	local nextRewardDay = 1
+	local nextClaimAt = 0
+
+	if lastClaimAt == 0 then
+		dailyReady = true
+		nextRewardDay = if streakDay >= maxDailyDay then 1 else (streakDay + 1)
+		nextClaimAt = 0
+	else
+		local elapsed = now - lastClaimAt
+		dailyReady = elapsed >= dailyCooldown
+		local streakExpired = elapsed > dailyStreakWindow
+		local currentDay = if streakExpired then 0 else streakDay
+		nextRewardDay = if currentDay >= maxDailyDay then 1 else (currentDay + 1)
+		nextClaimAt = if dailyReady then 0 else (lastClaimAt + dailyCooldown)
+	end
+
+	player:SetAttribute("DailyStreakDay", nextRewardDay)
+	player:SetAttribute("DailyRewardReady", dailyReady)
+	player:SetAttribute("DailyNextClaimAt", nextClaimAt)
 
 	local social = Services.GetOptional("SocialManager") :: ServerTypes.SocialManagerApi?
 	if social then

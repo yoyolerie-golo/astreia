@@ -30,6 +30,9 @@ export type IndexMilestoneConfig = Types.IndexMilestoneConfig
 export type DailyQuestConfig = Types.DailyQuestConfig
 export type GamepassConfig = Types.GamepassConfig
 export type DevProductConfig = Types.DevProductConfig
+export type DailyLoginRewardConfig = Types.DailyLoginRewardConfig
+export type PromoCodeConfig = Types.PromoCodeConfig
+export type ActiveBoostEntry = Types.ActiveBoostEntry
 
 local function deepFreeze<T>(value: T): T
 	if type(value) ~= "table" then
@@ -600,6 +603,20 @@ local Titles: { TitleConfig } = {
 		GlowColor = Color3.fromRGB(255, 238, 168),
 		Description = "Emblème lumineux des mécènes et gardiens dorés de l'archipel d'Astreia.",
 	},
+	{
+		Id = "LaunchPioneer",
+		DisplayName = "Pionnier d'Astreia",
+		Color = Color3.fromRGB(255, 198, 136),
+		GlowColor = Color3.fromRGB(255, 234, 186),
+		Description = "Titre exclusif des premiers voyageurs ayant célébré le lancement d'Astreia.",
+	},
+	{
+		Id = "DawnKeeper",
+		DisplayName = "Gardien de l'Aube",
+		Color = Color3.fromRGB(255, 164, 198),
+		GlowColor = Color3.fromRGB(255, 224, 148),
+		Description = "Récompense spéciale du Jour 7 de présence crépusculaire sur les îles d'Astreia.",
+	},
 }
 
 local IndexMilestones: { IndexMilestoneConfig } = {
@@ -787,7 +804,7 @@ local Social = {
 -- ============================================================================
 
 local Gameplay = {
-	SchemaVersion = 2,
+	SchemaVersion = 3,
 	BaseCatchRange = 24,
 	MaxActiveStars = 18,
 	StarLifetimeSeconds = 75,
@@ -802,6 +819,8 @@ local Gameplay = {
 	WeatherMutationBoostMultiplier = 2.0,
 	DailyQuestsPerDay = 3,
 	DailyAllCompletedBonusStardust = 500,
+	DailyLoginCooldownSeconds = 72000, -- 20h
+	DailyLoginStreakWindowSeconds = 172800, -- 48h
 }
 
 local Gacha = {
@@ -815,35 +834,106 @@ local Gacha = {
 }
 
 -- ============================================================================
--- 9B. Launch & Community Promo Codes (Redeemed once per player)
+-- 9B. Launch & Community Promo Codes (Redeemed once per player - V3 Phase 7)
 -- ============================================================================
 
-local PromoCodes: { Types.PromoCodeConfig } = {
+local PromoCodes: { PromoCodeConfig } = {
 	{
 		Code = "ASTREIA2026",
 		RewardStardust = 500,
 		Active = true,
-		Description = "Code de lancement d'Astreia (+500 Stardust).",
+		RewardTitleId = "LaunchPioneer",
+		Description = "Code de lancement d'Astreia (+500 Stardust + titre Pionnier d'Astreia).",
 	},
 	{
 		Code = "TWILIGHT",
 		RewardStardust = 300,
 		Active = true,
-		Description = "Bienvenue sous le crépuscule d'Astreia (+300 Stardust).",
+		RewardBoostLuck = 1.25,
+		RewardBoostDurationSeconds = 300,
+		Description = "Bienvenue sous le crépuscule (+300 Stardust + boost Chance x1,25 pendant 5 min).",
 	},
 	{
 		Code = "STARWATCHER",
 		RewardStardust = 250,
 		Active = true,
-		Description = "Offrande des veilleurs d'étoiles (+250 Stardust).",
+		RewardBoostMutation = 0.15,
+		RewardBoostDurationSeconds = 300,
+		Description = "Offrande des veilleurs d'étoiles (+250 Stardust + boost Mutation +15 % pendant 5 min).",
 	},
 	{
 		Code = "METEOR",
 		RewardStardust = 400,
 		Active = true,
-		Description = "Célébration de la Pluie de Météores (+400 Stardust).",
+		RewardBoostLuck = 1.50,
+		RewardBoostDurationSeconds = 600,
+		Description = "Célébration de la Pluie de Météores (+400 Stardust + boost Chance x1,50 pendant 10 min).",
 	},
 }
+
+-- ============================================================================
+-- 9C. Daily Login 7-Day Rewards & Admin UserIds (V3 Phase 7)
+-- ============================================================================
+
+local DailyLoginRewards: { DailyLoginRewardConfig } = {
+	{
+		Day = 1,
+		DisplayName = "Jour 1 • Première Lueur",
+		RewardStardust = 150,
+		IsSpecial = false,
+		Description = "Une poignée de 150 Stardust pour bien débuter votre veillée crépusculaire.",
+	},
+	{
+		Day = 2,
+		DisplayName = "Jour 2 • Brise Stellaire",
+		RewardStardust = 250,
+		IsSpecial = false,
+		Description = "250 Stardust offerts pour votre retour sur l'archipel d'Astreia.",
+	},
+	{
+		Day = 3,
+		DisplayName = "Jour 3 • Lanternes Allumées",
+		RewardStardust = 400,
+		IsSpecial = false,
+		Description = "400 Stardust pour renforcer votre équipement et vos tirages d'auras.",
+	},
+	{
+		Day = 4,
+		DisplayName = "Jour 4 • Souffle de Chance",
+		RewardStardust = 600,
+		RewardBoostLuck = 1.25,
+		RewardBoostDurationSeconds = 600,
+		IsSpecial = false,
+		Description = "600 Stardust et un boost temporaire de Chance x1,25 pendant 10 minutes.",
+	},
+	{
+		Day = 5,
+		DisplayName = "Jour 5 • Éclat Persistant",
+		RewardStardust = 850,
+		IsSpecial = false,
+		Description = "850 Stardust récompensant votre assiduité sous les étoiles filantes.",
+	},
+	{
+		Day = 6,
+		DisplayName = "Jour 6 • Veille d'Aurore",
+		RewardStardust = 1100,
+		IsSpecial = false,
+		Description = "1 100 Stardust à la veille de la grande récompense du septième jour.",
+	},
+	{
+		Day = 7,
+		DisplayName = "Jour 7 • Bénédiction de l'Aube",
+		RewardStardust = 1500,
+		RewardTitleId = "DawnKeeper",
+		RewardBoostLuck = 1.50,
+		RewardBoostMutation = 0.15,
+		RewardBoostDurationSeconds = 1200,
+		IsSpecial = true,
+		Description = "Récompense spéciale : 1 500 Stardust, titre Gardien de l'Aube et boost Chance x1,50 + Mutation +15 % pendant 20 min.",
+	},
+}
+
+local AdminUserIds: { number } = {}
 
 -- ============================================================================
 -- 10. O(1) Lookup Maps
@@ -907,9 +997,14 @@ for _, product in ipairs(DevProducts) do
 	DevProductsByKey[product.Key] = product
 end
 
-local PromoCodesByCode: { [string]: Types.PromoCodeConfig } = {}
+local PromoCodesByCode: { [string]: PromoCodeConfig } = {}
 for _, promo in ipairs(PromoCodes) do
 	PromoCodesByCode[string.upper(promo.Code)] = promo
+end
+
+local DailyLoginRewardsByDay: { [number]: DailyLoginRewardConfig } = {}
+for _, reward in ipairs(DailyLoginRewards) do
+	DailyLoginRewardsByDay[reward.Day] = reward
 end
 
 -- ============================================================================
@@ -1022,6 +1117,11 @@ local Config = {
 
 	PromoCodes = PromoCodes,
 	PromoCodesByCode = PromoCodesByCode,
+
+	DailyLoginRewards = DailyLoginRewards,
+	DailyLoginRewardsByDay = DailyLoginRewardsByDay,
+
+	AdminUserIds = AdminUserIds,
 
 	CalculateStarStardustValue = CalculateStarStardustValue,
 	GetCombinedEquipmentStats = GetCombinedEquipmentStats,

@@ -1,15 +1,13 @@
 --!strict
 --[[
 	ASTREIA - Daily Offering Shrine ("Coffre d'Offrande Quotidienne")
-	7-day cozy login streak shrine on SanctuaryIsle (West) inside Workspace.SanctuaryProps.
-	Persists daily state in a dedicated DataStore ("ASTREIA_DailyRewards_v1") with
-	automatic Studio/offline memory fallback, replicates Player attributes
-	(DailyStreakDay, DailyRewardReady, DailyNextClaimAt), credits Stardust via
-	DataStoreManager.MutateProfile, and registers the "DailyRewardShrine" service.
+	3D cozy altar & chest on SanctuaryIsle (West) inside Workspace.SanctuaryProps.
+	Unified with DailyLoginManager (V3 Phase 7): zero duplicated DataStore —
+	opening the 3D chest [E] delegates directly to DailyLoginManager.ClaimDaily(player)
+	and ResetPlayerDaily delegates to DailyLoginManager.ResetForStudio(player).
 	ServerScriptService.Server.DailyRewardShrine
 ]]
 
-local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -17,54 +15,20 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
-local Types = require(Shared:WaitForChild("Types"))
 
 local ServerFolder = assert(script.Parent, "[ASTREIA.DailyRewardShrine] script.Parent est introuvable.")
 local Services = require(ServerFolder:WaitForChild("Services"))
-local ServerUtils = require(ServerFolder:WaitForChild("ServerUtils"))
 local ServerTypes = require(ServerFolder:WaitForChild("ServerTypes"))
 
 -- Wait for core dependencies (StarSpawner ensures FloatingIslands exist before raycasting)
-local DataStoreManager: ServerTypes.DataStoreManagerApi = Services.WaitFor("DataStoreManager")
+local DailyLoginManager: ServerTypes.DailyLoginManagerApi = Services.WaitFor("DailyLoginManager")
 Services.WaitFor("StarSpawner")
 
 -- ============================================================================
--- Constants & Types
+-- Constants & Cozy Indigo / Gold Palette
 -- ============================================================================
 
-type DailyRecord = {
-	LastClaimAt: number,
-	StreakDay: number,
-}
-
-type PlayerDailyState = {
-	LastClaimAt: number,
-	StreakDay: number,
-	Dirty: boolean,
-}
-
-local DATASTORE_NAME = "ASTREIA_DailyRewards_v1"
-local KEY_PREFIX = "Daily_"
-local RETRY_BACKOFF_SECONDS: { number } = { 0.5, 1.5, 3.0 }
-local BIND_TO_CLOSE_TIMEOUT_SECONDS = 15
-
-local DAILY_REWARDS: { number } = table.freeze({
-	150, -- Jour 1
-	250, -- Jour 2
-	400, -- Jour 3
-	600, -- Jour 4
-	850, -- Jour 5
-	1100, -- Jour 6
-	1500, -- Jour 7
-})
-local MAX_STREAK_DAY = #DAILY_REWARDS
-
-local CLAIM_COOLDOWN_SECONDS = 72000 -- 20 heures
-local STREAK_WINDOW_SECONDS = 172800 -- 48 heures
-local PROMPT_COOLDOWN_SECONDS = 1.0
-local PROMPT_COOLDOWN_KEY = "DailyRewardClaim"
 local MAX_INTERACTION_DISTANCE = 22
-local ATTRIBUTE_REFRESH_INTERVAL_SECONDS = 30
 
 local PROPS_FOLDER_NAME = "SanctuaryProps"
 local SHRINE_MODEL_NAME = "DailyRewardShrine"
@@ -72,7 +36,6 @@ local SHRINE_OFFSET_FROM_SANCTUARY = Vector3.new(-28, 0, -4)
 local RAYCAST_START_OFFSET_Y = 80
 local RAYCAST_LENGTH = 160
 
--- Cozy Indigo & Gold Palette
 local STONE_BASE_COLOR = Color3.fromRGB(34, 28, 56)
 local STONE_DAIS_COLOR = Color3.fromRGB(46, 38, 76)
 local STONE_PLINTH_COLOR = Color3.fromRGB(38, 31, 64)
@@ -88,241 +51,17 @@ local UI_SUBTITLE_COLOR = Color3.fromRGB(230, 224, 250)
 -- State
 -- ============================================================================
 
-local dailyDataStore: GlobalDataStore? = nil
-local memoryFallbackMode = false
-local hasWarnedFallback = false
-local memoryStore: { [string]: DailyRecord } = {}
-
-local playerStates: { [number]: PlayerDailyState } = {}
-local loadingUsers: { [number]: boolean } = {}
-local claimingUsers: { [number]: boolean } = {}
-local cooldowns = ServerUtils.CreateCooldownTracker()
-
 local shrineAnchorPart: BasePart? = nil
 local shrineParticles: ParticleEmitter? = nil
 
 -- ============================================================================
--- DataStore & Fallback Helpers
+-- Chest Interaction (Delegated to DailyLoginManager)
 -- ============================================================================
 
-local function getRecordKey(userId: number): string
-	return KEY_PREFIX .. tostring(userId)
-end
-
-local function isStudioOfflineError(errStr: string): boolean
-	local lower = string.lower(errStr)
-	return string.find(lower, "studio access", 1, true) ~= nil
-		or string.find(lower, "api services", 1, true) ~= nil
-		or string.find(lower, "502", 1, true) ~= nil
-		or string.find(lower, "403", 1, true) ~= nil
-		or string.find(lower, "not published", 1, true) ~= nil
-		or string.find(lower, "cannot be accessed", 1, true) ~= nil
-end
-
-local function enableFallbackMode(reason: string)
-	memoryFallbackMode = true
-	if not hasWarnedFallback then
-		hasWarnedFallback = true
-		warn(string.format(
-			"[ASTREIA.DailyRewardShrine] DataStore indisponible, bascule en mode mémoire locale : %s",
-			reason
-		))
-	end
-end
-
-local function initDataStore()
-	local ok, result = pcall(function(): GlobalDataStore
-		return DataStoreService:GetDataStore(DATASTORE_NAME)
-	end)
-
-	if ok and result then
-		dailyDataStore = result :: GlobalDataStore
-	else
-		enableFallbackMode(tostring(result))
-	end
-end
-
-local function createFreshRecord(): DailyRecord
-	return {
-		LastClaimAt = 0,
-		StreakDay = 1,
-	}
-end
-
-local function sanitizeRecord(raw: any): DailyRecord
-	if type(raw) ~= "table" then
-		return createFreshRecord()
-	end
-
-	local tbl = raw :: { [any]: any }
-	local rawLastClaim = tbl.LastClaimAt
-	local rawStreakDay = tbl.StreakDay
-
-	local lastClaimAt = 0
-	if type(rawLastClaim) == "number" and ServerUtils.IsFiniteNumber(rawLastClaim) and rawLastClaim >= 0 then
-		lastClaimAt = math.floor(rawLastClaim)
-	end
-
-	local streakDay = 1
-	if type(rawStreakDay) == "number" and ServerUtils.IsFiniteNumber(rawStreakDay) then
-		streakDay = math.clamp(math.floor(rawStreakDay), 1, MAX_STREAK_DAY)
-	end
-
-	return {
-		LastClaimAt = lastClaimAt,
-		StreakDay = streakDay,
-	}
-end
-
-local function loadRecordFromStore(userId: number): DailyRecord
-	local key = getRecordKey(userId)
-	local store = dailyDataStore
-
-	if memoryFallbackMode or store == nil then
-		local cached = memoryStore[key]
-		return if cached then sanitizeRecord(cached) else createFreshRecord()
-	end
-
-	local lastErr = ""
-
-	for attempt = 1, #RETRY_BACKOFF_SECONDS do
-		local ok, data = pcall(function(): any
-			return store:GetAsync(key)
-		end)
-
-		if ok then
-			local record = sanitizeRecord(data)
-			memoryStore[key] = {
-				LastClaimAt = record.LastClaimAt,
-				StreakDay = record.StreakDay,
-			}
-			return record
-		end
-
-		lastErr = tostring(data)
-		if isStudioOfflineError(lastErr) then
-			enableFallbackMode(lastErr)
-			local cached = memoryStore[key]
-			return if cached then sanitizeRecord(cached) else createFreshRecord()
-		end
-
-		if attempt < #RETRY_BACKOFF_SECONDS then
-			task.wait(RETRY_BACKOFF_SECONDS[attempt])
-		end
-	end
-
-	warn(string.format(
-		"[ASTREIA.DailyRewardShrine] Échec lecture DataStore pour userId=%d (%s) — utilisation du cache local.",
-		userId,
-		lastErr
-	))
-	local cached = memoryStore[key]
-	return if cached then sanitizeRecord(cached) else createFreshRecord()
-end
-
-local function saveRecordToStore(userId: number, record: DailyRecord): boolean
-	local key = getRecordKey(userId)
-	local payload: DailyRecord = {
-		LastClaimAt = math.max(0, math.floor(record.LastClaimAt)),
-		StreakDay = math.clamp(math.floor(record.StreakDay), 1, MAX_STREAK_DAY),
-	}
-	memoryStore[key] = payload
-
-	local store = dailyDataStore
-	if memoryFallbackMode or store == nil then
-		return true
-	end
-
-	local lastErr = ""
-
-	for attempt = 1, #RETRY_BACKOFF_SECONDS do
-		local ok, err = pcall(function()
-			store:SetAsync(key, payload)
-		end)
-
-		if ok then
-			return true
-		end
-
-		lastErr = tostring(err)
-		if isStudioOfflineError(lastErr) then
-			enableFallbackMode(lastErr)
-			return true
-		end
-
-		if attempt < #RETRY_BACKOFF_SECONDS then
-			task.wait(RETRY_BACKOFF_SECONDS[attempt])
-		end
-	end
-
-	warn(string.format(
-		"[ASTREIA.DailyRewardShrine] Échec sauvegarde DataStore pour userId=%d : %s",
-		userId,
-		lastErr
-	))
-	return false
-end
-
--- ============================================================================
--- Daily Streak Logic & Player Attribute Replication
--- ============================================================================
-
-local function normalizeStreakForTime(state: PlayerDailyState, now: number)
-	state.StreakDay = math.clamp(math.floor(state.StreakDay), 1, MAX_STREAK_DAY)
-	if state.LastClaimAt > 0 and (now - state.LastClaimAt) > STREAK_WINDOW_SECONDS then
-		state.StreakDay = 1
-	end
-end
-
-local function isDailyReady(state: PlayerDailyState, now: number): boolean
-	return state.LastClaimAt == 0 or (now - state.LastClaimAt) >= CLAIM_COOLDOWN_SECONDS
-end
-
-local function syncPlayerAttributes(player: Player, state: PlayerDailyState)
-	if player.Parent == nil then
+local function handleShrinePromptTriggered(player: Player)
+	if player.Parent ~= Players then
 		return
 	end
-
-	local now = os.time()
-	normalizeStreakForTime(state, now)
-
-	local ready = isDailyReady(state, now)
-	local nextClaimAt = if ready then 0 else (state.LastClaimAt + CLAIM_COOLDOWN_SECONDS)
-
-	player:SetAttribute("DailyStreakDay", state.StreakDay)
-	player:SetAttribute("DailyRewardReady", ready)
-	player:SetAttribute("DailyNextClaimAt", nextClaimAt)
-end
-
-local function loadPlayerState(player: Player)
-	local userId = player.UserId
-	if playerStates[userId] ~= nil or loadingUsers[userId] then
-		return
-	end
-	loadingUsers[userId] = true
-
-	local record = loadRecordFromStore(userId)
-	loadingUsers[userId] = nil
-
-	if player.Parent == nil then
-		return
-	end
-
-	local state: PlayerDailyState = {
-		LastClaimAt = record.LastClaimAt,
-		StreakDay = record.StreakDay,
-		Dirty = false,
-	}
-	playerStates[userId] = state
-	syncPlayerAttributes(player, state)
-end
-
-local function claimDailyReward(player: Player)
-	if player.Parent == nil then
-		return
-	end
-
-	local userId = player.UserId
 
 	-- Server-side distance check
 	local anchor = shrineAnchorPart
@@ -339,101 +78,18 @@ local function claimDailyReward(player: Player)
 		end
 	end
 
-	-- Anti-spam cooldown
-	if not cooldowns:CheckAndConsume(userId, PROMPT_COOLDOWN_KEY, PROMPT_COOLDOWN_SECONDS) then
-		return
-	end
-
-	if claimingUsers[userId] then
-		return
-	end
-
-	local state = playerStates[userId]
-	if not state then
-		return
-	end
-
-	local now = os.time()
-	normalizeStreakForTime(state, now)
-
-	if not isDailyReady(state, now) then
-		syncPlayerAttributes(player, state)
-		if RunService:IsStudio() then
-			local remaining = math.max(0, (state.LastClaimAt + CLAIM_COOLDOWN_SECONDS) - now)
-			print(string.format(
-				"[ASTREIA.DailyRewardShrine] %s a déjà ouvert l'offrande (prochaine dans %ds, Jour %d). Utilise /daily en Studio pour tester.",
-				player.Name,
-				remaining,
-				state.StreakDay
-			))
+	local res = DailyLoginManager.ClaimDaily(player)
+	if res.ok and res.data then
+		if shrineParticles then
+			shrineParticles:Emit(if res.data.isSpecialDay7 then 32 else 18)
 		end
-		return
-	end
-
-	local claimedDay = math.clamp(state.StreakDay, 1, MAX_STREAK_DAY)
-	local rewardStardust = DAILY_REWARDS[claimedDay]
-	local nextDay = if claimedDay >= MAX_STREAK_DAY then 1 else (claimedDay + 1)
-
-	claimingUsers[userId] = true
-	local newStardustTotal = 0
-
-	local ok, errCode, errMsg = DataStoreManager.MutateProfile(
-		player,
-		"DailyReward",
-		function(profile: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
-			profile.Stardust += rewardStardust
-			profile.Stats.TotalStardustEarned += rewardStardust
-			newStardustTotal = profile.Stardust
-			return true, nil, nil
-		end
-	)
-
-	if not ok then
-		claimingUsers[userId] = nil
-		warn(string.format(
-			"[ASTREIA.DailyRewardShrine] Échec du crédit d'offrande quotidienne pour %s (%s): %s",
-			player.Name,
-			tostring(errCode),
-			tostring(errMsg)
-		))
-		return
-	end
-
-	state.LastClaimAt = now
-	state.StreakDay = nextDay
-	state.Dirty = true
-	syncPlayerAttributes(player, state)
-
-	if shrineParticles then
-		shrineParticles:Emit(18)
-	end
-
-	if RunService:IsStudio() then
+	elseif RunService:IsStudio() and res.errorCode == "ERR_DAILY_NOT_READY" then
 		print(string.format(
-			"[ASTREIA.DailyRewardShrine] %s a ouvert l'Offrande Quotidienne — Jour %d/%d : +%d Stardust (Total: %d, prochain: Jour %d).",
+			"[ASTREIA.DailyRewardShrine] %s : %s (Utilise /daily en Studio pour tester.)",
 			player.Name,
-			claimedDay,
-			MAX_STREAK_DAY,
-			rewardStardust,
-			newStardustTotal,
-			nextDay
+			tostring(res.message)
 		))
 	end
-
-	local snapshot: DailyRecord = {
-		LastClaimAt = state.LastClaimAt,
-		StreakDay = state.StreakDay,
-	}
-
-	task.spawn(function()
-		local saved = saveRecordToStore(userId, snapshot)
-		local current = playerStates[userId]
-		if saved and current and current.LastClaimAt == snapshot.LastClaimAt and current.StreakDay == snapshot.StreakDay then
-			current.Dirty = false
-		end
-	end)
-
-	claimingUsers[userId] = nil
 end
 
 -- ============================================================================
@@ -441,40 +97,7 @@ end
 -- ============================================================================
 
 local function resetPlayerDaily(player: Player): boolean
-	if player.Parent == nil then
-		return false
-	end
-
-	local userId = player.UserId
-	local state = playerStates[userId]
-	if not state then
-		state = {
-			LastClaimAt = 0,
-			StreakDay = 1,
-			Dirty = true,
-		}
-		playerStates[userId] = state
-	else
-		state.LastClaimAt = 0
-		state.StreakDay = math.clamp(math.floor(state.StreakDay), 1, MAX_STREAK_DAY)
-		state.Dirty = true
-	end
-
-	syncPlayerAttributes(player, state)
-
-	local snapshot: DailyRecord = {
-		LastClaimAt = state.LastClaimAt,
-		StreakDay = state.StreakDay,
-	}
-	task.spawn(function()
-		local saved = saveRecordToStore(userId, snapshot)
-		local current = playerStates[userId]
-		if saved and current and current.LastClaimAt == snapshot.LastClaimAt and current.StreakDay == snapshot.StreakDay then
-			current.Dirty = false
-		end
-	end)
-
-	return true
+	return DailyLoginManager.ResetForStudio(player)
 end
 
 local dailyShrineApi: ServerTypes.DailyRewardShrineApi = {
@@ -880,77 +503,13 @@ local function buildDailyRewardShrine()
 	prompt.Parent = promptAnchor
 
 	prompt.Triggered:Connect(function(player: Player)
-		claimDailyReward(player)
+		handleShrinePromptTriggered(player)
 	end)
 end
 
 -- ============================================================================
--- Initialization & Lifecycle
+-- Initialization
 -- ============================================================================
 
-initDataStore()
 buildDailyRewardShrine()
 Services.Register("DailyRewardShrine", dailyShrineApi)
-
-Players.PlayerAdded:Connect(function(player: Player)
-	task.spawn(loadPlayerState, player)
-end)
-
-Players.PlayerRemoving:Connect(function(player: Player)
-	local userId = player.UserId
-	cooldowns:ClearPlayer(userId)
-	claimingUsers[userId] = nil
-
-	local state = playerStates[userId]
-	playerStates[userId] = nil
-
-	if state and state.Dirty then
-		saveRecordToStore(userId, {
-			LastClaimAt = state.LastClaimAt,
-			StreakDay = state.StreakDay,
-		})
-	end
-end)
-
-for _, existingPlayer in ipairs(Players:GetPlayers()) do
-	task.spawn(loadPlayerState, existingPlayer)
-end
-
--- Periodic refresh so online players see DailyRewardReady flip to true when cooldown ends
-task.spawn(function()
-	while true do
-		task.wait(ATTRIBUTE_REFRESH_INTERVAL_SECONDS)
-		for _, player in ipairs(Players:GetPlayers()) do
-			local state = playerStates[player.UserId]
-			if state then
-				syncPlayerAttributes(player, state)
-			end
-		end
-	end
-end)
-
-game:BindToClose(function()
-	if memoryFallbackMode or dailyDataStore == nil then
-		return
-	end
-
-	local pendingCount = 0
-	for userId, state in pairs(playerStates) do
-		if state.Dirty then
-			pendingCount += 1
-			local snapshot: DailyRecord = {
-				LastClaimAt = state.LastClaimAt,
-				StreakDay = state.StreakDay,
-			}
-			task.spawn(function()
-				saveRecordToStore(userId, snapshot)
-				pendingCount -= 1
-			end)
-		end
-	end
-
-	local deadline = os.clock() + BIND_TO_CLOSE_TIMEOUT_SECONDS
-	while pendingCount > 0 and os.clock() < deadline do
-		task.wait(0.1)
-	end
-end)
