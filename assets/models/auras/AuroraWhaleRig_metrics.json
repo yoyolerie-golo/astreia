@@ -1,0 +1,172 @@
+{
+ "convention": "Blender (X, Y, Z) -> Roblox (X, Z, -Y); body lengths; bone pivots in the rest pose, body space",
+ "bones": [
+  {
+   "name": "Chest",
+   "parent": null,
+   "pivot": [
+    0.0,
+    -0.015,
+    -0.13
+   ]
+  },
+  {
+   "name": "Head",
+   "parent": "Chest",
+   "pivot": [
+    0.0,
+    0.0,
+    -0.23
+   ]
+  },
+  {
+   "name": "Jaw",
+   "parent": "Head",
+   "pivot": [
+    0.0,
+    -0.0266,
+    -0.26
+   ]
+  },
+  {
+   "name": "Loin",
+   "parent": "Chest",
+   "pivot": [
+    0.0,
+    0.0,
+    -0.1
+   ]
+  },
+  {
+   "name": "Loin2",
+   "parent": "Loin",
+   "pivot": [
+    0.0,
+    0.003,
+    0.02
+   ]
+  },
+  {
+   "name": "Peduncle",
+   "parent": "Loin2",
+   "pivot": [
+    0.0,
+    0.006,
+    0.14
+   ]
+  },
+  {
+   "name": "Stock",
+   "parent": "Peduncle",
+   "pivot": [
+    0.0,
+    0.006,
+    0.26
+   ]
+  },
+  {
+   "name": "Stock2",
+   "parent": "Stock",
+   "pivot": [
+    0.0,
+    0.006,
+    0.37
+   ]
+  },
+  {
+   "name": "Fluke",
+   "parent": "Stock2",
+   "pivot": [
+    0.0,
+    0.002,
+    0.455
+   ]
+  },
+  {
+   "name": "FlukeRight",
+   "parent": "Fluke",
+   "pivot": [
+    0.02,
+    0.002,
+    0.47
+   ]
+  },
+  {
+   "name": "FlukeLeft",
+   "parent": "Fluke",
+   "pivot": [
+    -0.02,
+    0.002,
+    0.47
+   ]
+  },
+  {
+   "name": "FinRight",
+   "parent": "Chest",
+   "pivot": [
+    0.086,
+    -0.0855,
+    -0.2
+   ]
+  },
+  {
+   "name": "FinRightTip",
+   "parent": "FinRight",
+   "pivot": [
+    0.1879,
+    -0.1417,
+    -0.1045
+   ]
+  },
+  {
+   "name": "FinLeft",
+   "parent": "Chest",
+   "pivot": [
+    -0.086,
+    -0.0855,
+    -0.2
+   ]
+  },
+  {
+   "name": "FinLeftTip",
+   "parent": "FinLeft",
+   "pivot": [
+    -0.1879,
+    -0.1417,
+    -0.1045
+   ]
+  }
+ ],
+ "fin_rest_degrees": {
+  "sweep": 38,
+  "droop": 22
+ },
+ "meshes": {
+  "AuroraWhaleRig": {
+   "triangles": 13672,
+   "size": [
+    0.5497,
+    0.3059,
+    1.0739
+   ],
+   "center": [
+    0.0,
+    -0.0463,
+    0.0378
+   ]
+  },
+  "AuroraWhaleRigInlay": {
+   "triangles": 5160,
+   "size": [
+    0.5523,
+    0.3068,
+    1.0553
+   ],
+   "center": [
+    0.0,
+    -0.0456,
+    0.0392
+   ]
+  }
+ }
+}

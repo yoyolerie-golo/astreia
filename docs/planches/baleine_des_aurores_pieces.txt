@@ -1,0 +1,50 @@
+# AuraTextures key | board name | flipbook grid (1 = still image) | resolution | role on the board
+LibSwirl73 | Swirl 73 | 1 |  | Portail d’eau, sol 26 studs
+LibCircle24 | Circle 24 | 1 |  | Anneau de vagues, sol 20 studs
+LibCircle2 | Circle 2 | 1 |  | Volutes, sol 14 studs
+LibCorona | Swirl 68 | 1 |  | Ciel dans la baleine, texture du corps
+LibSmokeFlip44 | SmokeFlip 44 | 2 | 256 | Arcs irisés (2x2), sillage
+LibEnergyWind | Swirl 4 | 1 |  | Remous, plongeon
+LibOtherFlip27 | OtherFlip 27 | 4 | 1024 | Gouttes (4x4), bulles, pluie
+LibFourPoint | Star 3 | 4 | 512 | Étoiles (4x4), scintillement
+LibRisingWisp | SmokeFlip 30 | 2 | 256 | Écume (2x2), colonne du saut
+LibStar11 | Star 11 | 1 |  | Éclat, œil, étoiles du dos
+# other registered library pieces (free to use)
+LibRomanDial | Circle 3 | 1 |  |
+LibCompass | Circle 8 | 1 |  |
+LibCircle9 | Circle 9 | 1 |  |
+LibCircle12 | Circle 12 | 1 |  |
+LibCircle37 | Circle 37 | 1 |  |
+LibInnerSeal | Circle 40 | 1 |  |
+LibHalo | Circle 75 | 1 |  |
+LibClockDial | Circle 90 | 1 |  |
+LibSwirl14 | Swirl 14 | 1 |  |
+LibSwirl17 | Swirl 17 | 1 |  |
+LibSwirl27 | Swirl 27 | 1 |  |
+LibSwirl41 | Swirl 41 | 1 |  |
+LibSwirl48 | Swirl 48 | 1 |  |
+LibSwirl70 | Swirl 70 | 1 |  |
+LibSwirl75 | Swirl 75 | 1 |  |
+LibStellarHeart | Swirl 80 | 1 |  |
+LibGalaxy | Swirl 86 | 1 |  |
+LibStar2 | Star 2 | 1 |  |
+LibStar15 | Star 15 | 4 | 1024 |
+LibStarRain | Star 20 | 4 | 512 |
+LibStar21 | Star 21 | 1 |  |
+LibStar22 | Star 22 | 8 | 1024 |
+LibStar29 | Star 29 | 4 | 1024 |
+LibStar47 | Star 47 | 2 | 512 |
+LibStar52 | Star 52 | 2 | 256 |
+LibSmokeFlip1 | SmokeFlip 1 | 4 | 1024 |
+LibSmokeFlip8 | SmokeFlip 8 | 2 | 128 |
+LibSmokeFlip9 | SmokeFlip 9 | 4 | 256 |
+LibSmokeFlip34 | SmokeFlip 34 | 4 | 1024 |
+LibRisingCloud | SmokeFlip 35 | 2 | 256 |
+LibSmokeFlip81 | SmokeFlip 81 | 2 | 512 |
+LibOtherFlip24 | OtherFlip 24 | 4 | 1024 |
+LibOtherFlip32 | OtherFlip 32 | 4 | 1024 |
+LibOtherFlip48 | OtherFlip 48 | 4 | 1024 |
+LibOtherFlip57 | OtherFlip 57 | 4 | 512 |
+LibOtherFlip77 | OtherFlip 77 | 4 | 1024 |
+LibOtherFlip78 | OtherFlip 78 | 8 | 1024 |
+LibOtherFlip88 | OtherFlip 88 | 4 | 1024 |

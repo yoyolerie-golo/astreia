@@ -7,4 +7,6 @@ return {
 	RingedPlanet = "rbxassetid://106481311801795",
 	HourHand = "rbxassetid://140384299811348",
 	MinuteHand = "rbxassetid://133651621005267",
+	AuroraWhaleRig = "rbxassetid://106380961630339",
+	AuroraWhaleRigInlay = "rbxassetid://119310912460128",
 }
