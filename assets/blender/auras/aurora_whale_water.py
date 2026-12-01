@@ -69,42 +69,51 @@ def foam():
 SPLASH_AROUND = 112
 
 
-def rim(angle):
+# The crown is two sheets of water, one inside the other: (reach of its rim, how tall, turn, thickness at the foot).
+SHEETS = ((1.0, 1.0, 0.0, .075), (.6, 1.4, 1.1, .06))
+
+
+def rim(angle, sheet):
     """How high the sheet of water rises at this angle: it tears into uneven tongues."""
-    return .52 + .2 * (.5 + .5 * sin(7 * angle + 1.5 * sin(3 * angle))) ** 1.6 + .08 * (.5 + .5 * sin(13 * angle + 2)) ** 2
+    angle += sheet[2]
+    return sheet[1] * (.52 + .2 * (.5 + .5 * sin(7 * angle + 1.5 * sin(3 * angle))) ** 1.6 + .08 * (.5 + .5 * sin(13 * angle + 2)) ** 2)
 
 
-def wall(angle, h, inner=0.0):
-    top = rim(angle)
-    radius = .52 + .46 * (h / .84) ** .7 - inner * (1 - .6 * h / top)
+def wall(angle, h, sheet, inner=0.0):
+    radius = sheet[0] * (.52 + .46 * (h / (.84 * sheet[1])) ** .7) - inner * (1 - .6 * h / rim(angle, sheet))
     return Vector((radius * cos(angle), radius * sin(angle), h))
 
 
 def splash():
-    """The crown thrown up where she breaks the surface: a thin sheet that flares and tears. Radius 1 at its rim."""
+    """The crown thrown up where she breaks the surface: thick sheets that flare and tear. Radius 1 at the outer rim."""
     g = Geo()
-    rings = []
-    for i in range(SPLASH_AROUND):
-        angle = TAU * i / SPLASH_AROUND
-        top = rim(angle)
-        up = [wall(angle, top * k / 7) for k in range(8)]
-        rings.append(up + [wall(angle, top * k / 7, .035) for k in range(7, -1, -1)])
-    g.loft(rings + [[p.copy() for p in rings[0]]], close=False)
+    for sheet in SHEETS:
+        rings = []
+        for i in range(SPLASH_AROUND):
+            angle = TAU * i / SPLASH_AROUND
+            top = rim(angle, sheet)
+            up = [wall(angle, top * k / 7, sheet) for k in range(8)]
+            rings.append(up + [wall(angle, top * k / 7, sheet, sheet[3]) for k in range(7, -1, -1)])
+        g.loft(rings + [[p.copy() for p in rings[0]]], close=False)
     return g.build("AuroraWhaleSplash", Vector())
 
 
 def splash_foam():
-    """The white edge of the sheet and the drops that leave its tongues."""
+    """The white of the crown: the edge of each sheet, the streaks that run up its tongues, the drops that leave them."""
     g = Geo()
-    edge = [wall(TAU * i / (SPLASH_AROUND * 2), rim(TAU * i / (SPLASH_AROUND * 2))) for i in range(SPLASH_AROUND * 2)]
-    g.tube(edge, [Vector((0, 0, 1))] * len(edge), width=.014, height=.009, closed=True)
-    for i in range(SPLASH_AROUND * 2):
-        angle = TAU * i / (SPLASH_AROUND * 2)
-        here, before, after = rim(angle), rim(angle - .04), rim(angle + .04)
-        if here > .66 and here >= before and here >= after:
-            out = Vector((cos(angle), sin(angle), 0))
-            for j, (reach, lift, size) in enumerate(((.05, .07, .022), (.11, .15, .016), (.18, .2, .011))):
-                g.knob(wall(angle, here) + out * reach + Vector((0, 0, lift * (.6 + here))), size)
+    steps = SPLASH_AROUND * 2
+    for sheet in SHEETS:
+        edge = [wall(TAU * i / steps, rim(TAU * i / steps, sheet), sheet) for i in range(steps)]
+        g.tube(edge, [Vector((0, 0, 1))] * len(edge), width=.03, height=.02, closed=True)
+        for i in range(steps):
+            angle = TAU * i / steps
+            here, before, after = rim(angle, sheet), rim(angle - .04, sheet), rim(angle + .04, sheet)
+            if here > .66 * sheet[1] and here >= before and here >= after:
+                out = Vector((cos(angle), sin(angle), 0))
+                streak = [wall(angle, here * (.45 + .55 * k / 9), sheet) + out * .012 for k in range(10)]
+                g.tube(streak, [out] * len(streak), width=.014, height=.01)
+                for reach, lift, size in ((.06, .08, .042), (.14, .17, .03), (.23, .23, .02), (.3, .2, .013)):
+                    g.knob(wall(angle, here, sheet) + out * reach * sheet[0] + Vector((0, 0, lift * (.6 + here))), size)
     return g.build("AuroraWhaleSplashFoam", Vector())
 
 

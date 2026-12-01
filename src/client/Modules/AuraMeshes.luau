@@ -11,6 +11,6 @@ return {
 	AuroraWhaleRigInlay = "rbxassetid://119310912460128",
 	AuroraWhaleSwell = "rbxassetid://137154602308377",
 	AuroraWhaleSwellFoam = "rbxassetid://78645159407667",
-	AuroraWhaleSplash = "rbxassetid://84445645379939",
-	AuroraWhaleSplashFoam = "rbxassetid://129308202185369",
+	AuroraWhaleSplash = "rbxassetid://93100242916991",
+	AuroraWhaleSplashFoam = "rbxassetid://74764510434822",
 }

@@ -39,8 +39,8 @@ local RIG_INLAY: Shape = { id = (AuraMeshes :: any).AuroraWhaleRigInlay :: strin
 -- Her sea (assets/blender/auras/aurora_whale_water.py): rings of radius 1 in XZ, rising along +Y from the water.
 local SWELL: Shape = { id = (AuraMeshes :: any).AuroraWhaleSwell :: string?, size = V(2.211, .0878, 2.2049), center = V(.0163, .0399, .0053) }
 local SWELL_FOAM: Shape = { id = (AuraMeshes :: any).AuroraWhaleSwellFoam :: string?, size = V(2.0402, .0267, 1.9264), center = V(.0319, .0765, -.063) }
-local CROWN: Shape = { id = (AuraMeshes :: any).AuroraWhaleSplash :: string?, size = V(1.8404, .7911, 1.8574), center = V(.008, .3955, -.0095) }
-local CROWN_FOAM: Shape = { id = (AuraMeshes :: any).AuroraWhaleSplashFoam :: string?, size = V(2.204, .563, 2.231), center = V(.0149, .7988, -.0095) }
+local CROWN: Shape = { id = (AuraMeshes :: any).AuroraWhaleSplash :: string?, size = V(1.8404, 1.1013, 1.8574), center = V(.008, .5506, -.0095) }
+local CROWN_FOAM: Shape = { id = (AuraMeshes :: any).AuroraWhaleSplashFoam :: string?, size = V(2.4412, 1.1984, 2.471), center = V(.0174, .9226, -.0095) }
 local CAUSTICS = (Textures :: any).AuroraWhaleCaustics :: string?
 
 -- The skeleton, parent first. Offsets are relative to the PARENT bone (the first one to the middle of the body).
@@ -726,7 +726,7 @@ type Water = { water: Piece?, foam: Piece? }
 local function water(scene: AuraKit.Scene, name: string, shape: Shape, white: Shape, color: Color3, strength: number, texture: string?): Water
 	return {
 		water = piece(scene, name, shape, 1, color, strength, texture, 1.6),
-		foam = piece(scene, name .. "Foam", white, 1, IVORY, math.min(1, strength + .2)),
+		foam = piece(scene, name .. "Foam", white, 1, rgb(226, 244, 255), math.min(1, strength + .2)), -- foam is cold white, not the ivory of her stars
 	}
 end
 
