@@ -5,10 +5,10 @@
 	  - Fireflies drifting around the player (strongest in Crépuscule Paisible).
 	  - Meteor streaks across the sky (frequent in Pluie de Météores, rare
 	    otherwise; rate scales with SpawnRateMultiplier).
-	  - Aurora ribbons swaying high above the archipelago (Aurore Boréale).
 	  - A huge crimson moon with a halo (Lune de Sang).
 	Everything lives in Workspace.AstreiaSkyFX on this client only and fades
-	between weathers. "Réduire les animations" lowers meteor rate and sway.
+	between weathers. "Réduire les animations" lowers the meteor rate.
+	(The aurora curtains are drawn by WeatherVisuals.client.)
 ]]
 
 local Debris = game:GetService("Debris")
@@ -190,73 +190,7 @@ task.spawn(function()
 end)
 
 -- ============================================================================
--- 3. Aurora ribbons
--- ============================================================================
-
-type Ribbon = { parts: { Part }, baseCFrames: { CFrame }, phase: number }
-local ribbons: { Ribbon } = {}
-local auroraVisible = false
-
-local AURORA_COLORS = {
-	Color3.fromRGB(90, 240, 200),
-	Color3.fromRGB(120, 200, 255),
-	Color3.fromRGB(190, 140, 255),
-}
-
-for r = 1, 3 do
-	local ribbon: Ribbon = { parts = {}, baseCFrames = {}, phase = r * 1.7 }
-	local radius = 520 + r * 60
-	local height = 300 + r * 35
-	local arcStart = math.rad(200 + r * 12)
-	local segments = 16
-	for i = 0, segments - 1 do
-		local a = arcStart + i * math.rad(7)
-		local pos = center + Vector3.new(math.cos(a) * radius, height, math.sin(a) * radius)
-		-- Each panel faces the archipelago centre.
-		local cf = CFrame.lookAt(pos, Vector3.new(center.X, pos.Y, center.Z))
-		local part = skyPart({
-			Name = "Aurora",
-			Color = AURORA_COLORS[r],
-			Transparency = 1,
-			Size = Vector3.new(70, 150 + math.sin(i * 0.8) * 30, 1),
-			CFrame = cf,
-		})
-		table.insert(ribbon.parts, part)
-		table.insert(ribbon.baseCFrames, cf)
-	end
-	table.insert(ribbons, ribbon)
-end
-
-local function setAurora(visible: boolean)
-	if auroraVisible == visible then
-		return
-	end
-	auroraVisible = visible
-	for _, ribbon in ribbons do
-		for i, part in ribbon.parts do
-			task.delay(i * 0.05, function()
-				fade(part, 4, { Transparency = if visible then 0.84 else 1 })
-			end)
-		end
-	end
-end
-
-RunService.RenderStepped:Connect(function()
-	if not auroraVisible then
-		return
-	end
-	local t = os.clock()
-	local sway = if Settings.reducedMotion() then 4 else 14
-	for _, ribbon in ribbons do
-		for i, part in ribbon.parts do
-			local wave = math.sin(t * 0.5 + i * 0.45 + ribbon.phase)
-			part.CFrame = ribbon.baseCFrames[i] * CFrame.new(0, wave * sway, wave * sway * 0.6)
-		end
-	end
-end)
-
--- ============================================================================
--- 4. Blood moon
+-- 3. Blood moon
 -- ============================================================================
 
 local moonPosition = center + Vector3.new(-650, 420, -900)
@@ -295,7 +229,6 @@ local function applyWeather(state: Types.WeatherState, _isInitial: boolean)
 	embers.Rate = if blood then 7 else 0
 	fireflies.Color = FIREFLY_COLORS
 
-	setAurora(state.WeatherId == "AuroraBorealis")
 	setMoon(blood)
 end
 

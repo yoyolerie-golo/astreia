@@ -4,7 +4,7 @@
 
 	Owner of the LOCAL Lighting / Atmosphere / colour grading during weather
 	events (Ambience.client keeps the music, SkyFX.client keeps fireflies,
-	meteor streaks, aurora ribbons and the moon body). Smooth TweenService
+	meteor streaks and the moon body; the aurora curtains live here). Smooth TweenService
 	transitions (6 s) between four looks, driven by ClientState.WeatherChanged
 	(server WeatherChanged + GetWorldState):
 
@@ -92,15 +92,17 @@ local PROFILES: { [string]: Profile } = {
 		lighting = {
 			ClockTime = 21,
 			Brightness = 1.4,
-			Ambient = Color3.fromRGB(30, 58, 80),
-			OutdoorAmbient = Color3.fromRGB(62, 118, 140),
-			ColorShift_Top = Color3.fromRGB(130, 255, 225),
+			-- Twilight indigo world with only a teal accent: the aurora is a sky event, not a tint.
+			Ambient = Color3.fromRGB(36, 40, 86),
+			OutdoorAmbient = Color3.fromRGB(76, 88, 150),
+			ColorShift_Top = Color3.fromRGB(140, 210, 220),
 			ColorShift_Bottom = Color3.fromRGB(70, 60, 150),
 			EnvironmentSpecularScale = 0.9,
 			ExposureCompensation = 0.2,
 		},
-		atmosphere = { Density = 0.3, Offset = 0.18, Color = Color3.fromRGB(88, 198, 192), Decay = Color3.fromRGB(40, 78, 128), Glare = 0.3, Haze = 1.4 },
-		grade = { Brightness = 0.03, Contrast = 0.12, Saturation = 0.22, TintColor = Color3.fromRGB(220, 255, 250) },
+		-- Clearer, deeper indigo haze than the other looks so the aurora reads against it.
+		atmosphere = { Density = 0.26, Offset = 0.1, Color = Color3.fromRGB(70, 104, 160), Decay = Color3.fromRGB(36, 44, 110), Glare = 0, Haze = 0.9 },
+		grade = { Brightness = 0.03, Contrast = 0.12, Saturation = 0.14, TintColor = Color3.fromRGB(232, 240, 255) },
 		bloom = { Intensity = 0.45, Size = 26, Threshold = 0.95 },
 	},
 	BloodMoon = {
@@ -331,7 +333,14 @@ local function crashMeteor()
 end
 
 -- ============================================================================
--- 3. Aurora curtains (waving Beams, on top of SkyFX ribbons)
+-- 3. Aurora: two folded curtain ribbons in a full ring around the player.
+-- Each strip is ONE camera-facing Beam with a soft-sided texture (alpha bell
+-- across its width). The strips' feet follow slow sine waves around the ring
+-- (the hem snakes in/out and up/down); strips lean and bow, vary in height and
+-- brightness, and stop ~45-55 deg up so the zenith stays dark and starry.
+-- Ribbon A: low, bright green-turquoise hem, violet crown.
+-- Ribbon B: higher and fainter, turquoise hem line then mostly violet.
+-- 1 anchor + 36 x (2 attachments + 1 beam) + 1 NumberValue = 110 instances.
 -- ============================================================================
 
 local center = Vector3.zero
@@ -340,71 +349,161 @@ for _, island in Config.Islands do
 end
 center /= math.max(1, #Config.Islands)
 
-type Curtain = { beam: Beam, base0: number, base1: number, phase: number }
+type Curtain = { beam: Beam, a0: Attachment, a1: Attachment, base0: Vector3, base1: Vector3, out: Vector3, phase: number }
 local curtains: { Curtain } = {}
+-- Follows the player while visible: the aurora behaves like sky, never parallax.
 local auroraAnchor = fxPart({
 	Name = "AuroraCurtains",
 	Transparency = 1,
 	Size = Vector3.one,
-	CFrame = CFrame.new(center + Vector3.new(80, 330, -520)),
+	CFrame = CFrame.new(center),
 })
-local CURTAIN_COLORS = {
-	ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(90, 255, 210)),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(110, 200, 255)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(180, 120, 255)),
-	}),
-	ColorSequence.new(Color3.fromRGB(120, 255, 200), Color3.fromRGB(80, 160, 255)),
-	ColorSequence.new(Color3.fromRGB(200, 130, 255), Color3.fromRGB(90, 230, 220)),
+
+local AURORA_TEXTURE = "rbxassetid://110621375704212" -- AuroraSoftStrip.png: soft alpha bell across the width
+-- Kept near 1 so the green hem and the violet crown keep their hue instead of clipping to cyan/white.
+local AURORA_BRIGHTNESS = 1.15
+local HEM_GREEN, HEM_TURQUOISE = Color3.fromRGB(80, 255, 170), Color3.fromRGB(60, 235, 215)
+local BODY_TURQUOISE = Color3.fromRGB(70, 210, 232)
+local VIOLET, MAGENTA_VIOLET = Color3.fromRGB(165, 120, 255), Color3.fromRGB(195, 112, 245)
+local WHITE = Color3.new(1, 1, 1)
+local UP = Vector3.yAxis
+
+-- opacity = { t along the strip (0 hem .. 1 top), opacity at the texture's core }
+-- colorAt = where the hem colour ends, the body is turquoise, the blend sits, full violet starts.
+local RIBBONS = {
+	{
+		strips = 20,
+		spin = 0,
+		radius = 420,
+		radiusAmp = 50,
+		radiusFreq = 3,
+		height = 80,
+		heightAmp = 24,
+		heightFreq = 2,
+		phase = 0.7,
+		length = { 220, 300 },
+		width = { 190, 250 },
+		opacity = { { 0, 0 }, { 0.03, 0.3 }, { 0.08, 0.56 }, { 0.18, 0.44 }, { 0.35, 0.3 }, { 0.6, 0.3 }, { 0.8, 0.28 }, { 0.92, 0.14 }, { 1, 0 } },
+		colorAt = { 0.12, 0.38, 0.55, 0.66 },
+	},
+	{
+		strips = 16,
+		spin = 0.5,
+		radius = 370,
+		radiusAmp = 40,
+		radiusFreq = 2,
+		height = 125,
+		heightAmp = 25,
+		heightFreq = 3,
+		phase = 2.1,
+		length = { 160, 230 },
+		width = { 150, 200 },
+		opacity = { { 0, 0 }, { 0.04, 0.24 }, { 0.1, 0.42 }, { 0.22, 0.34 }, { 0.4, 0.32 }, { 0.7, 0.32 }, { 0.88, 0.2 }, { 1, 0 } },
+		colorAt = { 0.07, 0.14, 0.22, 0.32 },
+	},
 }
-for i = 1, 3 do
-	local a0 = create("Attachment", { Position = Vector3.new(-560 + i * 50, i * 30, i * 40), Parent = auroraAnchor })
-	local a1 = create("Attachment", { Position = Vector3.new(560 - i * 40, -i * 20, -i * 30), Parent = auroraAnchor })
-	local beam: Beam = create("Beam", {
-		Name = "Curtain" .. i,
-		Attachment0 = a0,
-		Attachment1 = a1,
-		Color = CURTAIN_COLORS[i],
-		Transparency = NumberSequence.new(1),
-		LightEmission = 1,
-		LightInfluence = 0,
-		Width0 = 120 - i * 15,
-		Width1 = 140 - i * 20,
-		CurveSize0 = 160,
-		CurveSize1 = -140,
-		Segments = 80,
-		FaceCamera = false,
-		Parent = auroraAnchor,
-	})
-	table.insert(curtains, { beam = beam, base0 = 160 + i * 25, base1 = -140 - i * 20, phase = i * 1.3 })
+
+local rng = Random.new(1201) -- fixed seed: same folds every session
+for r, ribbon in RIBBONS do
+	for k = 1, ribbon.strips do
+		local a = (k - 1 + ribbon.spin) / ribbon.strips * math.pi * 2
+		local ph = ribbon.phase
+		local out = Vector3.new(math.cos(a), 0, math.sin(a))
+		local tangent = Vector3.new(-out.Z, 0, out.X)
+		-- Hem snakes in/out and up/down along the ring.
+		local hemRadius = ribbon.radius + ribbon.radiusAmp * math.sin(a * ribbon.radiusFreq + ph)
+		local hemHeight = ribbon.height + ribbon.heightAmp * math.sin(a * ribbon.heightFreq + ph * 2) + 8 * math.sin(a * 5 + ph)
+		local len = rng:NextNumber(ribbon.length[1], ribbon.length[2])
+		local base0 = out * hemRadius + UP * hemHeight
+		-- Top leans inward a little and sideways (direction drifts around the ring): no common vanishing point.
+		local base1 = base0 - out * (0.35 * len) + UP * len + tangent * (0.2 * len * math.sin(a * 2 + ph))
+		-- Attachment0's axis tilts sideways so CurveSize0 bows the strip gently (axis is orthogonal to out).
+		local bow = 0.4 * math.sin(a * 3 + ph + 1)
+		local a0 = create("Attachment", { CFrame = CFrame.fromMatrix(base0, (UP + tangent * bow).Unit, out), Parent = auroraAnchor })
+		local a1 = create("Attachment", { Position = base1, Parent = auroraAnchor })
+		local drift = 0.5 + 0.5 * math.sin(a * 2 - 0.6 + ph)
+		local hemColor = HEM_GREEN:Lerp(HEM_TURQUOISE, drift)
+		local crownColor = VIOLET:Lerp(MAGENTA_VIOLET, 1 - drift)
+		-- Brighter and fainter folds side by side, never empty.
+		local intensity = 0.78 + 0.12 * (0.5 + 0.5 * math.sin(a * 2 + ph)) + 0.1 * rng:NextNumber()
+		local keys: { NumberSequenceKeypoint } = {}
+		for _, o in ribbon.opacity do
+			table.insert(keys, NumberSequenceKeypoint.new(o[1], 1 - o[2] * intensity))
+		end
+		local at = ribbon.colorAt
+		local width = rng:NextNumber(ribbon.width[1], ribbon.width[2])
+		local beam: Beam = create("Beam", {
+			Name = "Curtain" .. r .. "_" .. k,
+			Attachment0 = a0,
+			Attachment1 = a1,
+			Texture = AURORA_TEXTURE,
+			TextureMode = Enum.TextureMode.Stretch,
+			TextureLength = 1,
+			TextureSpeed = 0,
+			Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, hemColor:Lerp(WHITE, 0.2)),
+				ColorSequenceKeypoint.new(at[1], hemColor),
+				ColorSequenceKeypoint.new(at[2], BODY_TURQUOISE),
+				ColorSequenceKeypoint.new(at[3], BODY_TURQUOISE:Lerp(crownColor, 0.55)),
+				ColorSequenceKeypoint.new(at[4], crownColor),
+				ColorSequenceKeypoint.new(1, crownColor),
+			}),
+			Transparency = NumberSequence.new(keys),
+			LightEmission = 1,
+			LightInfluence = 0,
+			Brightness = 0,
+			Enabled = false,
+			Width0 = width,
+			Width1 = width * 0.9,
+			CurveSize0 = 0.3 * len,
+			CurveSize1 = 0,
+			Segments = 12,
+			FaceCamera = true,
+			Parent = auroraAnchor,
+		})
+		table.insert(curtains, { beam = beam, a0 = a0, a1 = a1, base0 = base0, base1 = base1, out = out, phase = a * 3 + r })
+	end
 end
 
 local auroraLevel = 0 -- 0 hidden .. 1 visible (tweened through a NumberValue)
 local auroraValue = create("NumberValue", { Value = 0 })
-auroraValue.Changed:Connect(function(v: number)
-	auroraLevel = v
-end)
 
-local function curtainTransparency(level: number): NumberSequence
-	local core = 1 - 0.38 * level
-	return NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 1),
-		NumberSequenceKeypoint.new(0.25, core),
-		NumberSequenceKeypoint.new(0.75, math.min(1, core + 0.05)),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-end
-
-RunService.RenderStepped:Connect(function()
-	if auroraLevel <= 0.001 then
-		return
+local function stepAurora()
+	local character = localPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if root then
+		auroraAnchor.Position = root.Position
 	end
 	local t = os.clock()
-	local sway = if Settings.reducedMotion() then 0.3 else 1
+	local calm = Settings.reducedMotion()
+	local sway = if calm then 0.3 else 1
+	local shimmer = if calm then 0.04 else 0.14
+	local bright = auroraLevel * AURORA_BRIGHTNESS
 	for _, c in curtains do
-		c.beam.Transparency = curtainTransparency(auroraLevel)
-		c.beam.CurveSize0 = c.base0 + math.sin(t * 0.35 + c.phase) * 70 * sway
-		c.beam.CurveSize1 = c.base1 + math.cos(t * 0.28 + c.phase) * 60 * sway
+		-- Slow travelling ripple along each ribbon: the hem waves, the top lags behind.
+		local wave0 = math.sin(t * 0.3 + c.phase)
+		local wave1 = math.sin(t * 0.22 + c.phase - 0.9)
+		c.a0.Position = c.base0 + c.out * (wave0 * 26 * sway) + Vector3.new(0, math.cos(t * 0.19 + c.phase) * 10 * sway, 0)
+		c.a1.Position = c.base1 + c.out * (wave1 * 22 * sway)
+		c.beam.Brightness = bright * (1 - shimmer + shimmer * math.sin(t * 0.4 + c.phase * 1.7))
+	end
+end
+
+local auroraConnection: RBXScriptConnection? = nil
+auroraValue.Changed:Connect(function(v: number)
+	auroraLevel = v
+	local on = v > 0.001
+	if on == (auroraConnection ~= nil) then
+		return
+	end
+	for _, c in curtains do
+		c.beam.Enabled = on
+	end
+	if on then
+		auroraConnection = RunService.RenderStepped:Connect(stepAurora)
+	elseif auroraConnection then
+		auroraConnection:Disconnect()
+		auroraConnection = nil
 	end
 end)
 
@@ -482,7 +581,7 @@ local barGui = create("ScreenGui", {
 	Parent = localPlayer:WaitForChild("PlayerGui"),
 })
 local barCanvas = create("Frame", { BackgroundTransparency = 1, Parent = barGui })
-UIUtil.attachAutoScale(barCanvas)
+local barCanvasScale = UIUtil.attachAutoScale(barCanvas)
 
 local bar: Frame = create("Frame", {
 	Name = "EventBar",
@@ -544,6 +643,16 @@ local barScale: UIScale = create("UIScale", { Parent = bar })
 
 local currentState: any = nil
 
+-- Bottom edge of the bar in screen pixels (0 when hidden): the HUD stacks the
+-- weather card, compass and tutorial strip under it (see HUD layoutTopStack).
+local function publishBarBottom()
+	barGui.Parent:SetAttribute(
+		"AstreiaEventBarBottom",
+		if bar.Visible then (bar.Position.Y.Offset + bar.Size.Y.Offset) * barCanvasScale.Scale else 0
+	)
+end
+barCanvasScale:GetPropertyChangedSignal("Scale"):Connect(publishBarBottom)
+
 local function multText(value: number): string
 	return (string.format("%.2f", value):gsub("%.?0+$", ""):gsub("%.", ","))
 end
@@ -556,6 +665,7 @@ local function showBar(state: any)
 			out:Play()
 			out.Completed:Once(function()
 				bar.Visible = false
+				publishBarBottom()
 			end)
 		end
 		return
@@ -573,6 +683,7 @@ local function showBar(state: any)
 		d.BackgroundColor3 = style.color
 	end
 	bar.Visible = true
+	publishBarBottom()
 	barScale.Scale = 0.6
 	TweenService:Create(barScale, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 end

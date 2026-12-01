@@ -13,7 +13,7 @@
 	    CelestialSpire    - capture island: violet flora, floating obelisk
 	    LuminousBridges   - floating light-step stairs + Beam rails
 	    (each island has a SpawnZones folder of invisible markers)
-	  Workspace.AstreiaSky - static aurora veil + distant rocks
+	  Workspace.AstreiaSky - distant rocks (the aurora lives in WeatherVisuals.client)
 
 	Compatibility rules baked in:
 	  - Walkable ground top sits at island.Center.Y, covering island.Radius, so
@@ -1390,7 +1390,7 @@ local function buildBridge(parent: Instance, from: any, to: any)
 end
 
 -- ============================================================================
--- Sky dressing: aurora veil + distant rocks
+-- Sky dressing: distant rocks
 -- ============================================================================
 
 local function buildSky(rng: Random)
@@ -1405,45 +1405,6 @@ local function buildSky(rng: Random)
 		center += island.Center
 	end
 	center /= #Config.Islands
-
-	-- Aurora veil: wide curved beams high in the north sky.
-	local anchor = decor("Part", {
-		Name = "AuroraAnchor",
-		Transparency = 1,
-		Size = Vector3.one,
-		CFrame = CFrame.new(center + Vector3.new(0, 380, -700)),
-		Parent = sky,
-	})
-	local colors = {
-		ColorSequence.new(C.AuroraTeal, C.IceBlue),
-		ColorSequence.new(C.IceBlue, C.NebulaViolet),
-		ColorSequence.new(C.AuroraTeal, C.NebulaViolet),
-	}
-	for i = 1, 3 do
-		local a0 = make("Attachment", { Position = Vector3.new(-520 + i * 40, i * 25, i * 30), Parent = anchor })
-		local a1 = make("Attachment", { Position = Vector3.new(520 - i * 30, -i * 15, -i * 20), Parent = anchor })
-		make("Beam", {
-			Name = "AuroraVeil",
-			Attachment0 = a0,
-			Attachment1 = a1,
-			Color = colors[i],
-			Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 1),
-				NumberSequenceKeypoint.new(0.3, 0.8),
-				NumberSequenceKeypoint.new(0.7, 0.78),
-				NumberSequenceKeypoint.new(1, 1),
-			}),
-			LightEmission = 1,
-			LightInfluence = 0,
-			Width0 = 90 - i * 10,
-			Width1 = 110 - i * 15,
-			CurveSize0 = 140 + i * 30,
-			CurveSize1 = -120 - i * 20,
-			Segments = 60,
-			FaceCamera = false,
-			Parent = anchor,
-		})
-	end
 
 	-- Distant floating rocks around the archipelago
 	for i = 1, 14 do
