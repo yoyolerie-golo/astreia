@@ -4,7 +4,7 @@ Playtest en Play Solo dans Roblox Studio 0.748, place compilée par `rojo build`
 
 Les captures sont dans [`shots/`](shots/). Chaque point indique la gravité, ce qu'on voit, la cause quand elle est identifiée dans le code, et la correction proposée.
 
-**Non couvert par ce passage** : mini-jeu de capture, échange (bloqué par le bug 1), Vœux x10, Échoppe Céleste (ProximityPrompt), affichage téléphone/tablette, manette.
+**Non couvert par ce passage** : mini-jeu de capture, échange (bloqué par le bug 1), Vœux x10, Échoppe Céleste (ProximityPrompt), affichage téléphone/tablette, manette. La passe 2 (section H) couvre le mini-jeu, les Vœux x10 et le téléphone.
 
 ---
 
@@ -123,3 +123,45 @@ Les captures sont dans [`shots/`](shots/). Chaque point indique la gravité, ce 
 - Fenêtres Sac (au clic), Index, Vœux, Atelier, Rangs, Quêtes, Boutique Céleste : ouverture, fermeture, aucun élément hors écran en 2337 x 1200.
 - Vœu x1 : débit de 100 Stardust, révélation, compteur de garantie mis à jour.
 - Audio : les 31 sons se chargent ; la musique change avec la météo.
+
+---
+
+## H. Passe 2 : corrections et notes esthétiques
+
+Vérification en jeu après corrections, fenêtre 1920 x 985, plus 1920 x 1080 et « iPhone 6 Plus » paysage (735 x 413) au simulateur d'appareils de Studio. Les captures sont dans [`shots/v2/`](shots/v2/). Chaque rendu est noté sur 10 ; un rendu sous 9 a été renvoyé en correction.
+
+### État des 18 points
+
+| # | Point | État | Note | Capture |
+|---|---|---|---|---|
+| 1 | `/testv3 trade` plante | **Non corrigé** : bug serveur (`TradeManager.server.luau:1141`), hors périmètre | – | – |
+| 2 | Ancien chat dans la place Rojo | Corrigé | – | – |
+| 3 | Touche `I` | Corrigé : le Sac s'ouvre avec `V` | – | [`side_menu_v2.jpg`](shots/v2/side_menu_v2.jpg) |
+| 4, 5 | Empilement en haut de l'écran | Corrigé : barre d'événement, météo, boussole, tutoriel sans chevauchement | 9 | [`hud_1080p_final.jpg`](shots/v2/hud_1080p_final.jpg) |
+| 6 | Toasts sur les titres | Corrigé : toasts en bas de l'écran | 9 | [`daily_v2.jpg`](shots/v2/daily_v2.jpg) |
+| 7 | Étiquettes 3D superposées | Amélioré : visibles à 30 studs (PNJ, puits, feu) ou 160 studs (îles), réduites sur petit écran | 8,5 | [`spawn_v2.jpg`](shots/v2/spawn_v2.jpg) |
+| 8 | Rangée du bas de la Boutique | Corrigé | 9 | [`robux_shop_v2.jpg`](shots/v2/robux_shop_v2.jpg) |
+| 9 | Étiquette d'échoppe tronquée | Corrigé dans le code (deux lignes) ; **pas revu en jeu** | – | – |
+| 10, 11, 12 | Cinématique Mythique | Corrigé : titre « ÉVEIL MYTHIQUE », HUD et étiquettes masqués, pilier doré sans écran blanc | 9 | [`cutscene_v2_sheet.jpg`](shots/v2/cutscene_v2_sheet.jpg) |
+| 13 | Cartes « Connexion Quotidienne » | Corrigé | 9 | [`daily_v2.jpg`](shots/v2/daily_v2.jpg) |
+| 14 | Titre de la bannière Boutique | Corrigé | 9 | [`robux_shop_v2.jpg`](shots/v2/robux_shop_v2.jpg) |
+| 15 | Compagnon surexposé | Corrigé : modèle Blender utilisé, corps mat turquoise | 9 | [`companion_final.jpg`](shots/v2/companion_final.jpg) |
+| 16 | Révélation Gacha | Refait : ouverture « Pluie de Vœux », cartes ornées, grille x10 plein écran | 9 | [`gacha_final_card.jpg`](shots/v2/gacha_final_card.jpg), [`gacha_final_x10.jpg`](shots/v2/gacha_final_x10.jpg), [`gacha_final_legendary_mythic.jpg`](shots/v2/gacha_final_legendary_mythic.jpg) |
+| 17 | Deux styles d'interface | Corrigé : les 7 fenêtres de `Panel.luau` ont le cadre orné | 9 | [`panels_ornate_v2.jpg`](shots/v2/panels_ornate_v2.jpg), [`atelier_v2.jpg`](shots/v2/atelier_v2.jpg) |
+| 18 | Aurore boréale | Refaite : rideaux de lumière turquoise et violet | 9 | [`aurora_final_sheet.jpg`](shots/v2/aurora_final_sheet.jpg) |
+
+Autres rendus notés : icônes du menu latéral (Sac en bourse, Atelier en lanterne) 9 ; badges 1-2-3 du tutoriel 9 ; modèles Blender en main et télescope sur la map 9 ([`m_sheet2.jpg`](shots/v2/m_sheet2.jpg)).
+
+### Nouveaux constats
+
+- **Mini-jeu de capture** : fonctionne (invite `E`, barre, vies). Note 8 : fenêtre restée dans l'ancien style plat. « LéGENDAIRE » (accent en minuscule) est corrigé. Capture : [`catch_minigame_native.jpg`](shots/v2/catch_minigame_native.jpg).
+- **Vœux x10** : fonctionne de bout en bout (débit 900, remboursement des doublons, grille).
+- **Téléphone** (735 x 413) : les fenêtres débordaient en bas de l'écran et passaient sous le menu latéral ; les étiquettes 3D étaient géantes. Corrigé : fenêtres 9, HUD 8 (les étiquettes du monde passent encore derrière la carte météo quand on regarde le Puits). Captures : [`phone_v1_sheet.jpg`](shots/v2/phone_v1_sheet.jpg) (avant), [`phone_v2_sheet.jpg`](shots/v2/phone_v2_sheet.jpg) (après).
+- **Téléphone, menu latéral** : ses 7 boutons couvrent une partie du bouton de saut de Roblox. Non corrigé : demande une autre disposition du menu.
+- **Annonce serveur pendant un tirage** : la bannière « MUTATION CÉLESTE » et les toasts s'affichaient pendant la révélation et dévoilaient le résultat. Corrigé côté client : ils attendent la fin de la révélation.
+- **Illustration des étoiles communes** sur la carte de résultat : trois disques blancs sans détail (Luciole du Crépuscule, Éclat d'Aube). Non corrigé.
+- **Texte du serveur sans accent** : « Puits a Etoiles » sur l'étiquette du Puits (`WishingWell.server.luau`). Non corrigé : fichier serveur.
+
+### Non couvert
+
+Échange (bloqué par le bug 1), Échoppe Céleste (ProximityPrompt), manette, tablette, vrai téléphone (seulement le simulateur de Studio), achats Robux réels.
