@@ -182,7 +182,7 @@ local function trackDisplay(model: Instance)
 		local gui: BillboardGui = create("BillboardGui", {
 			Name = "ShopLabel_" .. id,
 			Adornee = column,
-			Size = UDim2.fromOffset(170, 46),
+			Size = UDim2.fromOffset(170, 58),
 			StudsOffsetWorldSpace = Vector3.new(0, column.Size.X / 2 + 5.4, 0),
 			MaxDistance = 45,
 			LightInfluence = 0,
@@ -191,20 +191,19 @@ local function trackDisplay(model: Instance)
 		})
 		create("TextLabel", {
 			BackgroundTransparency = 1,
-			Size = UDim2.new(1, 0, 0, 22),
+			Size = UDim2.new(1, 0, 0, 36),
 			FontFace = Theme.Fonts.BodyBold,
 			Text = item.DisplayName,
 			TextColor3 = item.Color:Lerp(Color3.new(1, 1, 1), 0.45),
 			TextSize = 15,
 			TextStrokeTransparency = 0.45,
 			TextStrokeColor3 = Colors.Shadow,
-			TextScaled = false,
-			TextTruncate = Enum.TextTruncate.AtEnd,
+			TextWrapped = true,
 			Parent = gui,
 		})
 		d.status = create("TextLabel", {
 			BackgroundTransparency = 1,
-			Position = UDim2.fromOffset(0, 22),
+			Position = UDim2.fromOffset(0, 36),
 			Size = UDim2.new(1, 0, 0, 20),
 			FontFace = Theme.Fonts.Number,
 			Text = "",

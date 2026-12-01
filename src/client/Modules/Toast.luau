@@ -93,15 +93,17 @@ local function ensureContainer(): Frame
 	local list = create("Frame", {
 		Name = "ToastList",
 		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0),
-		-- Sits under the weather card + compass (see HUD layout).
-		Position = UDim2.new(0.5, 0, 0, 150),
+		AnchorPoint = Vector2.new(0.5, 1),
+		-- Bottom centre, stacking upward: never over a panel/modal title nor
+		-- the top-centre HUD stack (event bar, weather, compass, tutorial).
+		Position = UDim2.new(0.5, 0, 1, -24),
 		Size = UDim2.fromOffset(420, 300),
 		Parent = canvas,
 	}, {
 		create("UIListLayout", {
 			SortOrder = Enum.SortOrder.LayoutOrder,
 			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Bottom,
 			Padding = UDim.new(0, 8),
 		}),
 	})

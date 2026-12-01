@@ -50,18 +50,18 @@ local playerGui = player:WaitForChild("PlayerGui")
 ClientState.Start()
 
 local PANEL_NAME: UIBus.PanelName = "RobuxShop"
-local WIN_W, WIN_H = 920, 650
+local WIN_W, WIN_H = 920, 704
 local PASS_ORDER = { "DoubleLuck", "VIPGolden", "AutoRollGacha", "ExtraStorage50" }
 local SMALL_ORDER = { "ServerAuroraBorealis", "ServerBloodMoon", "StardustPouchSmall", "StardustPouchLarge" }
 local HERO_KEY = "ServerMeteorShower"
 
 local SHORT: { [string]: { name: string, line: string, accent: Color3 } } = {
-	DoubleLuck = { name = "Chance ×2", line = "Double ta chance à chaque capture et chaque vœu.", accent = Color3.fromRGB(140, 236, 170) },
-	VIPGolden = { name = "VIP Gardien Doré", line = "Titre doré, chance ×1,25 et +25 places dans le sac.", accent = Color3.fromRGB(255, 210, 120) },
-	AutoRollGacha = { name = "Auto-Roll", line = "Les vœux s'enchaînent tout seuls à l'Observatoire.", accent = Color3.fromRGB(170, 150, 255) },
+	DoubleLuck = { name = "Chance x2", line = "Double ta chance à chaque capture et chaque voeu.", accent = Color3.fromRGB(140, 236, 170) },
+	VIPGolden = { name = "VIP Gardien Doré", line = "Titre doré, chance x1,25 et +25 places dans le sac.", accent = Color3.fromRGB(255, 210, 120) },
+	AutoRollGacha = { name = "Auto-Roll", line = "Les voeux s'enchaînent tout seuls à l'Observatoire.", accent = Color3.fromRGB(170, 150, 255) },
 	ExtraStorage50 = { name = "Sac +50", line = "50 places en plus pour garder tes plus belles étoiles.", accent = Color3.fromRGB(110, 226, 255) },
-	ServerAuroraBorealis = { name = "Aurore Boréale", line = "Serveur · mutations ↑ · 1 vœu offert", accent = Color3.fromRGB(110, 236, 210) },
-	ServerBloodMoon = { name = "Lune de Sang", line = "Serveur · chance ×2,5 · 2 vœux offerts", accent = Color3.fromRGB(255, 90, 110) },
+	ServerAuroraBorealis = { name = "Aurore Boréale", line = "Mutations + au serveur\n1 voeu offert", accent = Color3.fromRGB(110, 236, 210) },
+	ServerBloodMoon = { name = "Lune de Sang", line = "Chance x2,5 au serveur\n2 voeux offerts", accent = Color3.fromRGB(255, 90, 110) },
 	StardustPouchSmall = { name = "Bourse 1 500", line = "+1 500 Stardust", accent = Color3.fromRGB(255, 214, 128) },
 	StardustPouchLarge = { name = "Coffre 5 000", line = "+5 000 Stardust", accent = Color3.fromRGB(255, 190, 90) },
 }
@@ -131,7 +131,7 @@ local backdrop: TextButton = create("TextButton", {
 	Parent = screenGui,
 })
 local canvas: Frame = create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = screenGui })
-UIUtil.attachAutoScale(canvas)
+local canvasScale = UIUtil.attachAutoScale(canvas)
 
 local window = Ornate.frame({
 	Name = "Window",
@@ -141,6 +141,21 @@ local window = Ornate.frame({
 	Parent = canvas,
 })
 local windowScale: UIScale = create("UIScale", { Parent = window })
+local function fitScale(): number
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return 1
+	end
+	local viewport = camera.ViewportSize
+	local scale = canvasScale.Scale
+	-- Include the projecting close button and keep both edges inside the viewport.
+	return math.min(
+		1,
+		(viewport.X * 0.5 - 16) / ((WIN_W * 0.5 + 28) * scale),
+		(viewport.Y * 0.52 - 16) / ((WIN_H * 0.5 + 28) * scale),
+		(viewport.Y * 0.48 - 16) / (WIN_H * 0.5 * scale)
+	)
+end
 Ornate.title(window, "BOUTIQUE CÉLESTE", 40, 16)
 local closeButton = Ornate.closeButton(window)
 
@@ -170,9 +185,10 @@ end
 -- Hero banner: meteor shower
 -- ============================================================================
 
-local hero: CanvasGroup = create("CanvasGroup", {
+local hero: Frame = create("Frame", {
 	Name = "Hero",
 	BackgroundColor3 = Color3.new(1, 1, 1),
+	ClipsDescendants = true,
 	Position = UDim2.fromOffset(30, 92),
 	Size = UDim2.new(1, -60, 0, 140),
 	ZIndex = 4,
@@ -224,13 +240,13 @@ create("TextLabel", {
 	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 6,
 	Parent = hero,
-}, { create("UIStroke", { Color = Color3.fromRGB(60, 20, 30), Thickness = 1.5, Transparency = 0.3, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual }) })
+}, { create("UIStroke", { Color = O.NightDeep, Thickness = 1.5, Transparency = 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual }) })
 create("TextLabel", {
 	BackgroundTransparency = 1,
 	Position = UDim2.fromOffset(28, 58),
 	Size = UDim2.new(0.62, 0, 0, 42),
 	FontFace = F.Serif,
-	Text = "Une pluie d'étoiles pour TOUT le serveur : plus d'apparitions, plus de chance. Et un vœu offert pour toi.",
+	Text = "Une pluie d'étoiles pour TOUT le serveur : plus d'apparitions, plus de chance. Et un voeu offert pour toi.",
 	TextColor3 = O.Ink,
 	TextSize = 15,
 	TextWrapped = true,
@@ -285,7 +301,7 @@ local function luckIcon(parent: Instance, color: Color3)
 		Position = UDim2.fromScale(0.52, 0.55),
 		Size = UDim2.fromOffset(40, 34),
 		FontFace = F.Title,
-		Text = "×2",
+		Text = "x2",
 		TextColor3 = O.Ink,
 		TextSize = 30,
 		ZIndex = 8,
@@ -459,6 +475,7 @@ for order, key in PASS_ORDER do
 			Parent = card,
 		})
 		local button = priceButton(card, "Gamepass", key, Vector2.new(150, 42), UDim2.new(0.5, 0, 1, -12), Vector2.new(0.5, 1), card)
+		button.TextSize = 24
 		local ownedTag: TextLabel = create("TextLabel", {
 			BackgroundColor3 = O.Success,
 			AnchorPoint = Vector2.new(0.5, 1),
@@ -485,7 +502,7 @@ Ornate.heading(window, "BOOSTS DU SERVEUR & STARDUST", 20, 516)
 local smallRow: Frame = create("Frame", {
 	BackgroundTransparency = 1,
 	Position = UDim2.fromOffset(30, 552),
-	Size = UDim2.new(1, -60, 0, 72),
+	Size = UDim2.new(1, -60, 0, 128),
 	ZIndex = 4,
 	Parent = window,
 }, {
@@ -503,7 +520,7 @@ for order, key in SMALL_ORDER do
 			Name = key,
 			BackgroundColor3 = O.NightSoft,
 			BackgroundTransparency = 0.15,
-			Size = UDim2.fromOffset(202, 72),
+			Size = UDim2.fromOffset(202, 128),
 			LayoutOrder = order,
 			ZIndex = 5,
 			Parent = smallRow,
@@ -511,36 +528,33 @@ for order, key in SMALL_ORDER do
 			UIUtil.corner(UDim.new(0, 14)),
 			create("UIStroke", { Color = info.accent, Thickness = 1.5, Transparency = 0.25 }),
 		})
-		local dot = Ornate.star(card, 30, info.accent, 0, 6)
-		dot.Position = UDim2.fromOffset(24, 36)
 		create("TextLabel", {
 			BackgroundTransparency = 1,
-			Position = UDim2.fromOffset(44, 10),
-			Size = UDim2.new(1, -126, 0, 22),
+			Position = UDim2.fromOffset(10, 8),
+			Size = UDim2.new(1, -20, 0, 28),
 			FontFace = F.Title,
 			Text = info.name,
-			TextColor3 = O.Ink,
-			TextSize = 16,
+			TextColor3 = O.GoldBright,
+			TextSize = 22,
 			TextXAlignment = Enum.TextXAlignment.Left,
-			TextTruncate = Enum.TextTruncate.AtEnd,
 			ZIndex = 6,
 			Parent = card,
 		})
 		create("TextLabel", {
 			BackgroundTransparency = 1,
-			Position = UDim2.fromOffset(44, 32),
-			Size = UDim2.new(1, -126, 0, 30),
+			Position = UDim2.fromOffset(10, 40),
+			Size = UDim2.new(1, -20, 0, 34),
 			FontFace = F.Serif,
 			Text = info.line,
 			TextColor3 = O.InkSoft,
-			TextSize = 11,
+			TextSize = 14,
 			TextWrapped = true,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextYAlignment = Enum.TextYAlignment.Top,
 			ZIndex = 6,
 			Parent = card,
 		})
-		priceButton(card, "Product", key, Vector2.new(74, 34), UDim2.new(1, -10, 0.5, 0), Vector2.new(1, 0.5), card)
+		priceButton(card, "Product", key, Vector2.new(126, 36), UDim2.new(0.5, 0, 1, -10), Vector2.new(0.5, 1), card)
 	end
 end
 
@@ -656,6 +670,13 @@ end)
 
 local isOpen = false
 local blur: BlurEffect? = nil
+local function resizeWindow()
+	if isOpen then
+		windowScale.Scale = fitScale()
+	end
+end
+canvasScale:GetPropertyChangedSignal("Scale"):Connect(resizeWindow)
+canvas:GetPropertyChangedSignal("AbsoluteSize"):Connect(resizeWindow)
 local function setBlur(on: boolean)
 	local camera = Workspace.CurrentCamera
 	if not camera then
@@ -675,7 +696,7 @@ local function close()
 	Audio.PlayUI("Close")
 	setBlur(false)
 	UIUtil.tween(backdrop, Theme.Motion.Normal, { BackgroundTransparency = 1 })
-	UIUtil.tween(windowScale, Theme.Motion.Normal, { Scale = 0.9 })
+	UIUtil.tween(windowScale, Theme.Motion.Normal, { Scale = fitScale() * 0.9 })
 	task.delay(0.2, function()
 		if not isOpen then
 			screenGui.Enabled = false
@@ -696,11 +717,12 @@ local function open()
 	screenGui.Enabled = true
 	setBlur(true)
 	UIUtil.tween(backdrop, Theme.Motion.Normal, { BackgroundTransparency = 0.45 })
+	local scale = fitScale()
 	if Settings.reducedMotion() then
-		windowScale.Scale = 1
+		windowScale.Scale = scale
 	else
-		windowScale.Scale = 0.86
-		UIUtil.tween(windowScale, Theme.Motion.Pop, { Scale = 1 })
+		windowScale.Scale = scale * 0.86
+		UIUtil.tween(windowScale, Theme.Motion.Pop, { Scale = scale })
 		for i, pc in passCards do
 			local s = pc.frame:FindFirstChildOfClass("UIScale") or create("UIScale", { Parent = pc.frame })
 			s.Scale = 0.7

@@ -53,7 +53,7 @@ local MODAL_W = 780
 local DAILY_H = 340
 local CODES_H = 128
 local GAP = 16
-local CARD_W, CARD_H = 86, 138
+local CARD_W, CARD_H = 86, 166
 local BIG_W, BIG_H = 118, 176
 local CARD_GAP = 10
 local AUTO_OPEN_DELAY = 6
@@ -220,7 +220,7 @@ local footer: TextLabel = create("TextLabel", {
 type Card = {
 	day: number,
 	button: TextButton,
-	group: CanvasGroup,
+	group: Frame,
 	stroke: UIStroke,
 	glow: Frame,
 	check: Frame,
@@ -368,7 +368,7 @@ local function makeCard(reward: any, index: number, x: number)
 		}),
 	})
 
-	local group: CanvasGroup = create("CanvasGroup", {
+	local group: Frame = create("Frame", {
 		Name = "Face",
 		BackgroundColor3 = if big then Color3.fromRGB(92, 70, 44) else O.NightSoft,
 		Size = UDim2.fromScale(1, 1),
@@ -443,19 +443,20 @@ local function makeCard(reward: any, index: number, x: number)
 			Size = UDim2.new(1, 0, 0, 20),
 			FontFace = F.SerifBold,
 			Text = UIUtil.formatNumber(reward.RewardStardust or 0),
-			TextColor3 = O.Ink,
+			TextColor3 = O.GoldBright,
 			TextSize = 17,
 			ZIndex = 6,
 			Parent = group,
 		})
 		create("TextLabel", {
 			BackgroundTransparency = 1,
-			Position = UDim2.fromOffset(0, 102),
-			Size = UDim2.new(1, 0, 0, 14),
+			Position = UDim2.fromOffset(0, 104),
+			Size = UDim2.new(1, 0, 0, 28),
 			FontFace = F.Serif,
-			Text = if reward.RewardBoostLuck then "Stardust + Chance" else "Stardust",
-			TextColor3 = O.InkSoft,
-			TextSize = 11,
+			Text = if reward.RewardBoostLuck then "Stardust\n+ Chance" else "Stardust",
+			TextColor3 = O.Ink,
+			TextSize = 12,
+			TextYAlignment = Enum.TextYAlignment.Top,
 			ZIndex = 6,
 			Parent = group,
 		})
@@ -466,16 +467,16 @@ local function makeCard(reward: any, index: number, x: number)
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.new(0, 0, 1, -7),
-		Size = UDim2.new(1, 0, 0, 14),
+		Size = UDim2.new(1, 0, 0, 16),
 		FontFace = F.SerifBold,
 		Text = "",
-		TextColor3 = O.InkMuted,
-		TextSize = 11,
+		TextColor3 = O.Ink,
+		TextSize = 12,
 		ZIndex = 6,
 		Parent = group,
 	})
 
-	-- Check mark sits outside the CanvasGroup so it stays bright on dimmed cards.
+	-- Check mark stays bright; claimed cards dim only their background.
 	local check = checkMark(button, 8)
 	check.Position = UDim2.new(1, -16, 0, if big then 46 else 40)
 
@@ -598,10 +599,10 @@ local function renderFooter()
 		local extras = {}
 		if reward.RewardTitleId then
 			local title = Config.TitlesById and Config.TitlesById[reward.RewardTitleId]
-			table.insert(extras, "titre « " .. (if title then title.DisplayName else tostring(reward.RewardTitleId)) .. " »")
+			table.insert(extras, "titre '" .. (if title then title.DisplayName else tostring(reward.RewardTitleId)) .. "'")
 		end
 		if reward.RewardBoostLuck and reward.RewardBoostLuck > 1 then
-			table.insert(extras, string.format("chance ×%s", (string.format("%.2f", reward.RewardBoostLuck):gsub("0+$", ""):gsub("%.$", ""):gsub("%.", ","))))
+			table.insert(extras, string.format("chance x%s", (string.format("%.2f", reward.RewardBoostLuck):gsub("0+$", ""):gsub("%.$", ""):gsub("%.", ","))))
 		end
 		if reward.RewardBoostMutation and reward.RewardBoostMutation > 0 then
 			table.insert(extras, string.format("+%d %% mutations", math.floor(reward.RewardBoostMutation * 100 + 0.5)))
@@ -622,7 +623,7 @@ local function renderFooter()
 		info = "Prochaine récompense dans " .. formatDuration(s.NextClaimAt - now)
 	end
 	if s.CurrentDay > 0 and s.StreakExpiresAt > now then
-		info ..= string.format("   ·   Série : %d/7 (expire dans %s)", s.CurrentDay, formatDuration(s.StreakExpiresAt - now))
+		info ..= string.format("   •   Série : %d/7 (expire dans %s)", s.CurrentDay, formatDuration(s.StreakExpiresAt - now))
 	end
 	table.insert(lines, info)
 	footer.Text = table.concat(lines, "\n")
@@ -634,18 +635,18 @@ local function renderCards()
 		local status = dayStatus(card.day)
 		local claimed = status == "claimed"
 		local ready = status == "ready"
-		card.group.GroupTransparency = if claimed then 0.45 else 0
+		card.group.BackgroundTransparency = if claimed then 0.25 else 0
 		card.check.Visible = claimed
 		card.button.Active = ready and not claiming
 		if claimed then
 			card.status.Text = "Réclamé"
-			card.status.TextColor3 = O.InkMuted
+			card.status.TextColor3 = O.Ink
 		elseif ready then
 			card.status.Text = if claiming then "..." else "Réclamer !"
-			card.status.TextColor3 = if card.big then Color3.fromRGB(70, 40, 20) else O.GoldBright
+			card.status.TextColor3 = O.GoldBright
 		elseif status == "waiting" and state then
 			card.status.Text = formatDuration(state.NextClaimAt - now)
-			card.status.TextColor3 = O.InkSoft
+			card.status.TextColor3 = O.Ink
 		else
 			card.status.Text = ""
 		end
@@ -820,7 +821,7 @@ local function playDay7Cinematic(boostText: string)
 		Position = UDim2.new(0.5, 0, 0.58, 92),
 		Size = UDim2.fromOffset(760, 24),
 		FontFace = F.Serif,
-		Text = "Titre débloqué" .. (if boostText ~= "" then "  ·  " .. boostText else ""),
+		Text = "Titre débloqué" .. (if boostText ~= "" then "  •  " .. boostText else ""),
 		TextColor3 = O.Ink,
 		TextTransparency = 1,
 		TextSize = 20,
@@ -939,19 +940,19 @@ local function claim(card: Card)
 		local parts = { string.format("Jour %d : +%s Stardust", data.claimedDay, UIUtil.formatNumber(data.stardustEarned)) }
 		if data.unlockedTitleId then
 			local title = Config.TitlesById and Config.TitlesById[data.unlockedTitleId]
-			table.insert(parts, "titre « " .. (if title then title.DisplayName else tostring(data.unlockedTitleId)) .. " » débloqué")
+			table.insert(parts, "titre '" .. (if title then title.DisplayName else tostring(data.unlockedTitleId)) .. "' débloqué")
 		end
 		if data.grantedBoost then
-			table.insert(parts, "boost « " .. tostring(data.grantedBoost.Label) .. " » actif")
+			table.insert(parts, "boost '" .. tostring(data.grantedBoost.Label) .. "' actif")
 		end
-		Toast.show(table.concat(parts, " · "), if data.isSpecialDay7 then "Rare" else "Success", 5)
+		Toast.show(table.concat(parts, " • "), if data.isSpecialDay7 then "Rare" else "Success", 5)
 		if data.isSpecialDay7 then
 			local boostText = ""
 			local boost = data.grantedBoost
 			if boost then
 				local bits = {}
 				if boost.LuckMultiplier and boost.LuckMultiplier > 1 then
-					table.insert(bits, "Chance ×" .. string.gsub(string.format("%.2f", boost.LuckMultiplier):gsub("0+$", ""):gsub("%.$", ""), "%.", ","))
+					table.insert(bits, "Chance x" .. string.gsub(string.format("%.2f", boost.LuckMultiplier):gsub("0+$", ""):gsub("%.$", ""), "%.", ","))
 				end
 				if boost.MutationBonus and boost.MutationBonus > 0 then
 					table.insert(bits, string.format("+%d %% mutations", math.floor(boost.MutationBonus * 100 + 0.5)))
@@ -1011,12 +1012,12 @@ local function redeem()
 		local parts = { string.format("Code %s : +%s Stardust", tostring(data.code), UIUtil.formatNumber(data.stardustEarned or 0)) }
 		if data.unlockedTitleId then
 			local title = Config.TitlesById and Config.TitlesById[data.unlockedTitleId]
-			table.insert(parts, "titre « " .. (if title then title.DisplayName else tostring(data.unlockedTitleId)) .. " »")
+			table.insert(parts, "titre '" .. (if title then title.DisplayName else tostring(data.unlockedTitleId)) .. "'")
 		end
 		if data.grantedBoost then
-			table.insert(parts, "boost « " .. tostring(data.grantedBoost.Label) .. " »")
+			table.insert(parts, "boost '" .. tostring(data.grantedBoost.Label) .. "'")
 		end
-		Toast.show(table.concat(parts, " · "), "Success", 5)
+		Toast.show(table.concat(parts, " • "), "Success", 5)
 	else
 		shake(boxHolder)
 		flashBox(O.Danger)
