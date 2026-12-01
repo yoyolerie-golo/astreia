@@ -317,6 +317,12 @@ local BIG_KINDS: { [string]: boolean } = {
 }
 local bannerQueue: { any } = {}
 local bannerBusy = false
+-- Set by GachaReveal for its whole sequence: banners wait so they never spoil the result.
+local REVEAL_ATTRIBUTE = "AstreiaRevealActive"
+
+local function revealActive(): boolean
+	return playerGui:GetAttribute(REVEAL_ATTRIBUTE) == true
+end
 
 local function fallingStars(color: Color3, count: number)
 	for i = 1, count do
@@ -341,7 +347,8 @@ local function fallingStars(color: Color3, count: number)
 	end
 end
 
-local function playBanner(payload: any)
+-- Returns false when a gacha reveal cut it short: the caller plays it again later.
+local function playBanner(payload: any): boolean
 	local big = BIG_KINDS[payload.kind] == true
 	local accent: Color3 = if typeof(payload.accentColor) == "Color3" then payload.accentColor else Colors.Stardust
 	local mythic = payload.kind == "MythicDrop"
@@ -442,7 +449,15 @@ local function playBanner(payload: any)
 	UIUtil.tween(title, TweenInfo.new(0.4), { TextTransparency = 0 })
 	UIUtil.tween(line, TweenInfo.new(0.6), { TextTransparency = 0 })
 
-	task.wait(if big then 4.5 else 3.2)
+	local deadline = os.clock() + (if big then 4.5 else 3.2)
+	while os.clock() < deadline do
+		if revealActive() then
+			UIUtil.tween(flash, TweenInfo.new(0.1), { BackgroundTransparency = 1 })
+			banner:Destroy()
+			return false
+		end
+		task.wait(0.1)
+	end
 	UIUtil.tween(ribbon, TweenInfo.new(0.7), { BackgroundTransparency = 1 })
 	UIUtil.tween(title, TweenInfo.new(0.7), { TextTransparency = 1, TextStrokeTransparency = 1 })
 	UIUtil.tween(line, TweenInfo.new(0.7), { TextTransparency = 1, TextStrokeTransparency = 1 })
@@ -453,6 +468,7 @@ local function playBanner(payload: any)
 	end
 	task.wait(0.75)
 	banner:Destroy()
+	return true
 end
 
 -- Banners play one after another so bursts of announcements stay readable.
@@ -462,9 +478,17 @@ local function pumpBanners()
 	end
 	bannerBusy = true
 	task.spawn(function()
+		-- The server announces a gacha drop just before the roll reply: give the
+		-- reveal that reply starts a moment to claim the screen first.
+		task.wait(0.3)
 		while #bannerQueue > 0 do
+			while revealActive() do
+				playerGui:GetAttributeChangedSignal(REVEAL_ATTRIBUTE):Wait()
+			end
 			local payload = table.remove(bannerQueue, 1)
-			playBanner(payload)
+			if not playBanner(payload) then
+				table.insert(bannerQueue, 1, payload)
+			end
 		end
 		bannerBusy = false
 	end)
@@ -478,8 +502,9 @@ Remotes.GetEvent("GlobalAnnouncement").OnClientEvent:Connect(function(payload: a
 	if payload.kind == "MythicDrop" and payload.userId == localPlayer.UserId then
 		return
 	end
-	-- Keep the queue short: drop the oldest small banners if it piles up.
-	if #bannerQueue >= 4 then
+	-- Keep the queue short: drop the oldest small banners if it piles up
+	-- (never while a reveal holds them back: those are only delayed).
+	if #bannerQueue >= 4 and not revealActive() then
 		for i, queued in bannerQueue do
 			if not BIG_KINDS[queued.kind] then
 				table.remove(bannerQueue, i)

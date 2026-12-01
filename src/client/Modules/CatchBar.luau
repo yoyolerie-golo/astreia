@@ -230,7 +230,7 @@ function CatchBar._build(self: CatchBar)
 		Position = UDim2.fromOffset(20, 42),
 		Size = UDim2.fromOffset(0, 20),
 		FontFace = Theme.Fonts.BodyBold,
-		Text = string.upper(p.rarityName),
+		Text = UIUtil.upperFrench(p.rarityName),
 		TextColor3 = p.rarityColor,
 		TextSize = 12,
 		ZIndex = 43,

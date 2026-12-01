@@ -93,13 +93,6 @@ local function anyOpen(): boolean
 	return false
 end
 
--- string.upper leaves UTF-8 accents lowercase; é (C3 A9) -> É (C3 89) is the same -32 shift.
-local function upperFrench(text: string): string
-	return (text:upper():gsub("\195([\160-\190])", function(c: string)
-		return "\195" .. string.char(c:byte() - 32)
-	end))
-end
-
 function Panel.new(options: Options): Panel
 	local parent = ensureCanvas()
 	local size = options.size
@@ -129,7 +122,7 @@ function Panel.new(options: Options): Panel
 	-- Left-aligned so the header's right side stays free for the callers' tabs and buttons.
 	local title: TextLabel = UIUtil.label({
 		Name = "Title",
-		Text = upperFrench(options.title),
+		Text = UIUtil.upperFrench(options.title),
 		FontFace = Ornate.Fonts.Title,
 		TextSize = 28,
 		TextTruncate = Enum.TextTruncate.AtEnd,
