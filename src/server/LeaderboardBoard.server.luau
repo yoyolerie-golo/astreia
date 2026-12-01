@@ -999,20 +999,40 @@ else
 	buildLeaderboardBoard(boardsFolder)
 end
 
+local function isUserInCachedLeaderboards(userId: number): boolean
+	for _, list in pairs(cachedEntries) do
+		for _, entry in ipairs(list) do
+			if entry.UserId == userId then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function clearPlayerLeaderboardCaches(userId: number)
+	lastUploadedScores.Stardust[userId] = nil
+	lastUploadedScores.Rarity[userId] = nil
+	lastUploadedScores.Index[userId] = nil
+	if not isUserInCachedLeaderboards(userId) then
+		usernameCache[userId] = nil
+	end
+end
+
 Players.PlayerRemoving:Connect(function(player: Player)
-	cooldowns:ClearPlayer(player.UserId)
+	local userId = player.UserId
+	cooldowns:ClearPlayer(userId)
 
 	local sStore = stardustStore
 	local rStore = rarityStore
 	local iStore = indexStore
 
-	if not fallbackMode and sStore ~= nil and rStore ~= nil and iStore ~= nil and player.UserId > 0 then
+	if not fallbackMode and sStore ~= nil and rStore ~= nil and iStore ~= nil and userId > 0 then
 		local profile = DataStoreManager.GetProfile(player)
 		if profile then
 			local stardustScore = computeProfileScore("Stardust", profile)
 			local rarityScore = computeProfileScore("Rarity", profile)
 			local indexScore = computeProfileScore("Index", profile)
-			local userId = player.UserId
 
 			task.spawn(function()
 				if stardustScore > 0 then
@@ -1024,9 +1044,15 @@ Players.PlayerRemoving:Connect(function(player: Player)
 				if not fallbackMode and indexScore > 0 then
 					uploadPlayerScoreToStore(iStore, "Index", userId, indexScore)
 				end
+				if Players:GetPlayerByUserId(userId) == nil then
+					clearPlayerLeaderboardCaches(userId)
+				end
 			end)
+			return
 		end
 	end
+
+	clearPlayerLeaderboardCaches(userId)
 end)
 
 task.spawn(function()

@@ -12,7 +12,12 @@
 		UIBus.Toast:Fire("Message", "Info")  -- see Toast.luau
 ]]
 
+local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
+
 local Signal = require(script.Parent.Signal)
+local Settings = require(script.Parent.Settings)
+local Theme = require(script.Parent.Theme)
 
 export type PanelName = "Inventory" | "Index" | "Gacha" | "Settings" | "Shop" | "Photo" | "Quests" | "Leaderboards" | "DailyLogin" | "RobuxShop" | "TradeHistory" | "Forge"
 export type ToastKind = "Info" | "Success" | "Warning" | "Error" | "Rare"
@@ -53,6 +58,106 @@ end
 
 function UIBus.IsFocused(): boolean
 	return next(focusOwners) ~= nil
+end
+
+-- ============================================================================
+-- Unified modal BlurEffect (single Lighting post-process, zero panel-switch flash)
+-- ============================================================================
+
+local MODAL_BLUR_NAME = "AstreiaModalBlur"
+local DEFAULT_BLUR_SIZE = 10
+
+local blurOwners: { [string]: number } = {}
+local modalBlur: BlurEffect? = nil
+local activeBlurTween: Tween? = nil
+local blurGeneration = 0
+
+local function getExistingModalBlur(): BlurEffect?
+	if modalBlur and modalBlur.Parent == Lighting then
+		return modalBlur
+	end
+	local existing = Lighting:FindFirstChild(MODAL_BLUR_NAME)
+	if existing and existing:IsA("BlurEffect") then
+		modalBlur = existing
+		return existing
+	end
+	return nil
+end
+
+local function ensureModalBlur(): BlurEffect
+	local existing = getExistingModalBlur()
+	if existing then
+		return existing
+	end
+	local created = Instance.new("BlurEffect")
+	created.Name = MODAL_BLUR_NAME
+	created.Size = 0
+	created.Enabled = false
+	created.Parent = Lighting
+	modalBlur = created
+	return created
+end
+
+function UIBus.SetModalBlur(owner: string, active: boolean, targetSize: number?)
+	if active then
+		local size = if type(targetSize) == "number" and targetSize > 0 then targetSize else DEFAULT_BLUR_SIZE
+		blurOwners[owner] = size
+	else
+		blurOwners[owner] = nil
+	end
+
+	local maxSize = 0
+	for _, size in blurOwners do
+		if size > maxSize then
+			maxSize = size
+		end
+	end
+
+	blurGeneration += 1
+	local currentGen = blurGeneration
+
+	if activeBlurTween then
+		activeBlurTween:Cancel()
+		activeBlurTween = nil
+	end
+
+	if maxSize > 0 then
+		local blur = ensureModalBlur()
+		blur.Enabled = true
+		if Settings.reducedMotion() then
+			blur.Size = maxSize
+		else
+			local tween = TweenService:Create(blur, Theme.Motion.Normal, { Size = maxSize })
+			activeBlurTween = tween
+			tween.Completed:Once(function()
+				if activeBlurTween == tween then
+					activeBlurTween = nil
+				end
+			end)
+			tween:Play()
+		end
+	else
+		local blur = getExistingModalBlur()
+		if not blur then
+			return
+		end
+		if Settings.reducedMotion() then
+			blur.Size = 0
+			blur.Enabled = false
+		else
+			local tween = TweenService:Create(blur, Theme.Motion.Normal, { Size = 0 })
+			activeBlurTween = tween
+			tween.Completed:Once(function()
+				if activeBlurTween == tween then
+					activeBlurTween = nil
+				end
+				if currentGen == blurGeneration and next(blurOwners) == nil and blur.Parent then
+					blur.Enabled = false
+				end
+			end)
+			tween:Play()
+		end
+	end
 end
 
 return UIBus

@@ -10,10 +10,10 @@
 	Respects Theme.DS + Ornate.luau, Luau --!strict, responsive PC & Mobile.
 ]]
 
-local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
@@ -213,32 +213,8 @@ local function getActiveBoostRemaining(boostId: string?): number?
 	return nil
 end
 
-local function setBlur(enabled: boolean, instant: boolean?)
-	local blur = Lighting:FindFirstChild("AstreiaForgeBlur") :: BlurEffect?
-	if enabled then
-		if not blur then
-			local created = Instance.new("BlurEffect")
-			created.Name = "AstreiaForgeBlur"
-			created.Size = 0
-			created.Parent = Lighting
-			blur = created
-		end
-		if blur then
-			UIUtil.tween(blur, Theme.Motion.Normal, { Size = 10 })
-		end
-	elseif blur then
-		if instant then
-			blur:Destroy()
-		else
-			local targetBlur = blur
-			local t = UIUtil.tween(targetBlur, Theme.Motion.Normal, { Size = 0 })
-			t.Completed:Once(function()
-				if not isOpen and targetBlur.Parent then
-					targetBlur:Destroy()
-				end
-			end)
-		end
-	end
+local function setBlur(enabled: boolean)
+	UIBus.SetModalBlur("StarForge", enabled, 10)
 end
 
 -- ============================================================================
@@ -400,7 +376,8 @@ local function createTab(category: Types.ForgeRecipeCategory, label: string, ord
 		ZIndex = 6,
 		Parent = tabsRow,
 	}, false)
-	local button = (btnObj :: any) :: TextButton
+	local rawBtn: any = btnObj
+	local button: TextButton = rawBtn
 	Ornate.hover(button)
 	return { category = category, button = button, stroke = stroke }
 end
@@ -582,7 +559,7 @@ local pityLeftLabel: TextLabel = create("TextLabel", {
 	Name = "PityLeft",
 	BackgroundTransparency = 1,
 	Position = UDim2.fromOffset(0, 0),
-	Size = UDim2.new(0.5, 0, 0, 16),
+	Size = UDim2.new(0, 96, 0, 16),
 	FontFace = DSF.BodyBold,
 	Text = "Pity Mutation",
 	TextColor3 = D.Title,
@@ -597,14 +574,22 @@ local pityRightLabel: TextLabel = create("TextLabel", {
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, 0, 0, 0),
-	Size = UDim2.new(0.65, 0, 0, 16),
+	Size = UDim2.new(1, -100, 0, 16),
 	FontFace = DSF.BodyBold,
 	Text = "0 / 5 avant mutation garantie",
 	TextColor3 = D.GoldBright,
+	TextStrokeColor3 = Color3.fromRGB(120, 76, 12),
+	TextStrokeTransparency = 1,
 	TextSize = 11,
 	TextXAlignment = Enum.TextXAlignment.Right,
 	ZIndex = 8,
 	Parent = pityContainer,
+})
+
+local pityTrackStroke: UIStroke = create("UIStroke", {
+	Color = D.CardStroke,
+	Thickness = 1,
+	Transparency = 0.25,
 })
 
 local pityTrack: Frame = create("Frame", {
@@ -617,7 +602,12 @@ local pityTrack: Frame = create("Frame", {
 	Parent = pityContainer,
 }, {
 	create("UICorner", { CornerRadius = UDim.new(1, 0) }),
-	create("UIStroke", { Color = D.CardStroke, Thickness = 1, Transparency = 0.25 }),
+	pityTrackStroke,
+})
+
+local pityFillGradient: UIGradient = create("UIGradient", {
+	Color = ColorSequence.new(AURORA_TEAL, D.GoldBright),
+	Rotation = 0,
 })
 
 local pityFill: Frame = create("Frame", {
@@ -628,10 +618,7 @@ local pityFill: Frame = create("Frame", {
 	Parent = pityTrack,
 }, {
 	create("UICorner", { CornerRadius = UDim.new(1, 0) }),
-	create("UIGradient", {
-		Color = ColorSequence.new(AURORA_TEAL, D.GoldBright),
-		Rotation = 0,
-	}),
+	pityFillGradient,
 })
 
 -- Elixir status line (shown in place of Pity bar for Elixir recipes)
@@ -689,7 +676,8 @@ local autoSelectObj, autoSelectStroke = Ornate.card({
 	ZIndex = 7,
 	Parent = selectorHeader,
 }, true)
-local autoSelectButton = (autoSelectObj :: any) :: TextButton
+local rawAutoSelect: any = autoSelectObj
+local autoSelectButton: TextButton = rawAutoSelect
 Ornate.hover(autoSelectButton)
 
 local selectorBox = Ornate.card({
@@ -771,7 +759,7 @@ local forgeButton: TextButton = Ornate.goldButton({
 	z = 7,
 })
 local forgeButtonFill = forgeButton:FindFirstChild("Fill") :: UIGradient?
-Ornate.hover(forgeButton)
+local forgeButtonScale: UIScale = Ornate.hover(forgeButton)
 
 -- ============================================================================
 -- Rendering
@@ -846,7 +834,8 @@ local function renderRecipeList()
 			ZIndex = 7,
 			Parent = recipeScroll,
 		}, isSelected)
-		local cardBtn = (cardObj :: any) :: TextButton
+		local rawCardBtn: any = cardObj
+		local cardBtn: TextButton = rawCardBtn
 		Ornate.hover(cardBtn)
 
 		create("Frame", {
@@ -968,11 +957,23 @@ local function renderDetailAndSelector()
 		local fillRatio = math.clamp(progress / math.max(1, threshold), 0, 1)
 		UIUtil.tween(pityFill, Theme.Motion.Normal, { Size = UDim2.fromScale(fillRatio, 1) })
 		if guaranteedNext then
-			pityRightLabel.Text = string.format("%d / %d  •  Prochaine Ascension : Mutation garantie !", progress, threshold)
+			pityLeftLabel.TextColor3 = D.GoldBright
+			pityRightLabel.Text = "PROCHAINE ASCENSION : MUTATION GARANTIE !"
 			pityRightLabel.TextColor3 = D.GoldBright
+			pityRightLabel.TextStrokeTransparency = 0.55
+			pityTrackStroke.Color = D.GoldBright
+			pityTrackStroke.Thickness = 1.8
+			pityTrackStroke.Transparency = 0.05
+			pityFillGradient.Color = ColorSequence.new(D.GoldLight, D.GoldBright)
 		else
+			pityLeftLabel.TextColor3 = D.Title
 			pityRightLabel.Text = string.format("%d / %d avant mutation garantie", progress, threshold)
 			pityRightLabel.TextColor3 = AURORA_TEAL
+			pityRightLabel.TextStrokeTransparency = 1
+			pityTrackStroke.Color = D.CardStroke
+			pityTrackStroke.Thickness = 1
+			pityTrackStroke.Transparency = 0.25
+			pityFillGradient.Color = ColorSequence.new(AURORA_TEAL, D.GoldBright)
 		end
 	else
 		local durationSec = recipe.BoostDurationSeconds or 600
@@ -1086,7 +1087,8 @@ local function renderDetailAndSelector()
 				ZIndex = 8,
 				Parent = starGridScroll,
 			}, highlighted)
-			local tileBtn = (tileObj :: any) :: TextButton
+			local rawTileBtn: any = tileObj
+			local tileBtn: TextButton = rawTileBtn
 			if isAutoPicked then
 				tileStroke.Color = AURORA_TEAL
 				tileStroke.Thickness = 2
@@ -1409,13 +1411,13 @@ local function close(instant: boolean?)
 	if not isOpen then
 		if instant and screenGui.Enabled then
 			screenGui.Enabled = false
-			setBlur(false, true)
+			setBlur(false)
 		end
 		return
 	end
 	isOpen = false
 	if instant then
-		setBlur(false, true)
+		setBlur(false)
 		backdrop.BackgroundTransparency = 1
 		screenGui.Enabled = false
 	else
@@ -1549,6 +1551,10 @@ ForgeCompletedEvent.OnClientEvent:Connect(function(payload: Types.ForgeCompleted
 
 	if isOpen then
 		playForgeFlash()
+		if not Settings.reducedMotion() then
+			forgeButtonScale.Scale = 1.14
+			UIUtil.tween(forgeButtonScale, Theme.Motion.Pop, { Scale = 1 })
+		end
 	end
 
 	if payload.category == "Ascension" and payload.forgedEntry then
@@ -1556,6 +1562,19 @@ ForgeCompletedEvent.OnClientEvent:Connect(function(payload: Types.ForgeCompleted
 		local starCfg = Config.StarsById[entry.StarId]
 		local rarityCfg = if starCfg then Config.RaritiesById[starCfg.Rarity] else nil
 		local mutCfg = if entry.MutationId then Config.MutationsById[entry.MutationId] else nil
+
+		local starColor = if starCfg
+			then starCfg.AuraColor
+			elseif rarityCfg then rarityCfg.Color
+			else D.GoldBright
+		local screenCenter: Vector2
+		if isOpen and modal.AbsoluteSize.X > 0 and modal.AbsoluteSize.Y > 0 then
+			screenCenter = modal.AbsolutePosition + modal.AbsoluteSize / 2
+		else
+			local camera = Workspace.CurrentCamera
+			screenCenter = if camera then camera.ViewportSize / 2 else Vector2.new(640, 360)
+		end
+		UIBus.FlyToHud:Fire("Index", screenCenter, starColor)
 
 		local starName = if starCfg then starCfg.DisplayName else tostring(entry.StarId)
 		local rarityName = if rarityCfg then rarityCfg.DisplayName else ""

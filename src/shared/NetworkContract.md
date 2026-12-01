@@ -1472,8 +1472,8 @@ end
 ## 6. Notes d'intégration pour Claude Code (`src/client/`)
 
 ### 6.1 Séquence de démarrage recommandée
-1. Connecter d'abord les écouteurs `OnClientEvent` (`ProfileUpdated`, `StarSpawned`, `StarDespawned`, `WeatherChanged`, `RareDiscoveryAnnounced`, `PlayerAuraChanged`, `DailyQuestUpdated`, `IndexMilestoneUnlocked`, `PlayerTitleChanged`, `PlayerCompanionChanged`, `GlobalAnnouncement`, `MonetizationUpdated`, `ActiveBoostsUpdated`, `TradeInviteReceived`, `TradeStateChanged`, `TutorialUpdated`).
-2. Appeler en parallèle `GetPlayerProfile:InvokeServer()`, `GetWorldState:InvokeServer()`, `GetMonetizationState:InvokeServer()`, `GetDailyLoginState:InvokeServer()`, `GetTutorialState:InvokeServer()` et (optionnellement) `GetSocialRoster:InvokeServer()` / `GetLeaderboards:InvokeServer()`.
+1. Connecter d'abord les écouteurs `OnClientEvent` (`ProfileUpdated`, `StarSpawned`, `StarDespawned`, `WeatherChanged`, `RareDiscoveryAnnounced`, `PlayerAuraChanged`, `DailyQuestUpdated`, `IndexMilestoneUnlocked`, `PlayerTitleChanged`, `PlayerCompanionChanged`, `GlobalAnnouncement`, `MonetizationUpdated`, `ActiveBoostsUpdated`, `TradeInviteReceived`, `TradeStateChanged`, `TutorialUpdated`, `ForgeCompleted`, `AfkRewardTick`, `RitualStateChanged`, `BadgeUnlocked`).
+2. Appeler en parallèle `GetPlayerProfile:InvokeServer()`, `GetWorldState:InvokeServer()`, `GetMonetizationState:InvokeServer()`, `GetDailyLoginState:InvokeServer()`, `GetTutorialState:InvokeServer()`, `GetForgeCatalog:InvokeServer()`, `GetRitualState:InvokeServer()` et (optionnellement) `GetSocialRoster:InvokeServer()` / `GetLeaderboards:InvokeServer()`.
 3. Hydrater l'état client (HUD, inventaire et capacité effective `EffectiveMaxInventory`, équipement, quêtes journalières, paliers d'Index, titres, compagnon, Gamepasses / Auto-Roll / Bonus d'amis, Daily Login 7 jours, boosts temporaires actifs, tutoriel d'onboarding 3 étapes, météo courante, étoiles déjà actives dans `WorldStateData.ActiveStars`).
 4. Parcourir `Players:GetPlayers()` et lire `player:GetAttribute("EquippedAura")`, `player:GetAttribute("EquippedCompanion")` ainsi que `player:GetAttribute("EquippedTitle")` (ou utiliser le résultat de `GetSocialRoster`) pour afficher immédiatement les auras, compagnons et titres des joueurs déjà présents.
 
@@ -1540,3 +1540,34 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
 | **Monétisation & Amis** | Affiche le catalogue Robux depuis `Config`, appelle `RequestPromptPurchase`, affiche le badge Bonus d'Amis et l'état Auto-Roll. | Valide `MarketplaceService` (`ProcessReceipt` idempotent, `UserOwnsGamePassAsync`), calcule le bonus d'amis, applique le rate-limiting global et met en file les météos serveur. |
 | **Trading & Lancement** | Affiche invitations, fenêtre d'échange bilatérale, compte à rebours `confirmUnlockAt`, badges Groupe & Semaine de Lancement. | Verrouille les `EntryId`, applique la double validation + délai 2 s, exécute l'échange atomique sans modifier le Codex, sauvegarde immédiatement les 2 profils, attribue les bonus Groupe/Lancement. |
 | **Tutoriel d'Onboarding** | Affiche le bandeau/checklist 3 étapes depuis `Config.Tutorial`, le bouton « Passer » (`RequestSkipTutorial`) et les célébrations sur `TutorialUpdated`. | Suit de façon autoritaire les 3 jalons (`FirstCatch`, `FirstGacha`, `FirstEquipAura`), persiste `profile.Tutorial`, réplique `TutorialCompleted`/`TutorialCurrentStep` et crédite la récompense unique de `150` Stardust. |
+| **Forge, Zone AFK, Rituel & Badges (V5)** | Affiche la Forge Stellaire, le widget Feu du Crépuscule (`RequestAfkTeleport`), la jauge coopérative et les toasts de badges ; anime les POIs 3D via `CollectionService`. | Exécute les forges de façon atomique (`StarForgeManager`), verse les ticks AFK plafonnés (`AfkZoneManager`), orchestre la jauge coopérative (`RitualEventManager`) et attribue les badges (`BadgeManager`). |
+
+### 6.4 Tags `CollectionService` 3D & Auto-mount `AstreiaAssets`
+
+#### Tags `CollectionService` utilisés pour les POIs 3D
+
+Ces 4 tags garantissent le découplage entre la construction du monde (`src/world/`) et les animations/interactions locales (`src/client/WorldPOIs.client.luau`), aussi bien pour la géométrie procédurale que pour les modèles 3D importés :
+
+| Tag `CollectionService` | Posé par | Cible | Rôle côté Client (`WorldPOIs.client.luau` / rendu) |
+| --- | --- | --- | --- |
+| `AstreiaForgeAnvil` | `SocialHubBuilder.luau` | `Model` de la Forge Stellaire (`StarForgeAnvil`) | Anime le flottement/rotation de `ForgePrism` et déclenche un flash lumineux sur `ForgeCompleted`. |
+| `AstreiaForgePrompt` | `SocialHubBuilder.luau` | `ProximityPrompt` de la Forge Stellaire | Déclenche l'ouverture du panneau Forge Stellaire (touche `E` / bouton manette `X`). |
+| `AstreiaRitualAltar` | `SocialHubBuilder.luau` | `Model` de l'Autel du Rituel Coopératif (`RitualAltar`) | Anime `RitualCrystal`, `RitualRing1`, `RitualRing2`, le faisceau lumineux et met à jour `StatusLabel` sur `RitualStateChanged`. |
+| `AstreiaTelescope` | `MapBuilder.luau` | `Model` du Télescope de l'Observatoire (`Telescope`) | Identifie le télescope de l'Observatoire (supporte l'attribut optionnel `YawDegrees: number` sur le modèle source importé). |
+
+#### Noms d'auto-mount dans `ReplicatedStorage.AstreiaAssets`
+
+`AssetModels.TryCloneImported(assetName)` recherche automatiquement chaque modèle (récursivement) dans `ReplicatedStorage.AstreiaAssets` (et en secours côté serveur dans `ServerStorage.AstreiaAssets`, ainsi que dans les conteneurs legacy `AstreiaMeshes` et `AstreiaWorld`). Tout modèle absent bascule silencieusement sur son équivalent procédural :
+
+| Nom exact dans `ReplicatedStorage.AstreiaAssets` | Usage | Priorité / Détails d'auto-mount |
+| --- | --- | --- |
+| `AstreiaCompanion_<StarId>` | Compagnon 3D dédié à une étoile précise | **Prioritaire** sur `AstreiaCompanion` (préserve les matériaux/couleurs propres au modèle). 10 `StarId` valides : `DawnSpark`, `TwilightMote`, `VesperaTear`, `NimbusWhisper`, `BorealShard`, `SolsticeFlame`, `NebulaVeil`, `EclipseCrown`, `AstralSovereign`, `AstreiaHeart`. |
+| `AstreiaCompanion` | Compagnon 3D générique | Utilisé si aucun `AstreiaCompanion_<StarId>` n'existe pour l'étoile équipée (teinté selon `Config.StarsById[starId]`). |
+| `AstreiaLantern` | Lanterne équipée | Remplace la lanterne procédurale (`AssetModels.BuildLantern`). |
+| `AstreiaNet_T1_Osier` | Filet Tier 1 (`StarterNet`) | Remplace le filet procédural Tier 1 (`AssetModels.BuildNet`). |
+| `AstreiaNet_T2_Soie` | Filet Tier 2 (`SilkweaveNet`) | Remplace le filet procédural Tier 2 (`AssetModels.BuildNet`). |
+| `AstreiaNet_T3_Aurore` | Filet Tier 3 (`AuroraNet` & `AstreiaNet`) | Remplace les filets procéduraux Tier 3/4 (`AssetModels.BuildNet`). |
+| `AstreiaTelescope` | Télescope de l'Observatoire | Remplace le télescope procédural dans `MapBuilder.luau` (tagué `AstreiaTelescope` ; ajoute une lumière sur la pièce `Lens*` si présente). |
+| `AstreiaForgeAnvil` | Enclume de la Forge Stellaire *(optionnel)* | Remplace le socle/enclume dans `SocialHubBuilder.luau` (tagué `AstreiaForgeAnvil` ; conserve ou réattache `AstreiaForgePrompt`, `ForgePrism` et le billboard). |
+| `AstreiaRitualAltar` | Autel du Rituel Coopératif *(optionnel)* | Remplace le podium dans `SocialHubBuilder.luau` (tagué `AstreiaRitualAltar` ; conserve ou réattache `RitualCrystal`, `RitualRing1`, `RitualRing2` et `StatusLabel`). |
+

@@ -52,7 +52,7 @@ fi
 # 3. Remotes wiring & NetworkContract coverage
 section "3. Audit des Remotes & NetworkContract.md"
 REMOTE_REPORT="$(python3 - <<'PY'
-import json, pathlib, re
+import json, pathlib
 
 project = json.loads(pathlib.Path("default.project.json").read_text(encoding="utf-8"))
 remotes = project["tree"]["ReplicatedStorage"]["Remotes"]
@@ -64,13 +64,19 @@ server_blob = "\n".join(
     p.read_text(encoding="utf-8", errors="ignore")
     for p in sorted(pathlib.Path("src/server").rglob("*.luau"))
 )
+client_blob = "\n".join(
+    p.read_text(encoding="utf-8", errors="ignore")
+    for p in sorted(pathlib.Path("src/client").rglob("*.luau"))
+)
 contract_blob = pathlib.Path("src/shared/NetworkContract.md").read_text(encoding="utf-8")
 
 missing_server = [r for r in remote_names if f'"{r}"' not in server_blob]
+missing_client = [r for r in remote_names if f'"{r}"' not in client_blob]
 missing_contract = [r for r in remote_names if r not in contract_blob]
 
 print(f"TOTAL={len(remote_names)} FN={fn_count} EV={ev_count}")
 print("MISSING_SERVER=" + ",".join(missing_server))
+print("MISSING_CLIENT=" + ",".join(missing_client))
 print("MISSING_CONTRACT=" + ",".join(missing_contract))
 PY
 )"
@@ -82,6 +88,12 @@ if [[ -z "$MISSING_SERVER" ]]; then
 	pass "Tous les $TOTAL remotes sont branchés dans src/server/"
 else
 	fail "Remotes non référencés dans src/server/ : $MISSING_SERVER"
+fi
+
+if [[ -z "$MISSING_CLIENT" ]]; then
+	pass "Tous les $TOTAL remotes sont branchés dans src/client/"
+else
+	fail "Remotes non référencés dans src/client/ : $MISSING_CLIENT"
 fi
 
 if [[ -z "$MISSING_CONTRACT" ]]; then
@@ -100,16 +112,79 @@ bad_glyphs = []
 glyph_re = re.compile(r"[✦✧★☆☄✨🔥⭐]")
 cast_re = re.compile(r"::[^(),;\n]+::")
 
+def strip_luau_comments(source: str) -> str:
+    """Strip Luau line (--...) and block (--[=*[...]=*]) comments while preserving newlines and string literals."""
+    out = []
+    i = 0
+    n = len(source)
+    while i < n:
+        ch = source[i]
+        # Quoted / interpolated string literal
+        if ch in ('"', "'", "`"):
+            quote = ch
+            out.append(ch)
+            i += 1
+            while i < n:
+                c = source[i]
+                out.append(c)
+                i += 1
+                if c == "\\" and i < n:
+                    out.append(source[i])
+                    i += 1
+                elif c == quote:
+                    break
+            continue
+        # Long string literal [=*[ ... ]=*]
+        if ch == "[":
+            m = re.match(r"\[(=*)\[", source[i:])
+            if m:
+                eqs = m.group(1)
+                close_tok = "]" + eqs + "]"
+                end_idx = source.find(close_tok, i + len(m.group(0)))
+                if end_idx == -1:
+                    out.append(source[i:])
+                    break
+                end_idx += len(close_tok)
+                out.append(source[i:end_idx])
+                i = end_idx
+                continue
+        # Comment (block or single-line)
+        if ch == "-" and i + 1 < n and source[i + 1] == "-":
+            m = re.match(r"--\[(=*)\[", source[i:])
+            if m:
+                eqs = m.group(1)
+                close_tok = "]" + eqs + "]"
+                end_idx = source.find(close_tok, i + len(m.group(0)))
+                if end_idx == -1:
+                    comment_slice = source[i:]
+                    out.append("\n" * comment_slice.count("\n"))
+                    break
+                end_idx += len(close_tok)
+                comment_slice = source[i:end_idx]
+                out.append("\n" * comment_slice.count("\n"))
+                i = end_idx
+                continue
+            # Single-line comment
+            nl = source.find("\n", i + 2)
+            if nl == -1:
+                break
+            out.append("\n")
+            i = nl + 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
 for folder in ("src/server", "src/shared", "src/client", "src/world"):
     root = pathlib.Path(folder)
     if not root.exists():
         continue
     for path in sorted(root.rglob("*.luau")):
-        for idx, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), start=1):
-            code = line.split("--", 1)[0]
+        cleaned = strip_luau_comments(path.read_text(encoding="utf-8", errors="ignore"))
+        for idx, code in enumerate(cleaned.splitlines(), start=1):
             if cast_re.search(code):
                 bad_casts.append(f"{path}:{idx}")
-            if folder in ("src/server", "src/shared") and glyph_re.search(code):
+            if glyph_re.search(code):
                 bad_glyphs.append(f"{path}:{idx}")
 
 print("BAD_CASTS=" + ",".join(bad_casts))
@@ -125,7 +200,7 @@ else
 fi
 
 if [[ -z "$BAD_GLYPHS" ]]; then
-	pass "0 glyphe Unicode exotique (boîtes Gotham) dans src/server/ et src/shared/"
+	pass "0 glyphe Unicode exotique (boîtes Gotham) hors commentaires dans tout src/ (server, shared, client, world)"
 else
 	fail "Glyphes Unicode exotiques détectés : $BAD_GLYPHS"
 fi

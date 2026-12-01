@@ -407,7 +407,8 @@ end
 Players.PlayerAdded:Connect(function(player: Player)
 	onServerPopulationChanged(player)
 end)
-Players.PlayerRemoving:Connect(function()
+Players.PlayerRemoving:Connect(function(player: Player)
+	contributionsByUserId[player.UserId] = nil
 	task.defer(onServerPopulationChanged, nil)
 end)
 

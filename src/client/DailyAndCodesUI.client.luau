@@ -1093,21 +1093,8 @@ end
 -- Open / close
 -- ============================================================================
 
-local blur: BlurEffect? = nil
-local function setBlur(on: boolean, instant: boolean?)
-	local camera = Workspace.CurrentCamera
-	if not camera then
-		return
-	end
-	if not blur or blur.Parent ~= camera then
-		blur = create("BlurEffect", { Name = "AstreiaDailyBlur", Size = 0, Parent = camera })
-	end
-	local b = blur :: BlurEffect
-	if instant then
-		b.Size = if on then 10 else 0
-	else
-		UIUtil.tween(b, Theme.Motion.Normal, { Size = if on then 10 else 0 })
-	end
+local function setBlur(on: boolean)
+	UIBus.SetModalBlur("DailyLogin", on, 10)
 end
 
 
@@ -1150,14 +1137,14 @@ close = function(instant: boolean?)
 	if not isOpen then
 		if instant and screenGui.Enabled then
 			screenGui.Enabled = false
-			setBlur(false, true)
+			setBlur(false)
 		end
 		return
 	end
 	isOpen = false
 	codeBox:ReleaseFocus()
 	if instant then
-		setBlur(false, true)
+		setBlur(false)
 		backdrop.BackgroundTransparency = 1
 		screenGui.Enabled = false
 	else

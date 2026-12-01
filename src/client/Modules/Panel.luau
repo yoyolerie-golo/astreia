@@ -12,7 +12,6 @@
 ]]
 
 local Players = game:GetService("Players")
-local Workspace = game:GetService("Workspace")
 
 local Theme = require(script.Parent.Theme)
 local UIUtil = require(script.Parent.UIUtil)
@@ -52,7 +51,6 @@ local Panel = {}
 local registry: { [string]: Panel } = {}
 local closeInstantRegistry: { [string]: () -> () } = {}
 local canvas: Frame? = nil
-local blur: BlurEffect? = nil
 
 local function ensureCanvas(): Frame
 	if canvas and canvas.Parent then
@@ -73,14 +71,7 @@ local function ensureCanvas(): Frame
 end
 
 local function setBlur(active: boolean)
-	local camera = Workspace.CurrentCamera
-	if not camera then
-		return
-	end
-	if not blur or blur.Parent ~= camera then
-		blur = create("BlurEffect", { Name = "AstreiaPanelBlur", Size = 0, Parent = camera })
-	end
-	UIUtil.tween(blur :: BlurEffect, Theme.Motion.Normal, { Size = if active then BLUR_SIZE else 0 })
+	UIBus.SetModalBlur("Panel", active, BLUR_SIZE)
 end
 
 local function anyOpen(): boolean

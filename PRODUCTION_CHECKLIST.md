@@ -1,10 +1,12 @@
-# ASTREIA — Checklist de Mise en Production Roblox (V5 Launch-Ready)
+# ASTREIA — Checklist de Mise en Production Roblox (V5 Production-Ready)
 
-Ce guide centralise **tous les identifiants, badges, assets audio/3D et vérifications** restants à remplir avant la publication publique sur Roblox (**Arch Linux + Vinegar + Rojo**).
+Ce guide centralise **tous les identifiants, badges, assets audio/3D et vérifications** restants à remplir sur la branche **`feat/production-assets`** avant la publication publique sur Roblox (**Arch Linux + Vinegar + Rojo**).
 
+> **État technique V5 vérifié :** **54 Remotes** (`33 RemoteFunctions` + `21 RemoteEvents`), **100 % câblés Serveur (`src/server/`) & Client (`src/client/`)** et documentés dans [`src/shared/NetworkContract.md`](./src/shared/NetworkContract.md).
+>
 > **Vérification automatique en 1 commande :**
 > ```bash
-> ./scripts/prelaunch-audit.sh          # Vérifie JSON, build Rojo, 53 remotes, casts Luau, glyphes & liste les TODOs
+> ./scripts/prelaunch-audit.sh          # Vérifie JSON, build Rojo, 54 remotes (Serveur + Client + Contrat), casts Luau, glyphes & liste les TODOs
 > ./scripts/prelaunch-audit.sh --strict # Échoue tant qu'un ID Robux, BadgeId, GroupId ou slot audio reste vide
 > ```
 
@@ -104,15 +106,42 @@ Les 22 slots ci-dessous valent actuellement `""` (silencieusement ignorés tant 
 
 ---
 
-## 4. Modèles 3D Blender & Map (`assets/blender/export/` & `src/world/`)
+## 4. Modèles 3D Blender & Auto-mount (`ReplicatedStorage.AstreiaAssets`)
 
-- **6 modèles Blender `.fbx`** prêts pour **View -> Asset Manager -> Bulk Import** dans Roblox Studio :
-  1. `AstreiaCompanion.fbx`
-  2. `AstreiaLantern.fbx`
-  3. `AstreiaNet_T1_Osier.fbx`
-  4. `AstreiaNet_T2_Soie.fbx`
-  5. `AstreiaNet_T3_Aurore.fbx`
-  6. `AstreiaTelescope.fbx`
+Le pipeline `AssetModels.TryCloneImported` détecte automatiquement tout `Model` (ou `BasePart`) placé dans un dossier **`ReplicatedStorage.AstreiaAssets`** créé dans Roblox Studio (recherche récursive ; repli automatique sur la géométrie procédurale pour tout modèle absent).
+
+### A. 6 modèles Blender `.fbx` existants dans `assets/blender/export/`
+Prêts pour **View -> Asset Manager -> Bulk Import** dans Roblox Studio, puis à placer dans `ReplicatedStorage.AstreiaAssets` en conservant exactement leur nom :
+1. `AstreiaCompanion.fbx` -> `AstreiaCompanion` *(compagnon générique de repli)*
+2. `AstreiaLantern.fbx` -> `AstreiaLantern` *(lanterne d'équipement)*
+3. `AstreiaNet_T1_Osier.fbx` -> `AstreiaNet_T1_Osier` *(filet Tier 1 — `StarterNet`)*
+4. `AstreiaNet_T2_Soie.fbx` -> `AstreiaNet_T2_Soie` *(filet Tier 2 — `SilkweaveNet`)*
+5. `AstreiaNet_T3_Aurore.fbx` -> `AstreiaNet_T3_Aurore` *(filets Tier 3/4 — `AuroraNet` & `AstreiaNet`)*
+6. `AstreiaTelescope.fbx` -> `AstreiaTelescope` *(télescope de l'Observatoire, tagué `AstreiaTelescope`)*
+
+### B. Guide plug-and-play — Pack `compagnons_astreia.zip` (hors Git)
+Les archives lourdes (`*.zip`, `*.rar`, `*.7z`, `*.blend1`, `*.blend2`) sont volontairement ignorées par `.gitignore` pour garder le dépôt léger. Pour intégrer les 10 compagnons uniques de `compagnons_astreia.zip` sans toucher au code :
+1. Décompresse `compagnons_astreia.zip` localement (en dehors du suivi Git) puis importe les meshes dans Roblox Studio via **Asset Manager -> Bulk Import** (ou **Import 3D**).
+2. Crée un dossier `Folder` nommé **`AstreiaAssets`** directement dans **`ReplicatedStorage`** (si ce n'est pas déjà fait).
+3. Place chaque modèle compagnon dans **`ReplicatedStorage.AstreiaAssets`** en le nommant exactement **`AstreiaCompanion_<StarId>`** (chaque modèle dédié est **prioritaire** sur `AstreiaCompanion` et conserve ses couleurs/textures propres) :
+
+| # | `StarId` | Nom exact dans `ReplicatedStorage.AstreiaAssets` | Nom affiché | Rareté |
+| --- | --- | --- | --- | --- |
+| 1 | `DawnSpark` | `AstreiaCompanion_DawnSpark` | Éclat d'Aube | Common |
+| 2 | `TwilightMote` | `AstreiaCompanion_TwilightMote` | Luciole du Crépuscule | Common |
+| 3 | `VesperaTear` | `AstreiaCompanion_VesperaTear` | Larme de Vespéra | Uncommon |
+| 4 | `NimbusWhisper` | `AstreiaCompanion_NimbusWhisper` | Souffle de Nimbus | Uncommon |
+| 5 | `BorealShard` | `AstreiaCompanion_BorealShard` | Éclat Boréal | Rare |
+| 6 | `SolsticeFlame` | `AstreiaCompanion_SolsticeFlame` | Flamme du Solstice | Rare |
+| 7 | `NebulaVeil` | `AstreiaCompanion_NebulaVeil` | Voile de Nébuleuse | Epic |
+| 8 | `EclipseCrown` | `AstreiaCompanion_EclipseCrown` | Couronne d'Éclipse | Epic |
+| 9 | `AstralSovereign` | `AstreiaCompanion_AstralSovereign` | Souveraine Astrale | Legendary |
+| 10 | `AstreiaHeart` | `AstreiaCompanion_AstreiaHeart` | Cœur d'Astreia | Mythic |
+
+### C. POIs 3D optionnels (`AstreiaForgeAnvil` & `AstreiaRitualAltar`) & Map (`src/world/`)
+- **POIs optionnels dans `ReplicatedStorage.AstreiaAssets`** :
+  - **`AstreiaForgeAnvil`** : remplace automatiquement l'enclume procédurale de la Forge Stellaire (`SocialHubBuilder.luau`), conserve le tag `AstreiaForgeAnvil` et réattache automatiquement `AstreiaForgePrompt`, `ForgePrism` et le billboard.
+  - **`AstreiaRitualAltar`** : remplace automatiquement le podium de l'Autel du Rituel Coopératif (`SocialHubBuilder.luau`), conserve le tag `AstreiaRitualAltar` et réattache automatiquement `RitualCrystal`, `RitualRing1`, `RitualRing2` et `StatusLabel`.
 - **Map 3D & Monolithes (`src/world/`)** : mappée automatiquement sur `ReplicatedStorage.AstreiaWorld`. L'ancienne stèle 3D de `LeaderboardBoard.server.luau` est automatiquement désactivée au profit des 3 monolithes `HubMonoliths` tout en conservant les `OrderedDataStore` et `GetLeaderboards` actifs.
 
 ---
@@ -134,9 +163,9 @@ Les 22 slots ci-dessous valent actuellement `""` (silencieusement ignorés tant 
 
 ---
 
-## 6. Commandes de Test Studio V3/V4 & Clips TikTok (`AdminCommands.server.luau`)
+## 6. Commandes de Test Studio V3/V5 & Clips TikTok (`AdminCommands.server.luau`)
 
-### Test rapide V3/V4 dans Roblox Studio (`Play Solo`)
+### Test rapide V3 & V5 dans Roblox Studio (`Play Solo`)
 Exclusivement actif en Studio (`RunService:IsStudio()`) :
 - `/testv3` *(ou `/testv3 all`)* — Enchaîne automatiquement :
   1. Reset du **Daily Login 7J** (réclamable immédiatement),
@@ -146,6 +175,12 @@ Exclusivement actif en Studio (`RunService:IsStudio()`) :
 - `/testv3 mythic` — Déclenche uniquement la cinématique Mythique + bannière globale.
 - `/testv3 daily` — Réinitialise uniquement le timer Daily Login 7J.
 - `/testv3 tutorial` — Réinitialise le tutoriel 3 étapes à `0/3`.
+- **`/testv5 [all|forge|afk|ritual|badge]`** — Suite de test V5 clé-en-main :
+  - `/testv5` *(ou `/testv5 all`)* — Enchaîne automatiquement : à `t = 0 s` kit d'étoiles & Stardust pour la **Forge Stellaire** + toast **Badge** (`ForgeMaster`), à `t = 1.5 s` déclenchement du **Rituel Coopératif** (*Bénédiction Cosmique x4 Chance*), à `t = 3.0 s` simulation d'un **tick Zone AFK** (*Feu du Crépuscule*).
+  - `/testv5 forge` — Crédite un kit d'ingrédients de test pour tester la Forge Stellaire.
+  - `/testv5 afk` — Simule immédiatement un tick `AfkRewardTick` du Feu du Crépuscule.
+  - `/testv5 ritual` — Déclenche immédiatement la *Bénédiction Cosmique* (`x4` Chance, 3 min).
+  - `/testv5 badge` — Émet un événement de démonstration `BadgeUnlocked` (`ForgeMaster`).
 
 ### Commandes Admin Live & Clips TikTok (Studio + Serveur Live pour `CreatorId` & `Config.AdminUserIds`)
 - `/admindrop AstreiaHeart Celestial Gacha` — Cinématique Mythique + bannière globale sur commande.
@@ -163,6 +198,6 @@ Exclusivement actif en Studio (`RunService:IsStudio()`) :
 
 ## 7. Sécurité & Anti-Cheat Production
 
-- `StudioDevCommands.server.luau` et `/testv3` sont strictement verrouillés sur `RunService:IsStudio()`.
-- Tous les **53 remotes** (`32 RemoteFunctions` + `21 RemoteEvents`) sont protégés côté serveur par `SecurityGuard` (rate-limiting global & par remote, validation stricte de types/longueurs/distances/durées) et par l'autorité serveur complète.
+- `StudioDevCommands.server.luau`, `/testv3` et `/testv5` sont strictement verrouillés sur `RunService:IsStudio()`.
+- Tous les **54 remotes** (`33 RemoteFunctions` + `21 RemoteEvents`), **100 % câblés Serveur (`src/server/`) & Client (`src/client/`)**, sont protégés côté serveur par `SecurityGuard` (rate-limiting global & par remote, validation stricte de types/longueurs/distances/durées) et par l'autorité serveur complète.
 - Le Trading (`TradeManager.server.luau`) verrouille les items pendant l'échange, impose une double validation avec délai de sécurité de 2 s, effectue un swap atomique synchrone et force une double sauvegarde immédiate (`[ASTREIA.TradeAudit]`).

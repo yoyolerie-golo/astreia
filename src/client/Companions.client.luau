@@ -128,6 +128,19 @@ local function remove(player: Player)
 	end
 end
 
+local function createSpirit(player: Player, equippedStarId: string?): any?
+	if not (AssetModels and AssetModels.CreateCompanion) then
+		return nil
+	end
+	local main, accent = colorsFor(player)
+	local ok, spirit = pcall(AssetModels.CreateCompanion, main, accent, folder, equippedStarId)
+	if ok and spirit then
+		spirit.Model.Name = "Companion_" .. player.Name
+		return spirit
+	end
+	return nil
+end
+
 local function refreshStar(player: Player)
 	local entry = entries[player]
 	if not entry then
@@ -145,9 +158,13 @@ local function refreshStar(player: Player)
 	if id then
 		entry.star = buildStar(id)
 	end
+	-- Recreate the companion model so per-star AstreiaCompanion_<StarId> assets
+	-- mount/unmount automatically when EquippedCompanion changes.
 	if entry.spirit then
-		entry.spirit.SetColors(colorsFor(player))
+		pcall(entry.spirit.Destroy)
+		entry.spirit = nil
 	end
+	entry.spirit = createSpirit(player, id)
 end
 
 local function spawnFor(player: Player)
@@ -155,17 +172,14 @@ local function spawnFor(player: Player)
 	if not player.Character then
 		return
 	end
-	local entry: Entry = { spirit = nil, star = nil, starId = nil, phase = math.random() * math.pi * 2 }
-	if AssetModels and AssetModels.CreateCompanion then
-		local main, accent = colorsFor(player)
-		local ok, spirit = pcall(AssetModels.CreateCompanion, main, accent, folder)
-		if ok and spirit then
-			spirit.Model.Name = "Companion_" .. player.Name
-			entry.spirit = spirit
-		end
-	end
+	local equippedStarId = companionId(player)
+	local entry: Entry = {
+		spirit = createSpirit(player, equippedStarId),
+		star = if equippedStarId then buildStar(equippedStarId) else nil,
+		starId = equippedStarId,
+		phase = math.random() * math.pi * 2,
+	}
 	entries[player] = entry
-	refreshStar(player)
 end
 
 local function watch(player: Player)

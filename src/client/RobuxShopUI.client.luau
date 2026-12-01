@@ -20,7 +20,6 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
-local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config")) :: any
@@ -890,34 +889,21 @@ end)
 -- ============================================================================
 
 local isOpen = false
-local blur: BlurEffect? = nil
-local function setBlur(on: boolean, instant: boolean?)
-	local camera = Workspace.CurrentCamera
-	if not camera then
-		return
-	end
-	if not blur or blur.Parent ~= camera then
-		blur = create("BlurEffect", { Name = "AstreiaRobuxBlur", Size = 0, Parent = camera })
-	end
-	local b = blur :: BlurEffect
-	if instant then
-		b.Size = if on then 10 else 0
-	else
-		UIUtil.tween(b, Theme.Motion.Normal, { Size = if on then 10 else 0 })
-	end
+local function setBlur(on: boolean)
+	UIBus.SetModalBlur("RobuxShop", on, 10)
 end
 
 local function close(instant: boolean?)
 	if not isOpen then
 		if instant and screenGui.Enabled then
 			screenGui.Enabled = false
-			setBlur(false, true)
+			setBlur(false)
 		end
 		return
 	end
 	isOpen = false
 	if instant then
-		setBlur(false, true)
+		setBlur(false)
 		backdrop.BackgroundTransparency = 1
 		screenGui.Enabled = false
 	else
