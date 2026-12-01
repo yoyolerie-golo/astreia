@@ -1,0 +1,436 @@
+{
+  "aura": "Petales de la Lune de Sang",
+  "prefix": "BloodPetals",
+  "axes_note": "FBX exported with axis_forward=-Z, axis_up=Y (Blender X,Y,Z -> Roblox X,Z,-Y; Blender +Z is Roblox +Y up).",
+  "textures": {
+    "BloodPetalsPetalMap.png": {
+      "size": [
+        512,
+        1024
+      ],
+      "usage": "Lotus & flying petal luminous skin map (V=0 base, V=1 tip)"
+    },
+    "BloodPetalsMoonMap.png": {
+      "size": [
+        1024,
+        512
+      ],
+      "usage": "Equirectangular lunar maria/crater/terminator map (tinted crimson)"
+    }
+  },
+  "meshes": {
+    "BloodPetalsLotusOuter": {
+      "triangles": 1766,
+      "native_size_blender_xyz": [
+        3.011,
+        6.5226,
+        1.2376
+      ],
+      "native_size_roblox_xyz": [
+        3.011,
+        1.2376,
+        6.5226
+      ],
+      "bbox_min_blender": [
+        -1.5055,
+        -0.0226,
+        -0.4176
+      ],
+      "bbox_max_blender": [
+        1.5055,
+        6.5,
+        0.82
+      ],
+      "role": "skin",
+      "orientation": {
+        "length_roblox": "-Z",
+        "width_roblox": "+-X",
+        "up_roblox": "+Y",
+        "cup_opens_roblox": "+Y"
+      },
+      "origin": "petal base pivot (0, 0, 0)",
+      "uv_layout": "base at V=0, tip at V=1, fills [0,1]x[0,1]"
+    },
+    "BloodPetalsLotusOuterInlay": {
+      "triangles": 2472,
+      "native_size_blender_xyz": [
+        3.0752,
+        6.5672,
+        1.3083
+      ],
+      "native_size_roblox_xyz": [
+        3.0752,
+        1.3083,
+        6.5672
+      ],
+      "bbox_min_blender": [
+        -1.5376,
+        -0.0427,
+        -0.4624
+      ],
+      "bbox_max_blender": [
+        1.5376,
+        6.5245,
+        0.8459
+      ],
+      "role": "inlay",
+      "orientation": {
+        "length_roblox": "-Z",
+        "width_roblox": "+-X",
+        "up_roblox": "+Y"
+      },
+      "origin": "petal base pivot (0, 0, 0), identical to skin"
+    },
+    "BloodPetalsLotusMid": {
+      "triangles": 1438,
+      "native_size_blender_xyz": [
+        2.407,
+        5.0223,
+        1.0311
+      ],
+      "native_size_roblox_xyz": [
+        2.407,
+        1.0311,
+        5.0223
+      ],
+      "bbox_min_blender": [
+        -1.2035,
+        -0.0223,
+        -0.3111
+      ],
+      "bbox_max_blender": [
+        1.2035,
+        5.0,
+        0.72
+      ],
+      "role": "skin",
+      "orientation": {
+        "length_roblox": "-Z",
+        "width_roblox": "+-X",
+        "up_roblox": "+Y",
+        "cup_opens_roblox": "+Y"
+      },
+      "origin": "petal base pivot (0, 0, 0)",
+      "uv_layout": "base at V=0, tip at V=1, fills [0,1]x[0,1]"
+    },
+    "BloodPetalsLotusMidInlay": {
+      "triangles": 2008,
+      "native_size_blender_xyz": [
+        2.47,
+        5.0582,
+        1.0933
+      ],
+      "native_size_roblox_xyz": [
+        2.47,
+        1.0933,
+        5.0582
+      ],
+      "bbox_min_blender": [
+        -1.235,
+        -0.039,
+        -0.3529
+      ],
+      "bbox_max_blender": [
+        1.235,
+        5.0193,
+        0.7404
+      ],
+      "role": "inlay",
+      "orientation": {
+        "length_roblox": "-Z",
+        "width_roblox": "+-X",
+        "up_roblox": "+Y"
+      },
+      "origin": "petal base pivot (0, 0, 0), identical to skin"
+    },
+    "BloodPetalsLotusInner": {
+      "triangles": 1318,
+      "native_size_blender_xyz": [
+        1.797,
+        3.8209,
+        0.865
+      ],
+      "native_size_roblox_xyz": [
+        1.797,
+        0.865,
+        3.8209
+      ],
+      "bbox_min_blender": [
+        -0.8985,
+        -0.0209,
+        -0.225
+      ],
+      "bbox_max_blender": [
+        0.8985,
+        3.8,
+        0.64
+      ],
+      "role": "skin",
+      "orientation": {
+        "length_roblox": "-Z",
+        "width_roblox": "+-X",
+        "up_roblox": "+Y",
+        "cup_opens_roblox": "+Y"
+      },
+      "origin": "petal base pivot (0, 0, 0)",
+      "uv_layout": "base at V=0, tip at V=1, fills [0,1]x[0,1]"
+    },
+    "BloodPetalsLotusInnerInlay": {
+      "triangles": 2044,
+      "native_size_blender_xyz": [
+        1.8592,
+        3.8526,
+        0.9194
+      ],
+      "native_size_roblox_xyz": [
+        1.8592,
+        0.9194,
+        3.8526
+      ],
+      "bbox_min_blender": [
+        -0.9296,
+        -0.0353,
+        -0.263
+      ],
+      "bbox_max_blender": [
+        0.9296,
+        3.8173,
+        0.6564
+      ],
+      "role": "inlay",
+      "orientation": {
+        "length_roblox": "-Z",
+        "width_roblox": "+-X",
+        "up_roblox": "+Y"
+      },
+      "origin": "petal base pivot (0, 0, 0), identical to skin"
+    },
+    "BloodPetalsHeart": {
+      "triangles": 5588,
+      "native_size_blender_xyz": [
+        2.1563,
+        2.0492,
+        0.9441
+      ],
+      "native_size_roblox_xyz": [
+        2.1563,
+        0.9441,
+        2.0492
+      ],
+      "bbox_min_blender": [
+        -1.0559,
+        -1.0071,
+        0.0
+      ],
+      "bbox_max_blender": [
+        1.1003,
+        1.0421,
+        0.9441
+      ],
+      "role": "glowing_inlay",
+      "orientation": {
+        "flat_plane_roblox": "XZ",
+        "up_roblox": "+Y"
+      },
+      "origin": "disc bottom centre (0, 0, 0)"
+    },
+    "BloodPetalsPetal": {
+      "triangles": 988,
+      "native_size_blender_xyz": [
+        0.6342,
+        1.0,
+        0.2651
+      ],
+      "native_size_roblox_xyz": [
+        0.6342,
+        0.2651,
+        1.0
+      ],
+      "bbox_min_blender": [
+        -0.2887,
+        -0.5,
+        -0.0939
+      ],
+      "bbox_max_blender": [
+        0.3455,
+        0.5,
+        0.1712
+      ],
+      "role": "skin",
+      "orientation": {
+        "length_roblox": "-Z",
+        "width_roblox": "+-X",
+        "up_roblox": "+Y"
+      },
+      "origin": "petal centre (0, 0, 0)",
+      "uv_layout": "base at V=0, tip at V=1, fills [0,1]x[0,1]"
+    },
+    "BloodPetalsPetalInlay": {
+      "triangles": 1024,
+      "native_size_blender_xyz": [
+        0.674,
+        1.02,
+        0.3006
+      ],
+      "native_size_roblox_xyz": [
+        0.674,
+        0.3006,
+        1.02
+      ],
+      "bbox_min_blender": [
+        -0.3102,
+        -0.5048,
+        -0.1143
+      ],
+      "bbox_max_blender": [
+        0.3638,
+        0.5151,
+        0.1863
+      ],
+      "role": "inlay",
+      "orientation": {
+        "length_roblox": "-Z",
+        "width_roblox": "+-X",
+        "up_roblox": "+Y"
+      },
+      "origin": "petal centre (0, 0, 0), relief on both faces"
+    },
+    "BloodPetalsMoonShell": {
+      "triangles": 3968,
+      "native_size_blender_xyz": [
+        2.0,
+        2.0067,
+        2.0
+      ],
+      "native_size_roblox_xyz": [
+        2.0,
+        2.0,
+        2.0067
+      ],
+      "bbox_min_blender": [
+        -1.0,
+        -1.0018,
+        -1.0
+      ],
+      "bbox_max_blender": [
+        1.0,
+        1.0049,
+        1.0
+      ],
+      "role": "skin",
+      "native_radius": 1.0,
+      "recommended_game_scale": 4.5,
+      "orientation": {
+        "hero_face_roblox": "+Z",
+        "north_pole_roblox": "+Y",
+        "east_roblox": "+X"
+      },
+      "origin": "sphere centre (0, 0, 0)",
+      "uv_layout": "equirectangular matching BloodPetalsMoonMap.png"
+    },
+    "BloodPetalsMoonInlay": {
+      "triangles": 4512,
+      "native_size_blender_xyz": [
+        3.1715,
+        2.6711,
+        3.2315
+      ],
+      "native_size_roblox_xyz": [
+        3.1715,
+        3.2315,
+        2.6711
+      ],
+      "bbox_min_blender": [
+        -1.5858,
+        -1.3397,
+        -1.6058
+      ],
+      "bbox_max_blender": [
+        1.5858,
+        1.3314,
+        1.6258
+      ],
+      "role": "glowing_inlay",
+      "native_radius": 1.0,
+      "recommended_game_scale": 4.5,
+      "orientation": {
+        "hero_face_roblox": "+Z",
+        "north_pole_roblox": "+Y",
+        "east_roblox": "+X"
+      },
+      "origin": "sphere centre (0, 0, 0)"
+    }
+  },
+  "joints": {
+    "LotusOuterCrown": {
+      "count": 8,
+      "attach_radius_studs": 0.85,
+      "attach_height_roblox_y": 0.04,
+      "azimuth_spacing_deg": 45.0,
+      "azimuth_offset_deg": 0.0,
+      "pivot_axis_local": "+X (positive pitch lifts tip from -Z up toward +Y)",
+      "pitch_open_deg": 6.0,
+      "pitch_breathe_range_deg": [
+        3.0,
+        10.0
+      ],
+      "pitch_bud_deg": 52.0
+    },
+    "LotusMidCrown": {
+      "count": 8,
+      "attach_radius_studs": 0.78,
+      "attach_height_roblox_y": 0.06,
+      "azimuth_spacing_deg": 45.0,
+      "azimuth_offset_deg": 22.5,
+      "pivot_axis_local": "+X",
+      "pitch_open_deg": 35.0,
+      "pitch_breathe_range_deg": [
+        30.0,
+        40.0
+      ],
+      "pitch_bud_deg": 63.0
+    },
+    "LotusInnerCrown": {
+      "count": 6,
+      "attach_radius_studs": 0.7,
+      "attach_height_roblox_y": 0.08,
+      "azimuth_spacing_deg": 60.0,
+      "azimuth_offset_deg": 15.0,
+      "pivot_axis_local": "+X",
+      "pitch_open_deg": 65.0,
+      "pitch_breathe_range_deg": [
+        58.0,
+        70.0
+      ],
+      "pitch_bud_deg": 73.0
+    },
+    "Heart": {
+      "position_roblox": [
+        0.0,
+        0.02,
+        0.0
+      ],
+      "spin_axis_roblox": "+Y",
+      "recommended_spin_deg_per_sec": 6.0
+    },
+    "BloodMoon": {
+      "position_roblox": [
+        5.5,
+        18.0,
+        -7.2
+      ],
+      "scale": 4.5,
+      "diameter_studs": 9.0,
+      "spin_axis_roblox": "+Y",
+      "inlay_independent_roll_deg_range": [
+        -8.0,
+        8.0
+      ]
+    },
+    "FlyingPetals": {
+      "count": 26,
+      "origin": "centre (0,0,0) for free 3-axis tumble",
+      "path": "double helix rising from lotus (y=1.4, r=4.2) to Blood Moon (y=18.0, r=4.8)"
+    }
+  }
+}

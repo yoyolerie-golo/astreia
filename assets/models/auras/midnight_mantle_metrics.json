@@ -1,0 +1,421 @@
+{
+  "aura": "Manteau de Minuit (Midnight Mantle)",
+  "prefix": "MidnightMantle",
+  "coordinate_system": "Roblox: +X right, +Y up (ground=0, shoulders=4.3, head top=5.05), +Z back (-Z player forward). Exported from Blender with axis_forward='-Z', axis_up='Y' so Blender (X,Y,Z) -> Roblox (X,Z,-Y).",
+  "character_reference": {
+    "height_studs": 5.05,
+    "shoulder_height_studs": 4.3,
+    "shoulder_width_studs": 2.0
+  },
+  "textures": {
+    "MidnightMantleCloth.png": {
+      "resolution": [
+        1024,
+        1024
+      ],
+      "projection": "Shared continuous planar back UV across Yoke, Fall, and Train"
+    },
+    "MidnightMantleWingCloth.png": {
+      "resolution": [
+        512,
+        1024
+      ],
+      "projection": "Flat planar UV for Wing (symmetric on both faces)"
+    }
+  },
+  "joints": {
+    "Yoke": {
+      "parent": "Character UpperTorso / Shoulder Line",
+      "world_position_roblox": [
+        0.0,
+        4.3,
+        0.0
+      ],
+      "rest_rotation_deg_xyz": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angle_range_deg": {
+        "pitch_x": [
+          -5,
+          5
+        ],
+        "yaw_y": [
+          -5,
+          5
+        ],
+        "roll_z": [
+          -5,
+          5
+        ]
+      }
+    },
+    "WaistJoint_Fall": {
+      "parent": "Yoke",
+      "world_position_roblox": [
+        0.0,
+        2.58,
+        0.92
+      ],
+      "local_to_yoke_roblox": [
+        0.0,
+        -1.72,
+        0.92
+      ],
+      "rest_rotation_deg_xyz": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "signature_pose_rotation_deg_xyz": [
+        -12.0,
+        0.0,
+        0.0
+      ],
+      "angle_range_deg": {
+        "pitch_x": [
+          -18,
+          15
+        ],
+        "yaw_y": [
+          -10,
+          10
+        ],
+        "roll_z": [
+          -8,
+          8
+        ]
+      },
+      "overlap_studs": 0.8
+    },
+    "TrainJoint_Train": {
+      "parent": "Fall",
+      "world_position_roblox": [
+        0.0,
+        0.42,
+        3.05
+      ],
+      "local_to_fall_roblox": [
+        0.0,
+        -2.16,
+        2.13
+      ],
+      "rest_rotation_deg_xyz": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "signature_pose_rotation_deg_xyz": [
+        -12.0,
+        0.0,
+        0.0
+      ],
+      "angle_range_deg": {
+        "pitch_x": [
+          -18,
+          15
+        ],
+        "yaw_y": [
+          -12,
+          12
+        ],
+        "roll_z": [
+          -8,
+          8
+        ]
+      },
+      "overlap_studs": 0.8
+    },
+    "ShoulderJoint_WingRight": {
+      "parent": "Yoke",
+      "world_position_roblox": [
+        1.12,
+        4.24,
+        0.16
+      ],
+      "local_to_yoke_roblox": [
+        1.12,
+        -0.06,
+        0.16
+      ],
+      "rest_rotation_deg_yxz": {
+        "pitch_x": -64.0,
+        "yaw_y": 15.0,
+        "roll_z": 16.0
+      },
+      "signature_pose_rotation_deg_yxz": {
+        "pitch_x": -8.0,
+        "yaw_y": -14.0,
+        "roll_z": 98.0
+      },
+      "angle_range_deg": {
+        "roll_z_lift": [
+          12,
+          115
+        ],
+        "pitch_x": [
+          -70,
+          5
+        ],
+        "yaw_y": [
+          -25,
+          30
+        ]
+      },
+      "mirror_note": "Left wing uses the same FBX rotated 180 deg around local Y, then mirrored world angles (roll_z -> -roll_z, yaw_y -> -yaw_y, pitch_x unchanged)."
+    },
+    "ShoulderJoint_WingLeft": {
+      "parent": "Yoke",
+      "world_position_roblox": [
+        -1.12,
+        4.24,
+        0.16
+      ],
+      "local_to_yoke_roblox": [
+        -1.12,
+        -0.06,
+        0.16
+      ],
+      "mirror_local_rot_y_deg": 180.0,
+      "rest_rotation_deg_yxz": {
+        "pitch_x": -64.0,
+        "yaw_y": -15.0,
+        "roll_z": -16.0
+      },
+      "signature_pose_rotation_deg_yxz": {
+        "pitch_x": -8.0,
+        "yaw_y": 14.0,
+        "roll_z": -98.0
+      },
+      "angle_range_deg": {
+        "roll_z_lift": [
+          -115,
+          -12
+        ],
+        "pitch_x": [
+          -70,
+          5
+        ],
+        "yaw_y": [
+          -30,
+          25
+        ]
+      }
+    },
+    "Clasp": {
+      "parent": "Yoke",
+      "world_position_roblox": [
+        0.0,
+        4.04,
+        -0.54
+      ],
+      "local_to_yoke_roblox": [
+        0.0,
+        -0.26,
+        -0.54
+      ],
+      "rest_rotation_deg_xyz": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "Crown": {
+      "parent": "Character Head (floating above)",
+      "world_position_roblox": [
+        0.0,
+        5.95,
+        0.0
+      ],
+      "angle_range_deg": {
+        "yaw_y_spin": [
+          0,
+          360
+        ],
+        "bob_y_studs": [
+          -0.15,
+          0.9
+        ]
+      }
+    }
+  },
+  "meshes": {
+    "MidnightMantleYoke": {
+      "file": "MidnightMantleYoke.fbx",
+      "triangles": 5920,
+      "native_size_roblox_xyz": [
+        3.4391,
+        3.6846,
+        2.0366
+      ],
+      "bbox_center_roblox_xyz": [
+        0.0,
+        -0.4123,
+        0.4466
+      ],
+      "orientation_roblox": "+Z back, +Y up, +X right",
+      "origin": "middle of shoulder line (world 0, 4.30, 0)"
+    },
+    "MidnightMantleYokeInlay": {
+      "file": "MidnightMantleYokeInlay.fbx",
+      "triangles": 5934,
+      "native_size_roblox_xyz": [
+        3.4506,
+        3.6756,
+        2.11
+      ],
+      "bbox_center_roblox_xyz": [
+        0.0003,
+        -0.4052,
+        0.4706
+      ],
+      "orientation_roblox": "+Z back, +Y up, +X right",
+      "origin": "same origin as Yoke (world 0, 4.30, 0)"
+    },
+    "MidnightMantleFall": {
+      "file": "MidnightMantleFall.fbx",
+      "triangles": 4240,
+      "native_size_roblox_xyz": [
+        6.3952,
+        2.6503,
+        3.2672
+      ],
+      "bbox_center_roblox_xyz": [
+        0.0,
+        -0.9104,
+        1.251
+      ],
+      "orientation_roblox": "-Y/+Z drape length, +Y up, +X right",
+      "origin": "waist joint (world 0, 2.58, 0.92)"
+    },
+    "MidnightMantleFallInlay": {
+      "file": "MidnightMantleFallInlay.fbx",
+      "triangles": 6148,
+      "native_size_roblox_xyz": [
+        6.3692,
+        2.0506,
+        2.8877
+      ],
+      "bbox_center_roblox_xyz": [
+        0.0,
+        -1.0982,
+        1.4486
+      ],
+      "orientation_roblox": "-Y/+Z drape length, +Y up, +X right",
+      "origin": "same origin as Fall (world 0, 2.58, 0.92)"
+    },
+    "MidnightMantleTrain": {
+      "file": "MidnightMantleTrain.fbx",
+      "triangles": 7184,
+      "native_size_roblox_xyz": [
+        8.0338,
+        0.6874,
+        9.5725
+      ],
+      "bbox_center_roblox_xyz": [
+        0.0,
+        -0.0004,
+        4.2537
+      ],
+      "orientation_roblox": "+Z length (~9 studs), +X width (8 studs), +Y up",
+      "origin": "train joint (world 0, 0.42, 3.05)"
+    },
+    "MidnightMantleTrainInlay": {
+      "file": "MidnightMantleTrainInlay.fbx",
+      "triangles": 8698,
+      "native_size_roblox_xyz": [
+        8.058,
+        0.5989,
+        8.5836
+      ],
+      "bbox_center_roblox_xyz": [
+        0.0,
+        0.0005,
+        4.777
+      ],
+      "orientation_roblox": "+Z length (~9 studs), +X width (8 studs), +Y up",
+      "origin": "same origin as Train (world 0, 0.42, 3.05)"
+    },
+    "MidnightMantleWing": {
+      "file": "MidnightMantleWing.fbx",
+      "triangles": 3328,
+      "native_size_roblox_xyz": [
+        4.1924,
+        9.1473,
+        0.2407
+      ],
+      "bbox_center_roblox_xyz": [
+        0.4098,
+        -4.2211,
+        -0.0
+      ],
+      "orientation_roblox": "-Y length (9 studs), +X outer leading edge, +-Z symmetric double-sided faces",
+      "origin": "shoulder joint (world +-1.12, 4.24, 0.16); mirror Left with 180 deg RotY"
+    },
+    "MidnightMantleWingInlay": {
+      "file": "MidnightMantleWingInlay.fbx",
+      "triangles": 5644,
+      "native_size_roblox_xyz": [
+        4.2493,
+        9.582,
+        0.9839
+      ],
+      "bbox_center_roblox_xyz": [
+        0.4108,
+        -4.399,
+        -0.0
+      ],
+      "orientation_roblox": "-Y length (9 studs), +X outer leading edge, +-Z symmetric double-sided faces",
+      "origin": "same origin as Wing; mirror Left with 180 deg RotY"
+    },
+    "MidnightMantleClasp": {
+      "file": "MidnightMantleClasp.fbx",
+      "triangles": 1180,
+      "native_size_roblox_xyz": [
+        1.224,
+        0.871,
+        0.1955
+      ],
+      "bbox_center_roblox_xyz": [
+        0.0,
+        -0.0305,
+        -0.0083
+      ],
+      "orientation_roblox": "-Z front facing, +Y up, +X right",
+      "origin": "centre of clasp at throat (world 0, 4.04, -0.54)"
+    },
+    "MidnightMantleCrown": {
+      "file": "MidnightMantleCrown.fbx",
+      "triangles": 2852,
+      "native_size_roblox_xyz": [
+        2.9472,
+        1.6857,
+        2.9694
+      ],
+      "bbox_center_roblox_xyz": [
+        0.001,
+        0.4562,
+        0.0014
+      ],
+      "orientation_roblox": "-Z front crescent, +Y up, +X right",
+      "origin": "centre of crown (world 0, 5.95, 0)"
+    },
+    "MidnightMantleStar": {
+      "file": "MidnightMantleStar.fbx",
+      "triangles": 64,
+      "native_size_roblox_xyz": [
+        1.0,
+        1.0,
+        0.27
+      ],
+      "bbox_center_roblox_xyz": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "orientation_roblox": "XY star plane, +Y up, +X right",
+      "origin": "centre of star"
+    }
+  }
+}

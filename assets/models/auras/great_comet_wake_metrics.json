@@ -1,0 +1,1052 @@
+{
+  "name": "Sillage de la Grande Comete",
+  "round": 5,
+  "units": "1 Blender unit = 1 stud",
+  "axes": {
+    "conversion": "Blender (X,Y,Z) -> Roblox (X,Z,-Y)",
+    "up": "Blender +Z = Roblox +Y",
+    "comet_forward": "Blender -X = Roblox -X",
+    "streamers_and_tail": "Blender +X = Roblox +X"
+  },
+  "export_settings": {
+    "use_selection": true,
+    "object_types": [
+      "MESH"
+    ],
+    "apply_unit_scale": true,
+    "apply_scale_options": "FBX_SCALE_ALL",
+    "axis_forward": "-Z",
+    "axis_up": "Y",
+    "mesh_smooth_type": "FACE",
+    "use_triangles": true,
+    "bake_anim": false,
+    "add_leaf_bones": false
+  },
+  "textures": {
+    "GreatCometWakeIce.png": {
+      "size": [
+        512,
+        512
+      ],
+      "role": "Grayscale luminous frost / veins; black invisible, white bright",
+      "meshes": [
+        "Nucleus",
+        "Shard",
+        "Blade"
+      ]
+    },
+    "GreatCometWakeFlow.png": {
+      "size": [
+        1024,
+        256
+      ],
+      "role": "Grayscale flowing streaks, exact matching U endpoints, terminal fade; U increases toward tail tip",
+      "meshes": [
+        "Coma",
+        "Tail"
+      ],
+      "tileable_axis": "U",
+      "endpoint_max_error": 0
+    }
+  },
+  "meshes": {
+    "GreatCometWakeNucleus": {
+      "triangles": 450,
+      "size_blender_xyz": [
+        2.4,
+        1.55379,
+        1.8745
+      ],
+      "size_roblox_xyz": [
+        2.4,
+        1.8745,
+        1.55379
+      ],
+      "bounds_blender": [
+        [
+          -1.2000000476837158,
+          -0.7384921312332153,
+          -0.9610146284103394
+        ],
+        [
+          1.2000000476837158,
+          0.815301775932312,
+          0.9134889245033264
+        ]
+      ],
+      "origin_blender": [
+        0,
+        0,
+        0
+      ],
+      "origin_roblox": [
+        0,
+        0,
+        0
+      ],
+      "origin_role": "nucleus centre",
+      "orientation": "major axis X; up +Z (game X; up +Y)",
+      "qa": {
+        "triangles": 450,
+        "non_manifold_edges": 0,
+        "inconsistent_normals": 0,
+        "loose_vertices": 0,
+        "degenerate_faces": 0,
+        "uv_layers": 1,
+        "uv_outside": 0,
+        "signed_volume": 2.827256524096802,
+        "shells": 1,
+        "inverted_shells": 0,
+        "self_intersections": 0,
+        "cross_shell_intersections": 0
+      },
+      "uv": "one projected UV map, packed 0..1",
+      "texture": "GreatCometWakeIce.png",
+      "fbx_roundtrip": {
+        "mesh_objects": 1,
+        "bounds_error": 0.0,
+        "uv_layers": 1,
+        "uv_coordinate_max_error": 0.0,
+        "triangles_preserved": true,
+        "pivot_error": 0.0
+      }
+    },
+    "GreatCometWakeNucleusInlay": {
+      "triangles": 2248,
+      "size_blender_xyz": [
+        1.87287,
+        1.50396,
+        1.93831
+      ],
+      "size_roblox_xyz": [
+        1.87287,
+        1.93831,
+        1.50396
+      ],
+      "bounds_blender": [
+        [
+          -0.9612751007080078,
+          -0.7519800066947937,
+          -0.9939787983894348
+        ],
+        [
+          0.9115899801254272,
+          0.7519800066947937,
+          0.9443307518959045
+        ]
+      ],
+      "origin_blender": [
+        0,
+        0,
+        0
+      ],
+      "origin_roblox": [
+        0,
+        0,
+        0
+      ],
+      "origin_role": "nucleus centre",
+      "orientation": "major axis X; up +Z (game X; up +Y)",
+      "qa": {
+        "triangles": 2248,
+        "non_manifold_edges": 0,
+        "inconsistent_normals": 0,
+        "loose_vertices": 0,
+        "degenerate_faces": 0,
+        "uv_layers": 1,
+        "uv_outside": 0,
+        "signed_volume": 0.027351376284497284,
+        "shells": 17,
+        "inverted_shells": 0,
+        "self_intersections": 0,
+        "cross_shell_intersections": 0
+      },
+      "uv": "one projected UV map, packed 0..1",
+      "texture": null,
+      "fbx_roundtrip": {
+        "mesh_objects": 1,
+        "bounds_error": 0.0,
+        "uv_layers": 1,
+        "uv_coordinate_max_error": 0.0,
+        "triangles_preserved": true,
+        "pivot_error": 0.0
+      }
+    },
+    "GreatCometWakeComa": {
+      "triangles": 7712,
+      "size_blender_xyz": [
+        5.68529,
+        4.27476,
+        4.27477
+      ],
+      "size_roblox_xyz": [
+        5.68529,
+        4.27477,
+        4.27476
+      ],
+      "bounds_blender": [
+        [
+          -1.6592907905578613,
+          -2.137375593185425,
+          -2.13736891746521
+        ],
+        [
+          4.025999069213867,
+          2.1373798847198486,
+          2.137399673461914
+        ]
+      ],
+      "origin_blender": [
+        0,
+        0,
+        0
+      ],
+      "origin_roblox": [
+        0,
+        0,
+        0
+      ],
+      "origin_role": "nucleus centre",
+      "orientation": "length +X; up +Z (game +X; up +Y)",
+      "qa": {
+        "triangles": 7712,
+        "non_manifold_edges": 0,
+        "inconsistent_normals": 0,
+        "loose_vertices": 0,
+        "degenerate_faces": 0,
+        "uv_layers": 1,
+        "uv_outside": 0,
+        "signed_volume": 1.5517593075271077,
+        "shells": 1,
+        "inverted_shells": 0,
+        "self_intersections": 0,
+        "cross_shell_intersections": 0
+      },
+      "uv": "U follows nose-to-streamer flow; V follows circumference; packed 0..1, shared inner/outer shell",
+      "texture": "GreatCometWakeFlow.png",
+      "fbx_roundtrip": {
+        "mesh_objects": 1,
+        "bounds_error": 0.0,
+        "uv_layers": 1,
+        "uv_coordinate_max_error": 0.0,
+        "triangles_preserved": true,
+        "pivot_error": 0.0
+      }
+    },
+    "GreatCometWakeComaInlay": {
+      "triangles": 4696,
+      "size_blender_xyz": [
+        5.93095,
+        4.33714,
+        4.34041
+      ],
+      "size_roblox_xyz": [
+        5.93095,
+        4.34041,
+        4.33714
+      ],
+      "bounds_blender": [
+        [
+          -2.0760388374328613,
+          -2.1687545776367188,
+          -2.1701102256774902
+        ],
+        [
+          3.8549070358276367,
+          2.168384313583374,
+          2.1702988147735596
+        ]
+      ],
+      "origin_blender": [
+        0,
+        0,
+        0
+      ],
+      "origin_roblox": [
+        0,
+        0,
+        0
+      ],
+      "origin_role": "nucleus centre",
+      "orientation": "length +X; up +Z (game +X; up +Y)",
+      "qa": {
+        "triangles": 4696,
+        "non_manifold_edges": 0,
+        "inconsistent_normals": 0,
+        "loose_vertices": 0,
+        "degenerate_faces": 0,
+        "uv_layers": 1,
+        "uv_outside": 0,
+        "signed_volume": 0.0499684298526268,
+        "shells": 11,
+        "inverted_shells": 0,
+        "self_intersections": 0,
+        "cross_shell_intersections": 0
+      },
+      "uv": "one projected UV map, packed 0..1",
+      "texture": null,
+      "fbx_roundtrip": {
+        "mesh_objects": 1,
+        "bounds_error": 0.0,
+        "uv_layers": 1,
+        "uv_coordinate_max_error": 0.0,
+        "triangles_preserved": true,
+        "pivot_error": 0.0
+      }
+    },
+    "GreatCometWakeTail": {
+      "triangles": 1794,
+      "size_blender_xyz": [
+        1.0,
+        0.35129,
+        0.37595
+      ],
+      "size_roblox_xyz": [
+        1.0,
+        0.37595,
+        0.35129
+      ],
+      "bounds_blender": [
+        [
+          0.0,
+          -0.18156763911247253,
+          -0.18845874071121216
+        ],
+        [
+          1.0,
+          0.16972008347511292,
+          0.1874902993440628
+        ]
+      ],
+      "origin_blender": [
+        0,
+        0,
+        0
+      ],
+      "origin_roblox": [
+        0,
+        0,
+        0
+      ],
+      "origin_role": "head attachment / start",
+      "orientation": "length +X; up +Z (game +X; up +Y)",
+      "qa": {
+        "triangles": 1794,
+        "non_manifold_edges": 0,
+        "inconsistent_normals": 0,
+        "loose_vertices": 0,
+        "degenerate_faces": 0,
+        "uv_layers": 1,
+        "uv_outside": 0,
+        "signed_volume": 0.002014209150989392,
+        "shells": 3,
+        "inverted_shells": 0,
+        "self_intersections": 0,
+        "cross_shell_intersections": 0
+      },
+      "uv": "U is axial head=0 tip=1; V across each ribbon; intentional shared strips",
+      "texture": "GreatCometWakeFlow.png",
+      "fbx_roundtrip": {
+        "mesh_objects": 1,
+        "bounds_error": 0.0,
+        "uv_layers": 1,
+        "uv_coordinate_max_error": 0.0,
+        "triangles_preserved": true,
+        "pivot_error": 0.0
+      }
+    },
+    "GreatCometWakeTailInlay": {
+      "triangles": 1734,
+      "size_blender_xyz": [
+        0.94402,
+        0.41366,
+        0.40028
+      ],
+      "size_roblox_xyz": [
+        0.94402,
+        0.40028,
+        0.41366
+      ],
+      "bounds_blender": [
+        [
+          0.009235463105142117,
+          -0.1856188178062439,
+          -0.2083442360162735
+        ],
+        [
+          0.9532539248466492,
+          0.22804152965545654,
+          0.19193656742572784
+        ]
+      ],
+      "origin_blender": [
+        0,
+        0,
+        0
+      ],
+      "origin_roblox": [
+        0,
+        0,
+        0
+      ],
+      "origin_role": "head attachment / start",
+      "orientation": "length +X; up +Z (game +X; up +Y)",
+      "qa": {
+        "triangles": 1734,
+        "non_manifold_edges": 0,
+        "inconsistent_normals": 0,
+        "loose_vertices": 0,
+        "degenerate_faces": 0,
+        "uv_layers": 1,
+        "uv_outside": 0,
+        "signed_volume": 0.00021489311347623133,
+        "shells": 19,
+        "inverted_shells": 0,
+        "self_intersections": 0,
+        "cross_shell_intersections": 0
+      },
+      "uv": "one projected UV map, packed 0..1",
+      "texture": null,
+      "fbx_roundtrip": {
+        "mesh_objects": 1,
+        "bounds_error": 0.0,
+        "uv_layers": 1,
+        "uv_coordinate_max_error": 0.0,
+        "triangles_preserved": true,
+        "pivot_error": 0.0
+      }
+    },
+    "GreatCometWakeShard": {
+      "triangles": 358,
+      "size_blender_xyz": [
+        0.45094,
+        0.2341,
+        1.0
+      ],
+      "size_roblox_xyz": [
+        0.45094,
+        1.0,
+        0.2341
+      ],
+      "bounds_blender": [
+        [
+          -0.21204082667827606,
+          -0.10392304509878159,
+          -0.5
+        ],
+        [
+          0.23889753222465515,
+          0.1301751583814621,
+          0.5
+        ]
+      ],
+      "origin_blender": [
+        0,
+        0,
+        0
+      ],
+      "origin_roblox": [
+        0,
+        0,
+        0
+      ],
+      "origin_role": "tumble centre",
+      "orientation": "long axis +Z (game +Y)",
+      "qa": {
+        "triangles": 358,
+        "non_manifold_edges": 0,
+        "inconsistent_normals": 0,
+        "loose_vertices": 0,
+        "degenerate_faces": 0,
+        "uv_layers": 1,
+        "uv_outside": 0,
+        "signed_volume": 0.03286328821064501,
+        "shells": 1,
+        "inverted_shells": 0,
+        "self_intersections": 0,
+        "cross_shell_intersections": 0
+      },
+      "uv": "one projected UV map, packed 0..1",
+      "texture": "GreatCometWakeIce.png",
+      "fbx_roundtrip": {
+        "mesh_objects": 1,
+        "bounds_error": 3.725290298461914e-08,
+        "uv_layers": 1,
+        "uv_coordinate_max_error": 0.0,
+        "triangles_preserved": true,
+        "pivot_error": 0.0
+      }
+    },
+    "GreatCometWakeShardInlay": {
+      "triangles": 176,
+      "size_blender_xyz": [
+        0.37121,
+        0.2233,
+        0.9577
+      ],
+      "size_roblox_xyz": [
+        0.37121,
+        0.9577,
+        0.2233
+      ],
+      "bounds_blender": [
+        [
+          -0.1749643236398697,
+          -0.11164983361959457,
+          -0.3906954228878021
+        ],
+        [
+          0.1962461769580841,
+          0.11164983361959457,
+          0.5670000314712524
+        ]
+      ],
+      "origin_blender": [
+        0,
+        0,
+        0
+      ],
+      "origin_roblox": [
+        0,
+        0,
+        0
+      ],
+      "origin_role": "tumble centre",
+      "orientation": "long axis +Z (game +Y)",
+      "qa": {
+        "triangles": 176,
+        "non_manifold_edges": 0,
+        "inconsistent_normals": 0,
+        "loose_vertices": 0,
+        "degenerate_faces": 0,
+        "uv_layers": 1,
+        "uv_outside": 0,
+        "signed_volume": 0.0006535660168357203,
+        "shells": 6,
+        "inverted_shells": 0,
+        "self_intersections": 0,
+        "cross_shell_intersections": 0
+      },
+      "uv": "one projected UV map, packed 0..1",
+      "texture": null,
+      "fbx_roundtrip": {
+        "mesh_objects": 1,
+        "bounds_error": 3.725290298461914e-08,
+        "uv_layers": 1,
+        "uv_coordinate_max_error": 0.0,
+        "triangles_preserved": true,
+        "pivot_error": 0.0
+      }
+    },
+    "GreatCometWakeBlade": {
+      "triangles": 60,
+      "size_blender_xyz": [
+        0.65,
+        0.47,
+        1.0
+      ],
+      "size_roblox_xyz": [
+        0.65,
+        1.0,
+        0.47
+      ],
+      "bounds_blender": [
+        [
+          -0.28999999165534973,
+          -0.23574000597000122,
+          0.0
+        ],
+        [
+          0.36000001430511475,
+          0.23425999283790588,
+          1.0
+        ]
+      ],
+      "origin_blender": [
+        0,
+        0,
+        0
+      ],
+      "origin_roblox": [
+        0,
+        0,
+        0
+      ],
+      "origin_role": "base centre",
+      "orientation": "long axis +Z (game +Y)",
+      "qa": {
+        "triangles": 60,
+        "non_manifold_edges": 0,
+        "inconsistent_normals": 0,
+        "loose_vertices": 0,
+        "degenerate_faces": 0,
+        "uv_layers": 1,
+        "uv_outside": 0,
+        "signed_volume": 0.026001273299273785,
+        "shells": 1,
+        "inverted_shells": 0,
+        "self_intersections": 0,
+        "cross_shell_intersections": 0
+      },
+      "uv": "one projected UV map, packed 0..1",
+      "texture": "GreatCometWakeIce.png",
+      "fbx_roundtrip": {
+        "mesh_objects": 1,
+        "bounds_error": 1.4901161193847656e-08,
+        "uv_layers": 1,
+        "uv_coordinate_max_error": 0.0,
+        "triangles_preserved": true,
+        "pivot_error": 0.0
+      }
+    },
+    "GreatCometWakeBladeInlay": {
+      "triangles": 466,
+      "size_blender_xyz": [
+        0.66302,
+        0.21813,
+        1.07378
+      ],
+      "size_roblox_xyz": [
+        0.66302,
+        1.07378,
+        0.21813
+      ],
+      "bounds_blender": [
+        [
+          -0.29707011580467224,
+          -0.07336436212062836,
+          0.001220082864165306
+        ],
+        [
+          0.3659473657608032,
+          0.14476314187049866,
+          1.0750000476837158
+        ]
+      ],
+      "origin_blender": [
+        0,
+        0,
+        0
+      ],
+      "origin_roblox": [
+        0,
+        0,
+        0
+      ],
+      "origin_role": "base centre",
+      "orientation": "long axis +Z (game +Y)",
+      "qa": {
+        "triangles": 466,
+        "non_manifold_edges": 0,
+        "inconsistent_normals": 0,
+        "loose_vertices": 0,
+        "degenerate_faces": 0,
+        "uv_layers": 1,
+        "uv_outside": 0,
+        "signed_volume": 0.0010872641016152213,
+        "shells": 5,
+        "inverted_shells": 0,
+        "self_intersections": 0,
+        "cross_shell_intersections": 0
+      },
+      "uv": "one projected UV map, packed 0..1",
+      "texture": null,
+      "fbx_roundtrip": {
+        "mesh_objects": 1,
+        "bounds_error": 1.6391277313232422e-07,
+        "uv_layers": 1,
+        "uv_coordinate_max_error": 0.0,
+        "triangles_preserved": true,
+        "pivot_error": 0.0
+      }
+    },
+    "GreatCometWakeCrater": {
+      "triangles": 1968,
+      "size_blender_xyz": [
+        1.99798,
+        1.99798,
+        0.03
+      ],
+      "size_roblox_xyz": [
+        1.99798,
+        0.03,
+        1.99798
+      ],
+      "bounds_blender": [
+        [
+          -0.9989876747131348,
+          -0.9989876747131348,
+          0.0
+        ],
+        [
+          0.9989876747131348,
+          0.9989876747131348,
+          0.029999999329447746
+        ]
+      ],
+      "origin_blender": [
+        0,
+        0,
+        0
+      ],
+      "origin_roblox": [
+        0,
+        0,
+        0
+      ],
+      "origin_role": "ground centre",
+      "orientation": "ground plane XY; normal +Z (game XZ; normal +Y)",
+      "qa": {
+        "triangles": 1968,
+        "non_manifold_edges": 0,
+        "inconsistent_normals": 0,
+        "loose_vertices": 0,
+        "degenerate_faces": 0,
+        "uv_layers": 1,
+        "uv_outside": 0,
+        "signed_volume": 0.006701736026500108,
+        "shells": 26,
+        "inverted_shells": 0,
+        "self_intersections": 0,
+        "cross_shell_intersections": 0
+      },
+      "uv": "one projected UV map, packed 0..1",
+      "texture": null,
+      "fbx_roundtrip": {
+        "mesh_objects": 1,
+        "bounds_error": 1.30385160446167e-07,
+        "uv_layers": 1,
+        "uv_coordinate_max_error": 0.0,
+        "triangles_preserved": true,
+        "pivot_error": 0.0
+      }
+    }
+  },
+  "joints": [
+    {
+      "name": "OrbitRoot",
+      "position_roblox": [
+        0,
+        7,
+        0
+      ],
+      "axis_roblox": [
+        0,
+        1,
+        0
+      ],
+      "range_degrees": [
+        0,
+        360
+      ],
+      "orbit_radius": 11,
+      "plane_tilt_degrees": 25,
+      "pieces": [
+        "Nucleus",
+        "NucleusInlay",
+        "Coma",
+        "ComaInlay"
+      ],
+      "note": "Nucleus centre follows tangent; local -X faces velocity. Coma and inlay share nucleus frame; no skin/inlay relative motion."
+    },
+    {
+      "name": "TailLink0",
+      "parent": "Nucleus",
+      "axis_roblox": [
+        0,
+        1,
+        0
+      ],
+      "yaw_range_degrees": [
+        -40,
+        40
+      ],
+      "pitch_range_degrees": [
+        -18,
+        18
+      ],
+      "roll_range_degrees": [
+        -20,
+        20
+      ],
+      "native_end_blender": [
+        1,
+        0,
+        0
+      ],
+      "position_parent_blender": [
+        0.9986231327056885,
+        -0.045423250645399094,
+        0.0
+      ],
+      "position_parent_roblox": [
+        0.9986231327056885,
+        0.0,
+        0.045423250645399094
+      ],
+      "position_parent_native_blender": [
+        0.9986231327056885,
+        -0.045423250645399094,
+        0.0
+      ],
+      "rest_position_nucleus_blender": [
+        0.9986231327056885,
+        -0.045423250645399094,
+        0.0
+      ],
+      "rest_yaw_degrees": -23.439184080394853,
+      "look_scale_blender": [
+        6.88248327639121,
+        4,
+        4
+      ],
+      "note": "Rigid CFrame does not inherit scale; native attachment includes parent scale. Links overlap by 16 percent to conceal tapered seams. Inlay inherits exactly the skin frame and size."
+    },
+    {
+      "name": "TailLink1",
+      "parent": "TailLink0",
+      "axis_roblox": [
+        0,
+        1,
+        0
+      ],
+      "yaw_range_degrees": [
+        -40,
+        40
+      ],
+      "pitch_range_degrees": [
+        -18,
+        18
+      ],
+      "roll_range_degrees": [
+        -20,
+        20
+      ],
+      "position_parent_blender": [
+        5.802715301513672,
+        0.29566633701324463,
+        0.0
+      ],
+      "position_parent_roblox": [
+        5.802715301513672,
+        0.0,
+        -0.29566633701324463
+      ],
+      "position_parent_native_blender": [
+        0.8431136071799207,
+        0.07391658425331116,
+        0.0
+      ],
+      "rest_position_nucleus_blender": [
+        6.440124034881592,
+        -2.082332134246826,
+        0.0
+      ],
+      "rest_yaw_degrees": -26.720664797310146,
+      "look_scale_blender": [
+        5.442886841202718,
+        3.2,
+        3.2
+      ],
+      "note": "Rigid CFrame does not inherit scale; native attachment includes parent scale. Links overlap by 16 percent to conceal tapered seams. Inlay inherits exactly the skin frame and size."
+    },
+    {
+      "name": "TailLink2",
+      "parent": "TailLink1",
+      "axis_roblox": [
+        0,
+        1,
+        0
+      ],
+      "yaw_range_degrees": [
+        -40,
+        40
+      ],
+      "pitch_range_degrees": [
+        -18,
+        18
+      ],
+      "roll_range_degrees": [
+        -20,
+        20
+      ],
+      "position_parent_blender": [
+        4.582449913024902,
+        0.1833961009979248,
+        0.0
+      ],
+      "position_parent_roblox": [
+        4.582449913024902,
+        0.0,
+        -0.1833961009979248
+      ],
+      "position_parent_native_blender": [
+        0.8419153377093388,
+        0.0573112815618515,
+        0.0
+      ],
+      "rest_position_nucleus_blender": [
+        9.516678810119629,
+        -5.483404159545898,
+        0.0
+      ],
+      "rest_yaw_degrees": -20.93900528754273,
+      "look_scale_blender": [
+        4.272673167161901,
+        2.4,
+        2.4
+      ],
+      "note": "Rigid CFrame does not inherit scale; native attachment includes parent scale. Links overlap by 16 percent to conceal tapered seams. Inlay inherits exactly the skin frame and size."
+    },
+    {
+      "name": "ShardTumble[0..8]",
+      "position_local_roblox": [
+        0,
+        0,
+        0
+      ],
+      "rotation_xyz_degrees": [
+        [
+          0,
+          360
+        ],
+        [
+          0,
+          360
+        ],
+        [
+          0,
+          360
+        ]
+      ],
+      "look_scale": 1.8,
+      "orbit_radius_range": [
+        5.5,
+        9.5
+      ],
+      "height_range": [
+        1.5,
+        12
+      ],
+      "note": "Pair inlay to same tumble frame. Independent rigid clusters, no bones."
+    },
+    {
+      "name": "BladeBase[0..11]",
+      "position_roblox_formula": "[7*cos(i*tau/12),0,7*sin(i*tau/12)]",
+      "position_local_roblox": [
+        0,
+        0,
+        0
+      ],
+      "axis_roblox": [
+        0,
+        1,
+        0
+      ],
+      "rise_translation_y": [
+        0,
+        6
+      ],
+      "lean_degrees": [
+        -14,
+        14
+      ],
+      "alternate_yaw_degrees": [
+        0,
+        180
+      ],
+      "look_scale": 6,
+      "note": "Origin on ground. Rise by scaling height 0..6 about base or translate from below; not both. Alternate entire paired clusters."
+    },
+    {
+      "name": "CraterCentre",
+      "position_roblox": [
+        0,
+        0,
+        0
+      ],
+      "axis_roblox": [
+        0,
+        1,
+        0
+      ],
+      "range_degrees": [
+        0,
+        360
+      ],
+      "look_scale": 14,
+      "native_radius": 1,
+      "duration_seconds": 1
+    }
+  ],
+  "inlay_separation": "Surface accents are offset 0.5\u20131.5 percent of the relevant local surface radius. Core ornaments are intentionally inside translucent skins; pair origins and scales exactly.",
+  "render_rounds": [
+    {
+      "round": 1,
+      "improvements": "Faceted ice with recessed clefts; fused three-prism shards and fractured three-prong blades; closed ribbon topology; Boolean-fused star/vein junctions without buried caps."
+    },
+    {
+      "round": 2,
+      "improvements": "Chamfered glacial facets, smoother bow hood, longer curved streamer edges, uncluttered heart window, tail curvature corrected into orbit plane; full shard tips in frame."
+    },
+    {
+      "round": 3,
+      "improvements": "One bold edge per streamer instead of competing outlines; 16-percent tail overlap; horizontal comet composition; uncropped scale figure; calibrated #0B0C22 background; exact sampled joint rest frames."
+    },
+    {
+      "round": 4,
+      "improvements": "Layer-compensated glass opacity, linear luminous masks, axial coma UVs, stronger frost and flow light, brighter gold clay, all-angle review sheet, single-object FBX reimport checks."
+    },
+    {
+      "round": 5,
+      "improvements": "Independent panel corrections: elongated nucleus proportions, full-depth twisted blade cross sections, subordinate filaments and crater rays, dominant heart and tip stars; perspective impact/scene views and UV-coordinate reimport checks."
+    }
+  ],
+  "integration_notes": [
+    "No bones or game code. Every moving rigid piece has its own documented origin. Pair skins/inlays without relative motion.",
+    "Use decorative meshes with collision, touch, query and shadow casting disabled. Closed shells need no double-sided rendering.",
+    "Read both PNGs as linear grayscale light masks, not painted albedo. Tint skins ice-blue/turquoise; use ivory or gold inlays. Vertex attribute Radiance distinguishes ivory and honey within the single inlay material.",
+    "Look glass uses 20 percent per surface on closed solids, 10 percent on the four-layer coma shell, for approximately 35 percent accumulated opacity. In-game skin target transparency is approximately 0.65.",
+    "Impact render scales crater XY by 14 and keeps thickness .03; native radius 1 becomes radius 14. Twelve blade skins are 6 studs tall at radius 7."
+  ],
+  "delivery_verification": {
+    "mesh_topology_and_budget_checks": "11/11 pass; zero loose, degenerate, inverted, non-manifold or intersecting faces",
+    "fbx_roundtrips": "11/11 pass: one mesh, one material, zero pivot error, unit scales, preserved triangles and UV coordinates",
+    "fbx_radiance_attribute": "11/11 present as CORNER BYTE_COLOR; inlay brightness variation retained",
+    "texture_dimensions": "Ice 512x512; Flow 1024x256",
+    "flow_u_seam_max_channel_error": 0,
+    "required_previews": "11 clay and 5 look images, all at least 1200x840; additional 2400x2400 multiview sheet",
+    "visual_iterations": 5,
+    "studio_runtime_tested": false
+  },
+  "quality_ledger": [{
+    "type": "model",
+    "name": "GreatCometWake",
+    "review_method": "Standard three-seat blind review; median per criterion, not median of overall reviewer scores",
+    "first_review_round": 4,
+    "first_score": 8.3,
+    "final_score": 9.3,
+    "rounds": 5,
+    "weights_v1_to_v9": [3,2,2,2,2,1,1,1,1],
+    "final_reviewers_v1_to_v9": {
+      "art_director": [2,1,2,1,2,2,2,2,2],
+      "skeptic": [2,1,2,2,1,2,2,2,2],
+      "player_producer": [1,1,2,2,2,2,2,2,2]
+    },
+    "median_v1_to_v9": [2,1,2,2,2,2,2,2,2],
+    "criteria": [
+      {"criterion":"V1 silhouette","weight":3,"median":2,"evidence":"Views sheet and five look renders; full-depth blades and elongated nucleus improved dimensional readability"},
+      {"criterion":"V2 hierarchy","weight":2,"median":1,"evidence":"Clear comet taper; impact crown remains crowded by repeated luminous lines and ground rays"},
+      {"criterion":"V3 proportions","weight":2,"median":2,"evidence":"Swept unequal streamers, long tapered wake and leaning crystal tips against five-stud figure"},
+      {"criterion":"V4 edge control","weight":2,"median":2,"evidence":"Controlled facets, nucleus chamfers and curved ribbons; some rail terminations remain abrupt"},
+      {"criterion":"V5 shading and seating","weight":2,"median":2,"evidence":"Clean close-ups and measured topology; separate nucleus ridge-distance check found surface accents within approximately 0.042 studs"},
+      {"criterion":"V6 palette and value","weight":1,"median":2,"evidence":"Ice blue, ivory, honey gold and navy; star hearts and tips remain luminous focal marks"},
+      {"criterion":"V7 geometry economy","weight":1,"median":2,"evidence":"Maximum 7712 triangles; all repeated meshes below 2500"},
+      {"criterion":"V8 kit cohesion","weight":1,"median":2,"evidence":"Shared four-point stars, fractured ice and gold tracing"},
+      {"criterion":"V9 handoff readiness","weight":1,"median":2,"evidence":"Documented axes, pivots, rigid joints and successful eleven-file material, UV, Radiance and geometry reimports"}
+    ],
+    "measured_blockers": [],
+    "remaining_objection": "Impact crown linework is still busier than the comet; rigid tail-link transitions can remain perceptible.",
+    "scope_limit": "Blender meshes, textures and previews only; no Roblox code or Studio runtime test."
+  }]
+}

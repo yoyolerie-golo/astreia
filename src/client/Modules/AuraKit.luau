@@ -1,4 +1,5 @@
 --!strict
+local AssetService = game:GetService("AssetService")
 local RunService = game:GetService("RunService")
 local Settings = require(script.Parent.Settings)
 
@@ -169,6 +170,60 @@ function AuraKit.mesh(scene: Scene, name: string, spec: MeshSpec): MeshLayer?
 	end
 	mesh.Parent = part
 	return { part = part, mesh = mesh }
+end
+
+-- A sculpted piece as a real MeshPart. `size` scales the native mesh (default 1). With `map` the piece is painted and
+-- self-lit: a SurfaceAppearance whose emissive mask is the map, the only textured surface that glows in this dark
+-- scene (measured in game: `glow` 1 reads as a lit membrane, 6 burns to white; `color` tints it). Without `map` it is
+-- plain Neon, for inlays. The part sits on the centre of the mesh's bounding box: to hinge a piece, set
+-- part.CFrame = hinge * CFrame.new((centre - pivot) * size). Fade with part.Transparency; paint.EmissiveStrength and
+-- paint.EmissiveTint may be written every frame. The first piece of each mesh yields while the mesh loads.
+export type SculptSpec = { id: string, color: Color3, size: number?, map: string?, glow: number?, transparency: number? }
+export type SculptLayer = { part: MeshPart, paint: SurfaceAppearance? }
+
+local sculpted: { [string]: MeshPart } = {}
+
+function AuraKit.sculpt(scene: Scene, name: string, spec: SculptSpec): SculptLayer?
+	if spec.id == "" then
+		return nil
+	end
+	local template = sculpted[spec.id]
+	if not template then
+		local ok, made = pcall(function()
+			return AssetService:CreateMeshPartAsync(Content.fromUri(spec.id))
+		end)
+		if not ok then
+			warn("AuraKit.sculpt: mesh did not load", name, made)
+			return nil
+		end
+		template = made :: MeshPart
+		template.Anchored, template.CanCollide, template.CanTouch, template.CanQuery = true, false, false, false
+		template.CastShadow, template.Massless = false, true
+		sculpted[spec.id] = template
+	end
+	local part = template:Clone()
+	part.Name = name
+	part.Size = part.MeshSize * (spec.size or 1)
+	part.Color = spec.color
+	part.Transparency = spec.transparency or 0
+	local paint: SurfaceAppearance? = nil
+	local map = spec.map
+	if map and map ~= "" then
+		part.Material = Enum.Material.SmoothPlastic
+		local surface = Instance.new("SurfaceAppearance")
+		surface.ColorMap = map
+		surface.Color = spec.color
+		surface.AlphaMode = Enum.AlphaMode.Transparency
+		surface.EmissiveMaskContent = Content.fromUri(map)
+		surface.EmissiveStrength = spec.glow or 1
+		surface.EmissiveTint = spec.color
+		surface.Parent = part
+		paint = surface
+	else
+		part.Material = Enum.Material.Neon
+	end
+	part.Parent = scene.container
+	return { part = part, paint = paint }
 end
 
 function AuraKit.beam(

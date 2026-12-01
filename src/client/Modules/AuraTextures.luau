@@ -69,4 +69,12 @@ return {
 	LibOtherFlip88 = "rbxassetid://111395970734311", -- flipbook 4x4
 	AuroraWhaleVeil = "rbxassetid://76329973804648",
 	AuroraWhaleCaustics = "rbxassetid://70400220078360",
+	SilverMothCrescentMap = "rbxassetid://84427948833632",
+	SilverMothWingMap = "rbxassetid://96880808673065",
+	BloodPetalsMoonMap = "rbxassetid://134968455865308",
+	BloodPetalsPetalMap = "rbxassetid://92144678299608",
+	GreatCometWakeFlow = "rbxassetid://129894515448160",
+	GreatCometWakeIce = "rbxassetid://76082076694056",
+	MidnightMantleCloth = "rbxassetid://135027074036558",
+	MidnightMantleWingCloth = "rbxassetid://86491147129638",
 }
