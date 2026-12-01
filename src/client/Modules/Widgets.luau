@@ -140,6 +140,24 @@ local RunService = game:GetService("RunService")
 local WorldAssets = require(script.Parent.WorldAssets)
 WorldAssets.peek() -- start resolving AssetModels early
 
+local function isEffectivelyVisible(gui: GuiObject): boolean
+	if not gui.Visible then
+		return false
+	end
+	local current: Instance? = gui.Parent
+	while current do
+		if current:IsA("GuiObject") then
+			if not current.Visible then
+				return false
+			end
+		elseif current:IsA("LayerCollector") then
+			return current.Enabled
+		end
+		current = current.Parent
+	end
+	return false
+end
+
 function Widgets.starPortrait(parent: Instance, star: any, size: number, opts: { silhouette: boolean?, z: number?, mutationId: string? }?): GuiObject
 	local silhouette = opts ~= nil and opts.silhouette == true
 	local assetModels = if silhouette then nil else WorldAssets.peek()
@@ -188,10 +206,20 @@ function Widgets.starPortrait(parent: Instance, star: any, size: number, opts: {
 	camera.CFrame = CFrame.lookAt(Vector3.new(0, radius * 0.25, distance), Vector3.zero)
 	viewport.CurrentCamera = camera
 
-	local conn: RBXScriptConnection
-	conn = RunService.RenderStepped:Connect(function()
-		if not viewport.Parent then
+	local conn: RBXScriptConnection? = nil
+	local function disconnect()
+		if conn then
 			conn:Disconnect()
+			conn = nil
+		end
+	end
+	viewport.Destroying:Connect(disconnect)
+	conn = RunService.RenderStepped:Connect(function()
+		if not viewport:IsDescendantOf(game) then
+			disconnect()
+			return
+		end
+		if not isEffectivelyVisible(viewport) then
 			return
 		end
 		local t = os.clock()

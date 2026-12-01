@@ -44,8 +44,10 @@ local playerGui = player:WaitForChild("PlayerGui")
 
 ClientState.Start()
 
-local STRIP_W, STRIP_H = 700, 64
-local TOP_Y = 66
+local STRIP_W, STRIP_H = 680, 60
+local HINT_H = 22
+local HOLDER_H = STRIP_H + HINT_H + 4
+local BOTTOM_MARGIN = 18
 local CONFIRM_SECONDS = 3
 
 -- Short labels for the strip (Config.Tutorial keeps the full hints).
@@ -83,38 +85,40 @@ UIUtil.attachAutoScale(canvas)
 local holder: CanvasGroup = create("CanvasGroup", {
 	Name = "Guide",
 	BackgroundTransparency = 1,
-	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0, TOP_Y),
-	Size = UDim2.fromOffset(STRIP_W, STRIP_H + 30),
+	AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.new(0.5, 0, 1, -BOTTOM_MARGIN),
+	Size = UDim2.fromOffset(STRIP_W, HOLDER_H),
 	Parent = canvas,
 })
-
-local strip = Ornate.frame({
-	Name = "Strip",
-	BackgroundTransparency = 0.18,
-	Size = UDim2.fromOffset(STRIP_W, STRIP_H),
-	Parent = holder,
-}, { corners = false })
 
 local hint: TextLabel = create("TextLabel", {
 	Name = "Hint",
 	BackgroundColor3 = O.NightDeep,
-	BackgroundTransparency = 0.35,
+	BackgroundTransparency = 0.25,
 	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0, STRIP_H + 4),
-	Size = UDim2.fromOffset(10, 24),
+	Position = UDim2.new(0.5, 0, 0, 0),
+	Size = UDim2.fromOffset(10, HINT_H),
 	AutomaticSize = Enum.AutomaticSize.X,
 	FontFace = F.Serif,
 	Text = "",
 	TextColor3 = O.InkSoft,
-	TextSize = 13,
+	TextSize = 12,
 	Parent = holder,
 }, { UIUtil.corner(UDim.new(1, 0)), UIUtil.padding(0, 14) })
+
+local strip = Ornate.frame({
+	Name = "Strip",
+	BackgroundTransparency = 0.16,
+	AnchorPoint = Vector2.new(0, 1),
+	Position = UDim2.fromScale(0, 1),
+	Size = UDim2.fromOffset(STRIP_W, STRIP_H),
+	Parent = holder,
+}, { corners = false })
 
 local row: Frame = create("Frame", {
 	BackgroundTransparency = 1,
 	Position = UDim2.fromOffset(14, 0),
-	Size = UDim2.new(1, -150, 1, 0),
+	Size = UDim2.new(1, -160, 1, 0),
 	ZIndex = 4,
 	Parent = strip,
 }, {
@@ -139,14 +143,14 @@ end
 for i, step in steps do
 	if i > 1 then
 		-- connector arrow
-		local arrow: Frame = create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(16, 20), LayoutOrder = i * 2 - 1, ZIndex = 5, Parent = row })
-		create("Frame", { BackgroundColor3 = O.Gold, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.4, 0.5), Size = UDim2.fromOffset(9, 9), Rotation = 45, BackgroundTransparency = 0.2, ZIndex = 5, Parent = arrow })
+		local arrow: Frame = create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(14, 20), LayoutOrder = i * 2 - 1, ZIndex = 5, Parent = row })
+		create("Frame", { BackgroundColor3 = O.Gold, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.45, 0.5), Size = UDim2.fromOffset(8, 8), Rotation = 45, BackgroundTransparency = 0.2, ZIndex = 5, Parent = arrow })
 	end
 	local frame: Frame = create("Frame", {
 		Name = step.Id,
 		BackgroundColor3 = O.NightSoft,
 		BackgroundTransparency = 0.4,
-		Size = UDim2.fromOffset(170, 44),
+		Size = UDim2.fromOffset(156, 42),
 		LayoutOrder = i * 2,
 		ZIndex = 5,
 		Parent = row,
@@ -159,23 +163,23 @@ for i, step in steps do
 		BackgroundColor3 = O.NightDeep,
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 6, 0.5, 0),
-		Size = UDim2.fromOffset(30, 30),
+		Size = UDim2.fromOffset(28, 28),
 		FontFace = F.Title,
 		Text = tostring(i),
 		TextColor3 = O.GoldBright,
-		TextSize = 17,
+		TextSize = 16,
 		ZIndex = 7,
 		Parent = frame,
 	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = O.Gold, Thickness = 1.5 }) })
 	local check = checkMark(badge)
 	local label: TextLabel = create("TextLabel", {
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(42, 0),
-		Size = UDim2.new(1, -48, 1, 0),
+		Position = UDim2.fromOffset(38, 0),
+		Size = UDim2.new(1, -44, 1, 0),
 		FontFace = F.SerifBold,
 		Text = SHORT[step.Id] or step.Title,
 		TextColor3 = O.InkSoft,
-		TextSize = 12,
+		TextSize = 11,
 		TextWrapped = true,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		ZIndex = 7,
@@ -188,11 +192,11 @@ local reward: TextLabel = create("TextLabel", {
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -14, 0, 8),
-	Size = UDim2.fromOffset(126, 22),
+	Size = UDim2.fromOffset(122, 22),
 	FontFace = F.Title,
 	Text = "+" .. UIUtil.formatNumber(rewardStardust) .. " Stardust",
 	TextColor3 = O.GoldBright,
-	TextSize = 16,
+	TextSize = 15,
 	TextXAlignment = Enum.TextXAlignment.Right,
 	ZIndex = 6,
 	Parent = strip,
@@ -201,8 +205,8 @@ local skipButton: TextButton = create("TextButton", {
 	AutoButtonColor = false,
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(1, 1),
-	Position = UDim2.new(1, -14, 1, -8),
-	Size = UDim2.fromOffset(126, 20),
+	Position = UDim2.new(1, -14, 1, -7),
+	Size = UDim2.fromOffset(122, 20),
 	FontFace = F.Serif,
 	Text = "Passer le guide",
 	TextColor3 = O.InkMuted,
@@ -270,11 +274,11 @@ local function setVisible(show: boolean)
 	visible = show
 	if show then
 		screenGui.Enabled = true
-		holder.Position = UDim2.new(0.5, 0, 0, TOP_Y - 30)
+		holder.Position = UDim2.new(0.5, 0, 1, 24)
 		holder.GroupTransparency = 1
-		UIUtil.tween(holder, Theme.Motion.Normal, { Position = UDim2.new(0.5, 0, 0, TOP_Y), GroupTransparency = 0 })
+		UIUtil.tween(holder, Theme.Motion.Normal, { Position = UDim2.new(0.5, 0, 1, -BOTTOM_MARGIN), GroupTransparency = 0 })
 	else
-		local t = UIUtil.tween(holder, Theme.Motion.Normal, { Position = UDim2.new(0.5, 0, 0, TOP_Y - 30), GroupTransparency = 1 })
+		local t = UIUtil.tween(holder, Theme.Motion.Normal, { Position = UDim2.new(0.5, 0, 1, 24), GroupTransparency = 1 })
 		t.Completed:Once(function()
 			if not visible then
 				screenGui.Enabled = false
@@ -359,6 +363,9 @@ UIUtil.bindButton(skipButton, function()
 end, { silent = false })
 
 Remotes.GetEvent("TutorialUpdated").OnClientEvent:Connect(function(payload: any)
+	if type(payload) ~= "table" or type(payload.state) ~= "table" then
+		return
+	end
 	applyState(payload.state, payload.newlyCompletedStepId, payload.justCompletedTutorial, payload.stardustRewarded)
 end)
 

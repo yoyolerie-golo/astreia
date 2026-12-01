@@ -28,6 +28,15 @@ type PlayerProfile = Types.PlayerProfile
 type WeatherState = Types.WeatherState
 type WorldStateData = Types.WorldStateData
 type ActiveStarData = Types.ActiveStarData
+type ActiveBoostEntry = Types.ActiveBoostEntry
+type ActiveBoostsUpdatedPayload = Types.ActiveBoostsUpdatedPayload
+
+export type ActiveBoostsState = {
+	ActiveBoosts: { ActiveBoostEntry },
+	CombinedLuckMultiplier: number,
+	CombinedMutationBonus: number,
+	CombinedSpeedMultiplier: number,
+}
 
 -- GetPlayerProfile / GetWorldState have a 1.0 s server cooldown: stay above it.
 local RETRY_DELAY_SECONDS = 1.5
@@ -43,6 +52,8 @@ ClientState.WorldHydrated = Signal.new() :: Signal.Signal<WorldStateData>
 ClientState.MonetizationChanged = Signal.new() :: Signal.Signal<any>
 -- V2: daily quests (profile.DailyQuests + DailyQuestUpdated). Second arg = newly completed ids.
 ClientState.DailyQuestsChanged = Signal.new() :: Signal.Signal<any, { string }>
+-- V3/V5: active temporary boosts (profile.ActiveBoosts + ActiveBoostsUpdated).
+ClientState.BoostsChanged = Signal.new() :: Signal.Signal<ActiveBoostsState>
 -- Fired when hydration definitively fails (HUD shows a soft error state).
 ClientState.HydrationFailed = Signal.new() :: Signal.Signal<string, string>
 
@@ -51,6 +62,13 @@ local weather: WeatherState? = nil
 local worldSnapshot: WorldStateData? = nil
 local started = false
 local monetization: any = nil
+local hasBoostsEvent = false
+local activeBoostsState: ActiveBoostsState = {
+	ActiveBoosts = {},
+	CombinedLuckMultiplier = 1,
+	CombinedMutationBonus = 0,
+	CombinedSpeedMultiplier = 1,
+}
 
 local function invokeWithRetry<T>(remoteName: Remotes.FunctionName): (Types.ApiResponse<T>?, string?)
 	local remote = Remotes.GetFunction(remoteName)
@@ -82,8 +100,57 @@ local function invokeWithRetry<T>(remoteName: Remotes.FunctionName): (Types.ApiR
 	return nil, lastCode or "ERR_INTERNAL"
 end
 
+local function buildBoostsState(
+	entries: { ActiveBoostEntry }?,
+	combinedLuck: number?,
+	combinedMutation: number?,
+	combinedSpeed: number?
+): ActiveBoostsState
+	local now = workspace:GetServerTimeNow()
+	local valid: { ActiveBoostEntry } = {}
+	local calcLuck = 1
+	local calcMutation = 0
+	local calcSpeed = 1
+
+	if type(entries) == "table" then
+		for _, entry in entries do
+			if type(entry) == "table" and type(entry.ExpiresAt) == "number" and entry.ExpiresAt > now then
+				table.insert(valid, entry)
+				local luck = if type(entry.LuckMultiplier) == "number" and entry.LuckMultiplier > 0 then entry.LuckMultiplier else 1
+				local mutation = if type(entry.MutationBonus) == "number" then entry.MutationBonus else 0
+				local speed = if type(entry.SpeedMultiplier) == "number" and entry.SpeedMultiplier > 0 then entry.SpeedMultiplier else 1
+				calcLuck *= luck
+				calcMutation += mutation
+				calcSpeed *= speed
+			end
+		end
+	end
+
+	return {
+		ActiveBoosts = valid,
+		CombinedLuckMultiplier = if type(combinedLuck) == "number" and combinedLuck > 0 then combinedLuck else calcLuck,
+		CombinedMutationBonus = if type(combinedMutation) == "number" then combinedMutation else calcMutation,
+		CombinedSpeedMultiplier = if type(combinedSpeed) == "number" and combinedSpeed > 0 then combinedSpeed else calcSpeed,
+	}
+end
+
+local function setActiveBoosts(newState: ActiveBoostsState)
+	activeBoostsState = newState
+	if profile then
+		(profile :: any).ActiveBoosts = newState.ActiveBoosts
+	end
+	ClientState.BoostsChanged:Fire(newState)
+end
+
 local function setProfile(newProfile: PlayerProfile, reason: string)
 	profile = newProfile
+	if reason ~= "Initial" or not hasBoostsEvent then
+		local list = (newProfile :: any).ActiveBoosts
+		if type(list) == "table" then
+			activeBoostsState = buildBoostsState(list, nil, nil, nil)
+			ClientState.BoostsChanged:Fire(activeBoostsState)
+		end
+	end
 	ClientState.ProfileChanged:Fire(newProfile, reason)
 end
 
@@ -133,6 +200,20 @@ function ClientState.Start()
 		end
 	end)
 
+	Remotes.GetEvent("ActiveBoostsUpdated").OnClientEvent:Connect(function(payload: ActiveBoostsUpdatedPayload)
+		if type(payload) ~= "table" then
+			return
+		end
+		hasBoostsEvent = true
+		local nextState = buildBoostsState(
+			payload.activeBoosts,
+			payload.combinedLuckMultiplier,
+			payload.combinedMutationBonus,
+			payload.combinedSpeedMultiplier
+		)
+		setActiveBoosts(nextState)
+	end)
+
 	-- 2. Hydrate profile and world in parallel.
 	task.spawn(function()
 		local response, errorCode = invokeWithRetry("GetPlayerProfile")
@@ -175,6 +256,10 @@ end
 
 function ClientState.GetMonetization(): any
 	return monetization
+end
+
+function ClientState.GetActiveBoosts(): ActiveBoostsState
+	return activeBoostsState
 end
 
 -- Effective bag capacity (Gamepasses can raise it above Config's 200).

@@ -421,8 +421,11 @@ type Node = {
 	newBadge: TextLabel,
 }
 local nodes: { Node } = {}
+local buildGen = 0
 
 local function buildNodes()
+	buildGen += 1
+	local myGen = buildGen
 	for _, node in nodes do
 		node.holder:Destroy()
 	end
@@ -530,11 +533,11 @@ local function buildNodes()
 				local base = orb.Position
 				local phase = (i * 0.37) % 1
 				task.wait(phase)
-				while orb.Parent do
+				while orb:IsDescendantOf(game) and buildGen == myGen do
 					UIUtil.tween(orb, TweenInfo.new(1.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
 						Position = base - UDim2.fromOffset(0, 3),
 					}).Completed:Wait()
-					if not orb.Parent then
+					if not orb:IsDescendantOf(game) or buildGen ~= myGen then
 						break
 					end
 					UIUtil.tween(orb, TweenInfo.new(1.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {

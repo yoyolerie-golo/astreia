@@ -642,8 +642,10 @@ local function playForMe(payload: any)
 
 	-- Shot 2: glide to the player; constellation + spiral.
 	local back = root.CFrame.LookVector
-	local shotPos = playerPos - Vector3.new(back.X, 0, back.Z).Unit * 9 + Vector3.new(0, 3.5, 0)
-	local constellationCenter = playerPos + Vector3.new(0, 15, 0) + Vector3.new(back.X, 0, back.Z).Unit * 6
+	local flatBack = Vector3.new(back.X, 0, back.Z)
+	local backDir = if flatBack.Magnitude > 0.01 then flatBack.Unit else Vector3.new(0, 0, 1)
+	local shotPos = playerPos - backDir * 9 + Vector3.new(0, 3.5, 0)
+	local constellationCenter = playerPos + Vector3.new(0, 15, 0) + backDir * 6
 	if not calm then
 		cameraTo(camera, CFrame.lookAt(shotPos, constellationCenter - Vector3.new(0, 5, 0)), 1.8, savedFov - 4)
 	end
@@ -654,7 +656,7 @@ local function playForMe(payload: any)
 
 	-- Banner
 	local rarity = Config.RaritiesById and Config.RaritiesById.Mythic
-	banner("MYTHIC AWAKENED", starText(payload), if rarity then rarity.Color else GOLD, if calm then 3 else 4.2)
+	banner("MYTHIQUE ÉVEILLÉE", starText(payload), if rarity then rarity.Color else GOLD, if calm then 3 else 4.2)
 	if not calm then
 		-- Tiny heartbeat shake as the banner lands
 		task.spawn(function()
@@ -671,7 +673,7 @@ local function playForMe(payload: any)
 
 	-- Shot 3: pull back to reveal the whole scene, then hand back control.
 	if not calm then
-		cameraTo(camera, CFrame.lookAt(shotPos + Vector3.new(0, 10, 0) - Vector3.new(back.X, 0, back.Z).Unit * 10, playerPos + Vector3.new(0, 8, 0)), 1.6, savedFov)
+		cameraTo(camera, CFrame.lookAt(shotPos + Vector3.new(0, 10, 0) - backDir * 10, playerPos + Vector3.new(0, 8, 0)), 1.6, savedFov)
 		task.wait(1.7)
 		cameraTo(camera, savedCFrame, 0.9, savedFov).Completed:Wait()
 		camera.CameraType = if savedType == Enum.CameraType.Scriptable then Enum.CameraType.Custom else savedType

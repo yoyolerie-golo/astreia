@@ -384,7 +384,7 @@ local function signed(value: number, formatter: (number) -> string): (string?, b
 	if math.abs(value) < 1e-6 then
 		return nil, true
 	end
-	return (if value > 0 then "+" else "−") .. formatter(math.abs(value)), value > 0
+	return (if value > 0 then "+" else "-") .. formatter(math.abs(value)), value > 0
 end
 
 local function makeCard(item: Types.EquipmentConfig, current: Types.EquipmentConfig, profile: Types.PlayerProfile?)

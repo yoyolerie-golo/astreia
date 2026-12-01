@@ -207,7 +207,7 @@ local function spawnStardustPopup(delta: number)
 	local positive = delta > 0
 	local popup = UIUtil.label({
 		Name = "Popup",
-		Text = (if positive then "+" else "−") .. UIUtil.formatCompact(math.abs(delta)),
+		Text = (if positive then "+" else "-") .. UIUtil.formatCompact(math.abs(delta)),
 		FontFace = Theme.Fonts.Number,
 		TextSize = 22,
 		TextColor3 = if positive then Colors.StardustGlow else Colors.InkSoft,
@@ -771,14 +771,14 @@ end)
 -- 4. Side menu buttons (right-centre, clear of the mobile jump button)
 -- ============================================================================
 
-local SIDE_BUTTON = 76
-local SIDE_GAP = 12
+local SIDE_BUTTON = 62
+local SIDE_GAP = 8
 
 local sideMenu: Frame = create("Frame", {
 	Name = "SideMenu",
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(1, -Theme.EDGE_MARGIN, 0.42, 0),
+	Position = UDim2.new(1, -Theme.EDGE_MARGIN, 0.5, 0),
 	Size = UDim2.fromOffset(SIDE_BUTTON, SIDE_BUTTON * 7 + SIDE_GAP * 6),
 	Parent = canvas,
 }, {
@@ -795,6 +795,7 @@ type SideButton = {
 	stroke: UIStroke,
 	badge: TextLabel,
 	icon: Frame,
+	defaultStrokeColor: Color3?,
 }
 
 local function makeSideButton(name: string, caption: string, order: number, key: string?): SideButton
@@ -818,22 +819,24 @@ local function makeSideButton(name: string, caption: string, order: number, key:
 		Name = "Icon",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 10),
+		Position = UDim2.new(0.5, 0, 0, 5),
 		Size = UDim2.fromOffset(40, 36),
 		ZIndex = 3,
 		Parent = face,
+	}, {
+		create("UIScale", { Scale = 0.82 }),
 	})
 
 	UIUtil.label({
 		Name = "Caption",
 		Text = caption,
 		FontFace = Theme.Fonts.BodyBold,
-		TextSize = 13,
+		TextSize = 11,
 		TextColor3 = Colors.InkSoft,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -6),
-		Size = UDim2.new(1, -6, 0, 16),
+		Position = UDim2.new(0.5, 0, 1, -4),
+		Size = UDim2.new(1, -4, 0, 14),
 		ZIndex = 3,
 		Parent = face,
 	})
@@ -842,17 +845,17 @@ local function makeSideButton(name: string, caption: string, order: number, key:
 		Name = "Badge",
 		BackgroundColor3 = Colors.Panel,
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, 8, 0, -8),
+		Position = UDim2.new(1, 6, 0, -6),
 		AutomaticSize = Enum.AutomaticSize.X,
-		Size = UDim2.fromOffset(0, 22),
+		Size = UDim2.fromOffset(0, 20),
 		FontFace = Theme.Fonts.BodyBold,
 		Text = "",
 		TextColor3 = Colors.Ink,
-		TextSize = 13,
+		TextSize = 12,
 		Visible = false,
 		ZIndex = 8,
 		Parent = button,
-	}, { UIUtil.corner(UDim.new(1, 0)), UIUtil.stroke(Colors.Stroke, 0.2), UIUtil.padding(0, 7) })
+	}, { UIUtil.corner(UDim.new(1, 0)), UIUtil.stroke(Colors.Stroke, 0.2), UIUtil.padding(0, 6) })
 
 	if key then
 		keyChip(button, key, UDim2.new(0, 2, 0, 2))
@@ -993,13 +996,17 @@ do
 		Parent = robuxButton.icon,
 	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = Colors.StardustGlow, Thickness = 2 }) })
 	local _ = coin
+	robuxButton.defaultStrokeColor = Colors.Stardust
 	robuxButton.stroke.Color = Colors.Stardust
+	robuxButton.stroke.Transparency = 0.15
 end
 
 local function setButtonActive(entry: SideButton, active: boolean)
+	local idleColor = entry.defaultStrokeColor or Colors.Stroke
+	local idleTrans = if entry.defaultStrokeColor then 0.15 else 0.35
 	UIUtil.tween(entry.stroke, Theme.Motion.Normal, {
-		Color = if active then Colors.Stardust else Colors.Stroke,
-		Transparency = if active then 0 else 0.35,
+		Color = if active then Colors.Stardust else idleColor,
+		Transparency = if active then 0 else idleTrans,
 	})
 end
 

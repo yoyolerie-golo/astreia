@@ -171,6 +171,9 @@ end
 local function watch(player: Player)
 	player.CharacterAdded:Connect(function(character)
 		character:WaitForChild("HumanoidRootPart", 10)
+		if not player.Parent or player.Character ~= character then
+			return
+		end
 		spawnFor(player)
 	end)
 	player.CharacterRemoving:Connect(function()
@@ -187,9 +190,13 @@ local function watch(player: Player)
 		companionOverride[player] = nil
 		refreshStar(player)
 	end)
-	if player.Character then
+	local initialCharacter = player.Character
+	if initialCharacter then
 		task.spawn(function()
-			(player.Character :: Model):WaitForChild("HumanoidRootPart", 10)
+			initialCharacter:WaitForChild("HumanoidRootPart", 10)
+			if not player.Parent or player.Character ~= initialCharacter then
+				return
+			end
 			spawnFor(player)
 		end)
 	end

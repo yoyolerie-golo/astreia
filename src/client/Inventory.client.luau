@@ -145,6 +145,10 @@ local SORT_LABELS: { [SortMode]: string } = { Rarity = "Tri : Rareté", Value = 
 local SORT_ORDER: { SortMode } = { "Rarity", "Value", "Recent" }
 local sortMode: SortMode = "Rarity"
 
+-- Multi-select: toggle mode, or Shift/Ctrl + click. Locked stars can't be picked.
+local multiMode = false
+local multiSet: { [string]: boolean } = {}
+
 local multiButton = Widgets.button({
 	text = "Sélection",
 	size = Vector2.new(112, 32),
@@ -263,10 +267,6 @@ local paneHint = UIUtil.label({
 })
 
 local selectedEntryId: string? = nil
-
--- Multi-select: toggle mode, or Shift/Ctrl + click. Locked stars can't be picked.
-local multiMode = false
-local multiSet: { [string]: boolean } = {}
 
 local function entryById(profile: Types.PlayerProfile, entryId: string): Types.CaughtStarEntry?
 	for _, entry in profile.StarInventory do

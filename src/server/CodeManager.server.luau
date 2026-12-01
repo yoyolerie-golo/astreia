@@ -195,6 +195,7 @@ local function redeemCodeForPlayer(player: Player, rawCode: any): Types.ApiRespo
 			activeBoosts = summary.ActiveBoosts,
 			combinedLuckMultiplier = summary.LuckMultiplier,
 			combinedMutationBonus = summary.MutationBonus,
+			combinedSpeedMultiplier = summary.SpeedMultiplier,
 		}
 		ActiveBoostsUpdatedEvent:FireClient(player, boostPayload)
 	end

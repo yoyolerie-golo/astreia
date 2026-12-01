@@ -26,6 +26,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -379,12 +380,6 @@ for i = 1, 3 do
 	table.insert(curtains, { beam = beam, base0 = 160 + i * 25, base1 = -140 - i * 20, phase = i * 1.3 })
 end
 
-local auroraLevel = 0 -- 0 hidden .. 1 visible (tweened through a NumberValue)
-local auroraValue = create("NumberValue", { Value = 0 })
-auroraValue.Changed:Connect(function(v: number)
-	auroraLevel = v
-end)
-
 local function curtainTransparency(level: number): NumberSequence
 	local core = 1 - 0.38 * level
 	return NumberSequence.new({
@@ -395,6 +390,17 @@ local function curtainTransparency(level: number): NumberSequence
 	})
 end
 
+local HIDDEN_TRANSPARENCY = NumberSequence.new(1)
+local auroraLevel = 0 -- 0 hidden .. 1 visible (tweened through a NumberValue)
+local auroraValue = create("NumberValue", { Value = 0 })
+auroraValue.Changed:Connect(function(v: number)
+	auroraLevel = v
+	local transparency = if v <= 0.001 then HIDDEN_TRANSPARENCY else curtainTransparency(v)
+	for _, c in curtains do
+		c.beam.Transparency = transparency
+	end
+end)
+
 RunService.RenderStepped:Connect(function()
 	if auroraLevel <= 0.001 then
 		return
@@ -402,7 +408,6 @@ RunService.RenderStepped:Connect(function()
 	local t = os.clock()
 	local sway = if Settings.reducedMotion() then 0.3 else 1
 	for _, c in curtains do
-		c.beam.Transparency = curtainTransparency(auroraLevel)
 		c.beam.CurveSize0 = c.base0 + math.sin(t * 0.35 + c.phase) * 70 * sway
 		c.beam.CurveSize1 = c.base1 + math.cos(t * 0.28 + c.phase) * 60 * sway
 	end
@@ -484,13 +489,17 @@ local barGui = create("ScreenGui", {
 local barCanvas = create("Frame", { BackgroundTransparency = 1, Parent = barGui })
 UIUtil.attachAutoScale(barCanvas)
 
+local isTouchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local barWidth = if isTouchOnly then 330 else 376
+local barHeight = if isTouchOnly then 32 else 36
+
 local bar: Frame = create("Frame", {
 	Name = "EventBar",
 	BackgroundColor3 = Color3.fromRGB(20, 12, 30),
 	AnchorPoint = Vector2.new(0.5, 0),
 	-- Sits in the top bar strip, centred between Roblox's corner buttons.
-	Position = UDim2.new(0.5, 0, 0, 8),
-	Size = UDim2.fromOffset(470, 38),
+	Position = UDim2.new(0.5, 0, 0, 10),
+	Size = UDim2.fromOffset(barWidth, barHeight),
 	Visible = false,
 	Parent = barCanvas,
 }, { UIUtil.corner(UDim.new(1, 0)) })
@@ -502,13 +511,14 @@ local barGradient: UIGradient = create("UIGradient", {
 })
 local barLabel: TextLabel = create("TextLabel", {
 	BackgroundTransparency = 1,
-	Size = UDim2.new(1, -110, 1, 0),
-	Position = UDim2.fromOffset(24, 0),
+	Size = UDim2.new(1, if isTouchOnly then -82 else -92, 1, 0),
+	Position = UDim2.fromOffset(if isTouchOnly then 16 else 18, 0),
 	FontFace = Theme.Fonts.Title,
 	Text = "",
 	RichText = true,
 	TextColor3 = Color3.new(1, 1, 1),
-	TextSize = 20,
+	TextSize = if isTouchOnly then 14 else 16,
+	TextTruncate = Enum.TextTruncate.AtEnd,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	TextStrokeTransparency = 0.5,
 	Parent = bar,
@@ -516,12 +526,12 @@ local barLabel: TextLabel = create("TextLabel", {
 local barTimer: TextLabel = create("TextLabel", {
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -22, 0, 0),
-	Size = UDim2.new(0, 80, 1, 0),
+	Position = UDim2.new(1, if isTouchOnly then -14 else -16, 0, 0),
+	Size = UDim2.new(0, if isTouchOnly then 60 else 68, 1, 0),
 	FontFace = Theme.Fonts.Number,
 	Text = "",
 	TextColor3 = Color3.new(1, 1, 1),
-	TextSize = 18,
+	TextSize = if isTouchOnly then 14 else 16,
 	TextXAlignment = Enum.TextXAlignment.Right,
 	Parent = bar,
 })
@@ -543,6 +553,7 @@ end
 local barScale: UIScale = create("UIScale", { Parent = bar })
 
 local currentState: any = nil
+local activeBarTween: Tween? = nil
 
 local function multText(value: number): string
 	return (string.format("%.2f", value):gsub("%.?0+$", ""):gsub("%.", ","))
@@ -550,12 +561,23 @@ end
 
 local function showBar(state: any)
 	local style = EVENT_STYLE[state.WeatherId]
+	if activeBarTween then
+		activeBarTween:Cancel()
+		activeBarTween = nil
+	end
 	if not style then
 		if bar.Visible then
 			local out = TweenService:Create(barScale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.In), { Scale = 0 })
+			activeBarTween = out
 			out:Play()
 			out.Completed:Once(function()
-				bar.Visible = false
+				if activeBarTween == out then
+					activeBarTween = nil
+				end
+				local latest = currentState
+				if not latest or not EVENT_STYLE[latest.WeatherId] then
+					bar.Visible = false
+				end
 			end)
 		end
 		return
@@ -574,7 +596,9 @@ local function showBar(state: any)
 	end
 	bar.Visible = true
 	barScale.Scale = 0.6
-	TweenService:Create(barScale, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	local popIn = TweenService:Create(barScale, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 })
+	activeBarTween = popIn
+	popIn:Play()
 end
 
 task.spawn(function()

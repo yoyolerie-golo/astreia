@@ -245,14 +245,26 @@ local function watchPlayer(player: Player)
 	end)
 	player.CharacterAdded:Connect(function(character)
 		character:WaitForChild("HumanoidRootPart", 10)
+		if not player.Parent or player.Character ~= character then
+			return
+		end
 		apply(player, requested[player] or attributeAura(player))
 	end)
 	player.CharacterRemoving:Connect(function()
+		local handle = worldHandles[player]
+		if handle then
+			worldHandles[player] = nil
+			pcall(handle.Destroy)
+		end
 		active[player] = nil
 	end)
-	if player.Character then
+	local initialCharacter = player.Character
+	if initialCharacter then
 		task.spawn(function()
-			(player.Character :: Model):WaitForChild("HumanoidRootPart", 10)
+			initialCharacter:WaitForChild("HumanoidRootPart", 10)
+			if not player.Parent or player.Character ~= initialCharacter then
+				return
+			end
 			apply(player, attributeAura(player))
 		end)
 	end
@@ -282,8 +294,9 @@ local pulseTimer = 0
 RunService.RenderStepped:Connect(function()
 	local now = os.clock()
 	for player, handle in worldHandles do
-		if not player.Parent then
+		if not player.Parent or not player.Character then
 			worldHandles[player] = nil
+			pcall(handle.Destroy)
 		else
 			handle.Update(now)
 		end

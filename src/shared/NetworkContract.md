@@ -959,7 +959,7 @@ end
   - Vérifie le chargement du profil (`ERR_PROFILE_NOT_LOADED`), cooldown `1.0 s` (`ERR_COOLDOWN_ACTIVE`) et rate-limit (`ERR_RATE_LIMITED`).
   - Vérifie `serverNow - profile.DailyLogin.LastClaimAt >= Config.Gameplay.DailyLoginCooldownSeconds` (`72000 s`) ; sinon retourne `ERR_DAILY_NOT_READY`.
   - Si `serverNow - profile.DailyLogin.LastClaimAt > Config.Gameplay.DailyLoginStreakWindowSeconds` (`172800 s`) ou si le précédent cycle atteignait le Jour 7, réinitialise le jour à `1` ; sinon incrémente `StreakDay` (`1..7`).
-  - Crédite les Stardust, débloque `RewardTitleId` si présent (`"DawnKeeper"`), ajoute l'éventuel boost dans `profile.ActiveBoosts`, met à jour les attributs Daily Login & Active Boosts sur `Player`, émet `ProfileUpdated` (`reason = "ClaimDailyLogin"`) et `ActiveBoostsUpdated` si un boost est actif.
+  - Crédite les Stardust, débloque `RewardTitleId` si présent (`"DawnKeeper"`), ajoute l'éventuel boost dans `profile.ActiveBoosts`, met à jour les attributs Daily Login & Active Boosts sur `Player`, émet `ProfileUpdated` (`reason = "DailyReward"`) et `ActiveBoostsUpdated` si un boost est actif.
 - **Exemple client :**
 ```luau
 local claimDailyRes = Remotes.GetFunction("RequestClaimDailyLogin"):InvokeServer() :: Types.ApiResponse<Types.ClaimDailyLoginResultData>
@@ -1106,7 +1106,7 @@ end
 - **Validation serveur & Anti-triche :**
   - Vérifie la session (`ERR_TRADE_NOT_FOUND`) et `status == "Confirming"` (`ERR_TRADE_INVALID_STATE`).
   - Vérifie `serverNow >= session.confirmUnlockAt` (`ERR_TRADE_SAFETY_DELAY` si appelé pendant le délai anti-arnaque de `2.0 s`).
-  - Positionne `isConfirmed = true` pour le côté appelant. Si les deux côtés ont confirmé : exécute l'échange atomique, sauvegarde immédiatement les 2 profils DataStore, réinitialise `IsInTrade = false`, applique le cooldown post-trade (`5.0 s`), passe `status = "Completed"`, émet `ProfileUpdated` (`reason = "TradeCompleted"`) et `TradeStateChanged` aux deux joueurs.
+  - Positionne `isConfirmed = true` pour le côté appelant. Si les deux côtés ont confirmé : exécute l'échange atomique, sauvegarde immédiatement les 2 profils DataStore, réinitialise `IsInTrade = false`, applique le cooldown post-trade (`5.0 s`), passe `status = "Completed"`, émet `ProfileUpdated` (`reason = "TradeComplete"`) et `TradeStateChanged` aux deux joueurs.
 
 #### J6. `RequestTradeCancel`
 - **Type :** `RemoteFunction`
@@ -1214,7 +1214,7 @@ end
 - **Validation serveur & Anti-triche :**
   - Vérifie le chargement du profil (`ERR_PROFILE_NOT_LOADED`), cooldown `1.0 s` (`ERR_COOLDOWN_ACTIVE`) et rate-limit serveur (`ERR_RATE_LIMITED`).
   - Idempotent : si le tutoriel est déjà terminé ou passé, retourne simplement l'état courant sans erreur ni double crédit.
-  - Passer le tutoriel positionne `Skipped = true` et `CurrentStepId = nil` (sans attribuer la récompense de complétion si non encore obtenue), met à jour les attributs répliqués (`TutorialCompleted = true`, `TutorialCurrentStep = 4`), émet `ProfileUpdated` (`reason = "SkipTutorial"`) et `TutorialUpdated`.
+  - Passer le tutoriel positionne `Skipped = true` et `CurrentStepId = nil` (sans attribuer la récompense de complétion si non encore obtenue), met à jour les attributs répliqués (`TutorialCompleted = true`, `TutorialCurrentStep = 4`), émet `ProfileUpdated` (`reason = "TutorialSkip"`) et `TutorialUpdated`.
 - **Exemple client :**
 ```luau
 local skipRes = Remotes.GetFunction("RequestSkipTutorial"):InvokeServer() :: Types.ApiResponse<Types.TutorialStateData>

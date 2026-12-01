@@ -51,7 +51,18 @@ local function track(instance: Instance)
 	end)
 end
 
+local watchedRoots: { [Instance]: boolean } = {}
+
 local function watch(root: Instance)
+	if watchedRoots[root] then
+		return
+	end
+	watchedRoots[root] = true
+	root.AncestryChanged:Connect(function(_, parent)
+		if parent == nil then
+			watchedRoots[root] = nil
+		end
+	end)
 	for _, descendant in root:GetDescendants() do
 		track(descendant)
 	end

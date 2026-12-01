@@ -833,7 +833,8 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 				end
 			end
 
-			local look = rootCFrame.LookVector
+			local rawLook = rootCFrame.LookVector
+			local look = if rawLook.Magnitude > 0.01 and math.abs(rawLook.Unit.Y) < 0.999 then rawLook.Unit else Vector3.new(0, 0, -1)
 			local tilt = CFrame.Angles(math.sin(t * 1.7) * 0.15 - droop, spin, math.sin(t * 2.1) * 0.12)
 			local cf = CFrame.lookAt(newPos, newPos + look) * CFrame.new(shiver, extraY - droop * 0.4, 0) * tilt
 			model:PivotTo(cf)

@@ -66,6 +66,7 @@ local bonusRow: Frame = create("Frame", {
 }, { UIUtil.corner(UDim.new(0, 14)), UIUtil.stroke(Colors.Stardust, 0.4) })
 
 local busy = false
+local renderGen = 0
 local render: () -> ()
 
 local function dailyState(): any
@@ -189,14 +190,23 @@ local function questCard(progress: any, order: number)
 	})
 	Widgets.stardustTag(rewardRow, reward, 18, 6)
 
+	local buttonHost: Frame = create("Frame", {
+		Name = "ClaimHost",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(1, -16 - 75, 1, -12 - 21),
+		Size = UDim2.fromOffset(150, 42),
+		ZIndex = 7,
+		Parent = card,
+	})
 	local button = Widgets.button({
 		text = if claimed then "Réclamé" elseif complete then "Réclamer" else "En cours",
 		color = if complete and not claimed then GREEN else Colors.PanelHover,
 		size = Vector2.new(150, 42),
-		anchor = Vector2.new(1, 1),
-		position = UDim2.new(1, -16, 1, -12),
+		anchor = Vector2.new(0.5, 0.5),
+		position = UDim2.fromScale(0.5, 0.5),
 		textSize = 16,
-		parent = card,
+		parent = buttonHost,
 		z = 7,
 	})
 	Widgets.setEnabled(button, complete and not claimed)
@@ -204,11 +214,15 @@ local function questCard(progress: any, order: number)
 		UIUtil.bindButton(button, function()
 			claim({ questId = progress.QuestId }, title)
 		end)
-		-- Gentle pulse to draw the eye
-		local s = create("UIScale", { Parent = button })
+		-- Gentle pulse on the wrapper so UIScale never conflicts with UIUtil.bindButton.
+		local s = create("UIScale", { Parent = buttonHost })
+		local myGen = renderGen
 		task.spawn(function()
-			while button.Parent and button:GetAttribute("Disabled") ~= true do
+			while button:IsDescendantOf(game) and renderGen == myGen and button:GetAttribute("Disabled") ~= true do
 				UIUtil.tween(s, TweenInfo.new(0.7, Enum.EasingStyle.Sine), { Scale = 1.05 }).Completed:Wait()
+				if not button:IsDescendantOf(game) or renderGen ~= myGen or button:GetAttribute("Disabled") == true then
+					break
+				end
 				UIUtil.tween(s, TweenInfo.new(0.7, Enum.EasingStyle.Sine), { Scale = 1 }).Completed:Wait()
 			end
 		end)
@@ -216,6 +230,7 @@ local function questCard(progress: any, order: number)
 end
 
 render = function()
+	renderGen += 1
 	local state = dailyState()
 	for _, child in list:GetChildren() do
 		if child:IsA("GuiObject") then

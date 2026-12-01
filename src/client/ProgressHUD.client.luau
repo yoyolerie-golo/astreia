@@ -231,22 +231,39 @@ localPlayer:GetAttributeChangedSignal("QuestsTotalCount"):Connect(refreshQuests)
 refreshQuests()
 
 -- ============================================================================
--- 2. Perfect streak chip
+-- 2. Left status stack: Perfect streak chip + Buff bar (never touches Compass or ToastList)
 -- ============================================================================
+
+local leftStack: Frame = create("Frame", {
+	Name = "LeftStatusStack",
+	BackgroundTransparency = 1,
+	-- Below the daily chest card (DailyChest.client, 40 px tall), left-aligned under Stardust
+	Position = UDim2.fromOffset(Theme.EDGE_MARGIN, ROW_Y + 44 + 10 + 40 + 8),
+	Size = UDim2.fromOffset(360, 0),
+	AutomaticSize = Enum.AutomaticSize.Y,
+	Parent = canvas,
+}, {
+	create("UIListLayout", {
+		FillDirection = Enum.FillDirection.Vertical,
+		HorizontalAlignment = Enum.HorizontalAlignment.Left,
+		Padding = UDim.new(0, 6),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}),
+})
 
 local streakChip: TextLabel = create("TextLabel", {
 	Name = "StreakChip",
 	BackgroundColor3 = Color3.fromRGB(120, 80, 30),
 	BackgroundTransparency = 0.15,
 	AutomaticSize = Enum.AutomaticSize.X,
-	Position = UDim2.fromOffset(TRACKER_X + 186 + 10, ROW_Y + 8),
 	Size = UDim2.fromOffset(0, 28),
 	FontFace = Theme.Fonts.BodyBold,
 	Text = "",
 	TextColor3 = Colors.StardustGlow,
 	TextSize = 14,
+	LayoutOrder = 1,
 	Visible = false,
-	Parent = canvas,
+	Parent = leftStack,
 }, { UIUtil.corner(UDim.new(1, 0)), UIUtil.padding(0, 12), UIUtil.stroke(Colors.Stardust, 0.2) })
 local streakScale: UIScale = create("UIScale", { Parent = streakChip })
 local lastStreak = 0
@@ -260,7 +277,7 @@ local function refreshStreak()
 			then string.format(" · mutations +%d %%", math.floor(bonus * 100 + 0.5))
 			else ""
 		streakChip.Text = string.format("Série parfaite ×%d%s", value, bonusText)
-		streakChip.Visible = not UIBus.IsFocused()
+		streakChip.Visible = true
 		if value > lastStreak then
 			streakScale.Scale = 1.3
 			UIUtil.tween(streakScale, Theme.Motion.Pop, { Scale = 1 })
@@ -277,31 +294,22 @@ localPlayer:GetAttributeChangedSignal("PerfectCatchStreak"):Connect(refreshStrea
 localPlayer:GetAttributeChangedSignal("StreakMutationBonus"):Connect(refreshStreak)
 refreshStreak()
 
-UIBus.FocusModeChanged:Connect(function(focused)
-	if focused then
-		trackerButton.Visible = false
-		streakChip.Visible = false
-	else
-		refreshQuests()
-		refreshStreak()
-	end
-end)
-
 -- ============================================================================
--- 2b. V2 buff bar: friends bonus, campfire, gamepass luck, VIP
+-- 2b. V2/V3/V5 buff bar: friends bonus, campfire, gamepasses, active temporary boosts
 -- ============================================================================
 
 local buffBar: Frame = create("Frame", {
 	Name = "BuffBar",
 	BackgroundTransparency = 1,
-	-- Below the daily chest card (DailyChest.client, 40 px tall)
-	Position = UDim2.fromOffset(Theme.EDGE_MARGIN, ROW_Y + 44 + 10 + 40 + 8),
-	Size = UDim2.fromOffset(520, 28),
-	Parent = canvas,
+	Size = UDim2.fromOffset(360, 0),
+	AutomaticSize = Enum.AutomaticSize.Y,
+	LayoutOrder = 2,
+	Parent = leftStack,
 }, {
 	create("UIListLayout", {
 		FillDirection = Enum.FillDirection.Horizontal,
 		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Wraps = true,
 		Padding = UDim.new(0, 6),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}),
@@ -327,7 +335,49 @@ local function multText(value: number): string
 	return (string.format("×%.2f", value):gsub("%.?0+$", ""):gsub("%.", ","))
 end
 
+type TimedBoostChip = {
+	chip: TextLabel,
+	baseText: string,
+	expiresAt: number,
+}
+
 local campfireChip: TextLabel? = nil
+local timedBoostChips: { TimedBoostChip } = {}
+
+local function describeActiveBoost(entry: any): (string, Color3)
+	local luck = if type(entry.LuckMultiplier) == "number" then entry.LuckMultiplier else 1
+	local mut = if type(entry.MutationBonus) == "number" then entry.MutationBonus else 0
+	local spd = if type(entry.SpeedMultiplier) == "number" then entry.SpeedMultiplier else 1
+
+	local effects: { string } = {}
+	if luck > 1.001 then
+		table.insert(effects, "Chance " .. multText(luck))
+	end
+	if mut > 0.001 then
+		table.insert(effects, string.format("Mutation +%d %%", math.floor(mut * 100 + 0.5)))
+	end
+	if spd > 1.001 then
+		table.insert(effects, "Vitesse " .. multText(spd))
+	end
+
+	local label = if type(entry.Label) == "string" and entry.Label ~= "" then entry.Label else "Boost"
+	local baseText = if #effects > 0 then table.concat(effects, " · ") else label
+	-- Include boost label prefix if short and distinct
+	if #effects > 0 and #label <= 20 and not string.find(string.lower(label), "chance", 1, true) and not string.find(string.lower(label), "mutation", 1, true) and not string.find(string.lower(label), "vitesse", 1, true) then
+		baseText = label .. " · " .. baseText
+	end
+
+	local color = Colors.Luck
+	if luck > 1.001 and (mut > 0.001 or spd > 1.001) then
+		color = Colors.Stardust
+	elseif spd > 1.001 then
+		color = Color3.fromRGB(110, 232, 240)
+	elseif mut > 0.001 then
+		color = Color3.fromRGB(204, 148, 255)
+	end
+
+	return baseText, color
+end
 
 local function refreshBuffs()
 	for _, child in buffBar:GetChildren() do
@@ -336,6 +386,8 @@ local function refreshBuffs()
 		end
 	end
 	campfireChip = nil
+	table.clear(timedBoostChips)
+
 	local state = ClientState.GetMonetization() or {}
 	local friends = state.FriendCountOnServer or localPlayer:GetAttribute("FriendCountOnServer") or 0
 	local friendMult = state.FriendLuckMultiplier or localPlayer:GetAttribute("FriendLuckMultiplier") or 1
@@ -354,28 +406,70 @@ local function refreshBuffs()
 	if owned.VIPGolden or state.IsVIP or localPlayer:GetAttribute("IsVIP") == true then
 		buffChip(4, "VIP", Color3.fromRGB(255, 210, 110))
 	end
-	buffBar.Visible = not UIBus.IsFocused()
+
+	-- Active temporary boosts (promo codes, Daily Login J4/J7, Star Forge elixirs)
+	local now = ClientState.Now()
+	local boostsState = ClientState.GetActiveBoosts()
+	local order = 10
+	for _, entry in boostsState.ActiveBoosts do
+		if type(entry.ExpiresAt) == "number" and entry.ExpiresAt > now then
+			local baseText, color = describeActiveBoost(entry)
+			local left = entry.ExpiresAt - now
+			local chip = buffChip(order, string.format("%s · %s", baseText, UIUtil.formatClock(left)), color)
+			table.insert(timedBoostChips, {
+				chip = chip,
+				baseText = baseText,
+				expiresAt = entry.ExpiresAt,
+			})
+			order += 1
+		end
+	end
+
+	leftStack.Visible = not UIBus.IsFocused()
 end
 
 for _, attr in { "FriendCountOnServer", "FriendLuckMultiplier", "CampfireBuffActive", "CampfireLuckMultiplier", "CampfireBuffIsCoop", "HasDoubleLuck", "IsVIP" } do
 	localPlayer:GetAttributeChangedSignal(attr):Connect(refreshBuffs)
 end
 ClientState.MonetizationChanged:Connect(refreshBuffs)
+ClientState.BoostsChanged:Connect(refreshBuffs)
 UIBus.FocusModeChanged:Connect(function(focused)
-	buffBar.Visible = not focused
+	if focused then
+		trackerButton.Visible = false
+		leftStack.Visible = false
+	else
+		refreshQuests()
+		refreshStreak()
+		leftStack.Visible = true
+	end
 end)
 refreshBuffs()
 
--- Campfire countdown (CampfireBuffEndsAt is a server timestamp).
+-- Live countdown for Campfire + active temporary boosts.
 task.spawn(function()
 	while buffBar.Parent do
 		task.wait(0.5)
+		local now = ClientState.Now()
 		local chip = campfireChip
 		local endsAt = localPlayer:GetAttribute("CampfireBuffEndsAt")
 		if chip and chip.Parent and type(endsAt) == "number" then
-			local left = endsAt - ClientState.Now()
+			local left = endsAt - now
 			local base = string.match(chip.Text, "^(.-) · %d+:%d+$") or chip.Text
 			chip.Text = if left > 0 then string.format("%s · %s", base, UIUtil.formatClock(left)) else base
+		end
+		local expiredAny = false
+		for _, item in timedBoostChips do
+			if item.chip.Parent then
+				local left = item.expiresAt - now
+				if left > 0 then
+					item.chip.Text = string.format("%s · %s", item.baseText, UIUtil.formatClock(left))
+				else
+					expiredAny = true
+				end
+			end
+		end
+		if expiredAny then
+			refreshBuffs()
 		end
 	end
 end)

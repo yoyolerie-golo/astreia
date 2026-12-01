@@ -185,6 +185,7 @@ local function countdown(seconds: number): string
 end
 
 local lastReady: boolean? = nil
+local lastStreakDay: number? = nil
 
 local function refresh()
 	local day, ready, nextAt = attrs()
@@ -212,7 +213,7 @@ local function refresh()
 			stroke.Transparency = 0
 		end
 	else
-		local left = if nextAt then nextAt - os.time() else 0
+		local left = if nextAt then nextAt - ClientState.Now() else 0
 		label.Text = if left > 0 then ("Coffre · " .. countdown(left)) else "Coffre · bientôt"
 		label.TextColor3 = Colors.InkSoft
 		if stroke then
@@ -230,6 +231,9 @@ local function refresh()
 		end)
 	end
 	lastReady = ready
+	if ready then
+		lastStreakDay = day
+	end
 end
 
 for _, name in { "DailyStreakDay", "DailyRewardReady", "DailyNextClaimAt" } do
@@ -250,11 +254,16 @@ task.spawn(function()
 		task.wait(1)
 		local _, ready = attrs()
 		if ready then
-			UIUtil.tween(cardScale, TweenInfo.new(0.45, Enum.EasingStyle.Sine), { Scale = 1.04 })
-			lid.Rotation = -8
-			task.wait(0.45)
-			UIUtil.tween(cardScale, TweenInfo.new(0.45, Enum.EasingStyle.Sine), { Scale = 1 })
-			lid.Rotation = 0
+			if Settings.reducedMotion() then
+				cardScale.Scale = 1
+				lid.Rotation = 0
+			else
+				UIUtil.tween(cardScale, TweenInfo.new(0.45, Enum.EasingStyle.Sine), { Scale = 1.04 })
+				lid.Rotation = -8
+				task.wait(0.45)
+				UIUtil.tween(cardScale, TweenInfo.new(0.45, Enum.EasingStyle.Sine), { Scale = 1 })
+				lid.Rotation = 0
+			end
 		else
 			refresh()
 		end
@@ -262,23 +271,34 @@ task.spawn(function()
 end)
 
 -- Collected: celebrate (Stardust delta from ProfileUpdated reason "DailyReward").
+-- Skipped if DailyAndCodesUI already celebrated the same claim.
 local lastStardust: number? = nil
 ClientState.ProfileChanged:Connect(function(profile, reason)
 	if reason == "DailyReward" and lastStardust ~= nil then
-		local gained = profile.Stardust - lastStardust
-		local day = localPlayer:GetAttribute("DailyStreakDay")
-		Audio.PlayStinger("RareDiscovery")
-		Toast.show(
-			string.format(
-				"Offrande reçue : +%s Stardust%s",
-				UIUtil.formatNumber(math.max(0, gained)),
-				if type(day) == "number" then string.format(" · série jour %d/%d", math.max(1, day - 1), STREAK_DAYS) else ""
-			),
-			"Rare",
-			4
-		)
-		local center = card.AbsolutePosition + card.AbsoluteSize / 2 + game:GetService("GuiService"):GetGuiInset()
-		UIBus.FlyToHud:Fire("Stardust", center, GOLD)
+		local uiClaimAt = playerGui:GetAttribute("AstreiaDailyUIClaimAt")
+		local claimedFromUI = type(uiClaimAt) == "number" and (os.clock() - uiClaimAt) < 5
+		if not claimedFromUI then
+			local gained = profile.Stardust - lastStardust
+			local dayAttr = localPlayer:GetAttribute("DailyStreakDay")
+			local claimedDay: number? = nil
+			if profile.DailyLogin and type(profile.DailyLogin.StreakDay) == "number" and profile.DailyLogin.StreakDay >= 1 then
+				claimedDay = profile.DailyLogin.StreakDay
+			elseif type(dayAttr) == "number" then
+				claimedDay = if dayAttr <= 1 and lastStreakDay == STREAK_DAYS then STREAK_DAYS else math.max(1, dayAttr - 1)
+			end
+			Audio.PlayStinger("RareDiscovery")
+			Toast.show(
+				string.format(
+					"Offrande reçue : +%s Stardust%s",
+					UIUtil.formatNumber(math.max(0, gained)),
+					if claimedDay then string.format(" · série jour %d/%d", claimedDay, STREAK_DAYS) else ""
+				),
+				"Rare",
+				4
+			)
+			local center = card.AbsolutePosition + card.AbsoluteSize / 2 + game:GetService("GuiService"):GetGuiInset()
+			UIBus.FlyToHud:Fire("Stardust", center, GOLD)
+		end
 	end
 	lastStardust = profile.Stardust
 end)
@@ -329,7 +349,7 @@ RunService.RenderStepped:Connect(function()
 	local delta = ((bearing - heading + 540) % 360) - 180
 	marker.Visible = (ready or os.clock() < highlightUntil) and distance > 10 and math.abs(delta) <= 90
 	marker.Position = UDim2.fromScale(0.5 + delta / 180, 0.82)
-	local pulse = 1 + (math.sin(os.clock() * 5) + 1) * 0.2
+	local pulse = if Settings.reducedMotion() then 1 else 1 + (math.sin(os.clock() * 5) + 1) * 0.2
 	marker.Size = UDim2.fromOffset(9 * pulse, 7 * pulse)
 end)
 

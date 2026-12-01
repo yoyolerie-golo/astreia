@@ -5,6 +5,7 @@
 	top-lit gradient, one stroke weight) and the same button feel.
 ]]
 
+local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
@@ -178,23 +179,72 @@ end
 	Maps a layout authored at Theme.REFERENCE_SIZE onto the real viewport.
 	No floor on purpose: a floor makes the UI stop fitting on small phones.
 	Capped at 1.35 so 4K monitors do not get giant HUDs.
+	Accounts for TopBar inset when IgnoreGuiInset == false, clamps mobile touch
+	scaling so virtual height stays >= 670 px, and cleans up connections on Destroy.
 ]]
 function UIUtil.attachAutoScale(target: GuiObject | LayerCollector): UIScale
 	local uiScale: UIScale = create("UIScale", { Parent = target })
 
+	local function resolveScreenGui(): ScreenGui?
+		if target:IsA("ScreenGui") then
+			return target
+		end
+		return target:FindFirstAncestorOfClass("ScreenGui")
+	end
+
+	local destroyed = false
+	local cameraConn: RBXScriptConnection? = nil
+	local currentCameraConn: RBXScriptConnection? = nil
+
+	local function cleanup()
+		if destroyed then
+			return
+		end
+		destroyed = true
+		if cameraConn then
+			cameraConn:Disconnect()
+			cameraConn = nil
+		end
+		if currentCameraConn then
+			currentCameraConn:Disconnect()
+			currentCameraConn = nil
+		end
+	end
+
 	local function update()
+		if destroyed then
+			return
+		end
 		local camera = Workspace.CurrentCamera
 		if not camera then
 			return
 		end
 		local viewport = camera.ViewportSize
+		if viewport.X <= 0 or viewport.Y <= 0 then
+			return
+		end
+
+		local screenGui = resolveScreenGui()
+		local usableX = viewport.X
+		local usableY = viewport.Y
+		if screenGui and not screenGui.IgnoreGuiInset then
+			local topLeftInset = GuiService:GetGuiInset()
+			local topInset = math.max(topLeftInset.Y, 58)
+			usableY = math.max(1, viewport.Y - topInset)
+		end
+
 		local ref = Theme.REFERENCE_SIZE
-		local factor = math.min(viewport.X / ref.X, viewport.Y / ref.Y)
-		-- Touch screens are viewed closer; give them a bit more size.
+		local factor = math.min(usableX / ref.X, usableY / ref.Y)
+		-- Touch screens are viewed closer; apply a modest boost while keeping
+		-- virtual height >= 670 px so modals and SideMenu never overflow on mobile.
 		if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
-			factor *= 1.15
+			local maxTouchFactor = usableY / 670
+			factor = math.min(factor * 1.06, maxTouchFactor)
 		end
 		factor = math.min(factor, 1.35)
+		if factor <= 0 then
+			return
+		end
 		uiScale.Scale = factor
 		-- A scaled canvas would overflow or underfill the screen: size it at
 		-- 1/factor so that, once scaled, it covers exactly the whole viewport and
@@ -207,10 +257,13 @@ function UIUtil.attachAutoScale(target: GuiObject | LayerCollector): UIScale
 		end
 	end
 
-	local cameraConn: RBXScriptConnection? = nil
 	local function bindCamera()
+		if destroyed then
+			return
+		end
 		if cameraConn then
 			cameraConn:Disconnect()
+			cameraConn = nil
 		end
 		local camera = Workspace.CurrentCamera
 		if camera then
@@ -219,7 +272,13 @@ function UIUtil.attachAutoScale(target: GuiObject | LayerCollector): UIScale
 		update()
 	end
 
-	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
+	currentCameraConn = Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
+	target.Destroying:Connect(cleanup)
+	uiScale.Destroying:Connect(cleanup)
+	local initialScreenGui = resolveScreenGui()
+	if initialScreenGui and initialScreenGui ~= target then
+		initialScreenGui.Destroying:Connect(cleanup)
+	end
 	bindCamera()
 	return uiScale
 end

@@ -186,6 +186,9 @@ local function getAllFunctions(timeoutSeconds: number?): { [FunctionName]: Remot
 		RequestTradeCancel = getRemoteFunction("RequestTradeCancel", timeoutSeconds),
 		GetTutorialState = getRemoteFunction("GetTutorialState", timeoutSeconds),
 		RequestSkipTutorial = getRemoteFunction("RequestSkipTutorial", timeoutSeconds),
+		GetForgeCatalog = getRemoteFunction("GetForgeCatalog", timeoutSeconds),
+		RequestForgeCraft = getRemoteFunction("RequestForgeCraft", timeoutSeconds),
+		GetRitualState = getRemoteFunction("GetRitualState", timeoutSeconds),
 	}
 	return table.freeze(result)
 end
@@ -209,6 +212,10 @@ local function getAllEvents(timeoutSeconds: number?): { [EventName]: RemoteEvent
 		TradeInviteReceived = getRemoteEvent("TradeInviteReceived", timeoutSeconds),
 		TradeStateChanged = getRemoteEvent("TradeStateChanged", timeoutSeconds),
 		TutorialUpdated = getRemoteEvent("TutorialUpdated", timeoutSeconds),
+		ForgeCompleted = getRemoteEvent("ForgeCompleted", timeoutSeconds),
+		AfkRewardTick = getRemoteEvent("AfkRewardTick", timeoutSeconds),
+		RitualStateChanged = getRemoteEvent("RitualStateChanged", timeoutSeconds),
+		BadgeUnlocked = getRemoteEvent("BadgeUnlocked", timeoutSeconds),
 	}
 	return table.freeze(result)
 end

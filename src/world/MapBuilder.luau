@@ -998,78 +998,74 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 		if lens then
 			light(lens, C.AuroraTeal, 12, 1.1)
 		end
-	end
-	local scope = model(if heroScope then "TelescopeProcedural" else "Telescope", obs)
-	scope:SetAttribute("AstreiaRole", "Telescope")
-	-- Tripod
-	for i = 0, 2 do
-		local a = i * math.pi * 2 / 3
-		local foot = base + Vector3.new(math.cos(a) * 3.2, 0, math.sin(a) * 3.2)
-		local head = base + Vector3.new(0, 6, 0)
-		local mid = (foot + head) / 2
-		decor("Part", {
-			Name = "Leg",
-			Material = Enum.Material.Wood,
-			Color = C.Wood,
-			Size = Vector3.new(0.45, (head - foot).Magnitude, 0.45),
-			CFrame = CFrame.lookAt(mid, head) * CFrame.Angles(math.rad(90), 0, 0),
-			CanCollide = true,
+	else
+		local scope = model("Telescope", obs)
+		scope:SetAttribute("AstreiaRole", "Telescope")
+		-- Tripod
+		for i = 0, 2 do
+			local a = i * math.pi * 2 / 3
+			local foot = base + Vector3.new(math.cos(a) * 3.2, 0, math.sin(a) * 3.2)
+			local head = base + Vector3.new(0, 6, 0)
+			local mid = (foot + head) / 2
+			decor("Part", {
+				Name = "Leg",
+				Material = Enum.Material.Wood,
+				Color = C.Wood,
+				Size = Vector3.new(0.45, (head - foot).Magnitude, 0.45),
+				CFrame = CFrame.lookAt(mid, head) * CFrame.Angles(math.rad(90), 0, 0),
+				CanCollide = true,
+				Parent = scope,
+			})
+		end
+		local mount = decor("Part", {
+			Name = "Mount",
+			Shape = Enum.PartType.Ball,
+			Material = Enum.Material.Metal,
+			Color = C.Brass,
+			Size = Vector3.one * 1.4,
+			CFrame = CFrame.new(base + Vector3.new(0, 6.2, 0)),
 			Parent = scope,
 		})
-	end
-	local mount = decor("Part", {
-		Name = "Mount",
-		Shape = Enum.PartType.Ball,
-		Material = Enum.Material.Metal,
-		Color = C.Brass,
-		Size = Vector3.one * 1.4,
-		CFrame = CFrame.new(base + Vector3.new(0, 6.2, 0)),
-		Parent = scope,
-	})
-	-- Tube pointing up toward the north sky (local +X = objective end)
-	local tubeCF = CFrame.new(mount.Position) * CFrame.Angles(math.rad(38), 0, 0) * CFrame.Angles(0, math.rad(90), 0)
-	local tubeLength = 11
-	decor("Part", {
-		Name = "Tube",
-		Shape = Enum.PartType.Cylinder,
-		Material = Enum.Material.Metal,
-		Color = C.Brass,
-		Size = Vector3.new(tubeLength, 2, 2),
-		CFrame = tubeCF * CFrame.new(tubeLength * 0.25, 0, 0),
-		Parent = scope,
-	})
-	decor("Part", {
-		Name = "TubeBand",
-		Shape = Enum.PartType.Cylinder,
-		Material = Enum.Material.Metal,
-		Color = Color3.fromRGB(90, 70, 120),
-		Size = Vector3.new(0.6, 2.3, 2.3),
-		CFrame = tubeCF * CFrame.new(tubeLength * 0.6, 0, 0),
-		Parent = scope,
-	})
-	decor("Part", {
-		Name = "Eyepiece",
-		Shape = Enum.PartType.Cylinder,
-		Material = Enum.Material.Metal,
-		Color = C.Brass,
-		Size = Vector3.new(2, 0.9, 0.9),
-		CFrame = tubeCF * CFrame.new(-tubeLength * 0.3, 0, 0),
-		Parent = scope,
-	})
-	local lens = decor("Part", {
-		Name = "Lens",
-		Shape = Enum.PartType.Cylinder,
-		Material = Enum.Material.Neon,
-		Color = C.AuroraTeal,
-		Size = Vector3.new(0.3, 2.1, 2.1),
-		CFrame = tubeCF * CFrame.new(tubeLength * 0.75 + 0.1, 0, 0),
-		Parent = scope,
-	})
-	light(lens, C.AuroraTeal, 12, 1.2)
-
-	-- The imported hero mesh replaces the procedural telescope.
-	if heroScope then
-		scope:Destroy()
+		-- Tube pointing up toward the north sky (local +X = objective end)
+		local tubeCF = CFrame.new(mount.Position) * CFrame.Angles(math.rad(38), 0, 0) * CFrame.Angles(0, math.rad(90), 0)
+		local tubeLength = 11
+		decor("Part", {
+			Name = "Tube",
+			Shape = Enum.PartType.Cylinder,
+			Material = Enum.Material.Metal,
+			Color = C.Brass,
+			Size = Vector3.new(tubeLength, 2, 2),
+			CFrame = tubeCF * CFrame.new(tubeLength * 0.25, 0, 0),
+			Parent = scope,
+		})
+		decor("Part", {
+			Name = "TubeBand",
+			Shape = Enum.PartType.Cylinder,
+			Material = Enum.Material.Metal,
+			Color = Color3.fromRGB(90, 70, 120),
+			Size = Vector3.new(0.6, 2.3, 2.3),
+			CFrame = tubeCF * CFrame.new(tubeLength * 0.6, 0, 0),
+			Parent = scope,
+		})
+		decor("Part", {
+			Name = "Eyepiece",
+			Shape = Enum.PartType.Cylinder,
+			Material = Enum.Material.Metal,
+			Color = C.Brass,
+			Size = Vector3.new(2, 0.9, 0.9),
+			CFrame = tubeCF * CFrame.new(-tubeLength * 0.3, 0, 0),
+			Parent = scope,
+		})
+		local lens = decor("Part", {
+			Name = "Lens",
+			Shape = Enum.PartType.Cylinder,
+			Material = Enum.Material.Neon,
+			Color = C.AuroraTeal,
+			Size = Vector3.new(0.3, 2.1, 2.1),
+			CFrame = tubeCF * CFrame.new(tubeLength * 0.75 + 0.1, 0, 0),
+			Parent = scope,
+		})
+		light(lens, C.AuroraTeal, 12, 1.2)
 	end
 
 	-- ---------------- Lantern posts around the plaza ----------------

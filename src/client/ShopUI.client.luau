@@ -55,9 +55,9 @@ local PROMPT_NAME = "CelestialShopPrompt"
 local CONFIRM_SECONDS = 3
 local MAX_DISTANCE_FROM_SHOP = 28
 local PANEL_W = 440
-local LIST_Y = 130
-local ROW_H = 46
-local ROW_GAP = 6
+local LIST_Y = 126
+local ROW_H = 44
+local ROW_GAP = 5
 local DETAIL_Y = LIST_Y + 4 * (ROW_H + ROW_GAP) + 6
 local GOLD = Color3.fromRGB(255, 206, 120)
 local HOLO = Color3.fromRGB(110, 190, 255)
@@ -128,7 +128,7 @@ end
 -- World: pedestal labels + halo highlight
 -- ============================================================================
 
-type Display = { model: Model, column: BasePart?, halo: BasePart?, label: BillboardGui?, status: TextLabel? }
+type Display = { model: Model, column: BasePart?, halo: BasePart?, haloBaseSize: Vector3?, label: BillboardGui?, status: TextLabel? }
 local displays: { [string]: Display } = {}
 local shopModel: Model? = nil
 
@@ -170,10 +170,12 @@ local function trackDisplay(model: Instance)
 	end
 	-- Streamed models can arrive before their parts.
 	local column = (model:FindFirstChild("Column") or model:WaitForChild("Column", 5)) :: BasePart?
+	local halo = model:FindFirstChild("Halo") :: BasePart?
 	local d: Display = {
 		model = model,
 		column = column,
-		halo = model:FindFirstChild("Halo") :: BasePart?,
+		halo = halo,
+		haloBaseSize = if halo then halo.Size else nil,
 	}
 	displays[id] = d
 	shopModel = model:FindFirstAncestor("CelestialShop") :: Model?
@@ -401,48 +403,68 @@ local detail: CanvasGroup = create("CanvasGroup", {
 	Parent = panel,
 }, {
 	UIUtil.corner(UDim.new(0, 16)),
-	UIUtil.padding(16),
+	UIUtil.padding(14),
+})
+local detailScroll: ScrollingFrame = create("ScrollingFrame", {
+	Name = "DetailScroll",
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	Size = UDim2.new(1, 0, 1, -56),
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ScrollBarThickness = 4,
+	ScrollBarImageColor3 = GOLD,
+	Parent = detail,
+}, {
+	create("UIListLayout", {
+		FillDirection = Enum.FillDirection.Vertical,
+		Padding = UDim.new(0, 4),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}),
+	create("UIPadding", { PaddingRight = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4) }),
 })
 local detailName: TextLabel = create("TextLabel", {
 	BackgroundTransparency = 1,
-	Size = UDim2.new(1, 0, 0, 28),
+	Size = UDim2.new(1, 0, 0, 26),
 	FontFace = Theme.Fonts.Title,
 	Text = "",
 	TextColor3 = Colors.Ink,
-	TextSize = 24,
+	TextSize = 23,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	TextTruncate = Enum.TextTruncate.AtEnd,
-	Parent = detail,
+	LayoutOrder = 1,
+	Parent = detailScroll,
 })
 local detailSub: TextLabel = create("TextLabel", {
 	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(0, 28),
-	Size = UDim2.new(1, 0, 0, 18),
+	Size = UDim2.new(1, 0, 0, 16),
 	FontFace = Theme.Fonts.BodyBold,
 	Text = "",
 	TextColor3 = GOLD,
-	TextSize = 14,
+	TextSize = 13,
 	TextXAlignment = Enum.TextXAlignment.Left,
-	Parent = detail,
+	LayoutOrder = 2,
+	Parent = detailScroll,
 })
 local detailDesc: TextLabel = create("TextLabel", {
 	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(0, 50),
-	Size = UDim2.new(1, 0, 0, 38),
+	Size = UDim2.new(1, 0, 0, 0),
+	AutomaticSize = Enum.AutomaticSize.Y,
 	FontFace = Theme.Fonts.Body,
 	Text = "",
 	TextColor3 = Colors.InkSoft,
-	TextSize = 14,
+	TextSize = 13,
 	TextWrapped = true,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	TextYAlignment = Enum.TextYAlignment.Top,
-	Parent = detail,
+	LayoutOrder = 3,
+	Parent = detailScroll,
 })
 local statsGrid: Frame = create("Frame", {
 	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(0, 94),
-	Size = UDim2.new(1, 0, 0, 3 * 34 - 6),
-	Parent = detail,
+	Size = UDim2.new(1, 0, 0, 3 * 30 + 2 * 6),
+	LayoutOrder = 4,
+	Parent = detailScroll,
 }, {
 	create("UIGridLayout", {
 		CellSize = UDim2.new(0.5, -5, 0, 28),
@@ -455,13 +477,13 @@ local actionButton: TextButton = create("TextButton", {
 	Name = "Action",
 	AnchorPoint = Vector2.new(0, 1),
 	Position = UDim2.fromScale(0, 1),
-	Size = UDim2.new(1, 0, 0, 50),
+	Size = UDim2.new(1, 0, 0, 48),
 	BackgroundColor3 = GREEN,
 	AutoButtonColor = false,
 	FontFace = Theme.Fonts.Title,
 	Text = "",
 	TextColor3 = Colors.Ink,
-	TextSize = 22,
+	TextSize = 21,
 	Parent = detail,
 }, {
 	UIUtil.corner(UDim.new(0, 14)),
@@ -711,6 +733,7 @@ end
 local savedCameraCFrame: CFrame? = nil
 local savedCameraType: Enum.CameraType? = nil
 local cameraTween: Tween? = nil
+local openGen = 0
 
 local function cameraPoseFor(itemId: string): CFrame?
 	local d = displays[itemId]
@@ -763,7 +786,7 @@ local function focusSelected(seconds: number)
 	end
 end
 
-local function restoreCamera()
+local function restoreCamera(gen: number)
 	local camera = Workspace.CurrentCamera
 	if cameraTween then
 		cameraTween:Cancel()
@@ -775,12 +798,20 @@ local function restoreCamera()
 	local targetType = if savedCameraType == Enum.CameraType.Scriptable then Enum.CameraType.Custom else savedCameraType
 	if camera.CameraType == Enum.CameraType.Scriptable and savedCameraCFrame then
 		local tween = TweenService:Create(camera, TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { CFrame = savedCameraCFrame })
+		cameraTween = tween
 		tween:Play()
 		tween.Completed:Wait()
+		if openGen ~= gen then
+			return
+		end
+	end
+	if openGen ~= gen then
+		return
 	end
 	camera.CameraType = targetType
 	savedCameraType = nil
 	savedCameraCFrame = nil
+	cameraTween = nil
 end
 
 -- ============================================================================
@@ -808,6 +839,7 @@ local function open()
 	if isOpen or UIBus.IsFocused() then
 		return
 	end
+	openGen += 1
 	isOpen = true
 	UIBus.CloseAllPanels:Fire()
 	UIBus.SetFocus("CelestialShop", true)
@@ -832,8 +864,12 @@ local function open()
 		return Enum.ContextActionResult.Sink
 	end, false, Enum.KeyCode.Q, Enum.KeyCode.ButtonB)
 
+	if cameraTween then
+		cameraTween:Cancel()
+		cameraTween = nil
+	end
 	local camera = Workspace.CurrentCamera
-	if camera and not Settings.reducedMotion() then
+	if camera and not Settings.reducedMotion() and savedCameraType == nil then
 		savedCameraType = camera.CameraType
 		savedCameraCFrame = camera.CFrame
 	end
@@ -858,6 +894,8 @@ close = function()
 	if not isOpen then
 		return
 	end
+	openGen += 1
+	local closeGen = openGen
 	isOpen = false
 	confirmId = nil
 	freeze(false)
@@ -870,7 +908,7 @@ close = function()
 	if not reduced then
 		UIUtil.tween(panel, TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.In), { Position = UDim2.new(1, PANEL_W + 40, 0.5, 0) })
 	end
-	task.spawn(restoreCamera)
+	task.spawn(restoreCamera, closeGen)
 	task.delay(if reduced then 0 else 0.36, function()
 		if not isOpen then
 			screenGui.Enabled = false
@@ -902,11 +940,14 @@ local function burst(color: Color3)
 			s:Destroy()
 		end)
 	end
-	-- Flash the selected pedestal in the world
+	-- Flash the selected pedestal in the world (using memorized base size to avoid drift)
 	local d = displays[selectedId]
 	local halo = d and d.halo
-	if halo then
-		local original = halo.Size
+	if d and halo then
+		if not d.haloBaseSize then
+			d.haloBaseSize = halo.Size
+		end
+		local original = d.haloBaseSize :: Vector3
 		halo.Transparency = 0
 		halo.Size = original * Vector3.new(1, 1.8, 1.8)
 		UIUtil.tween(halo, TweenInfo.new(0.8, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = original, Transparency = 0.05 })
