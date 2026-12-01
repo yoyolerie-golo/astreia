@@ -579,9 +579,16 @@ local function selectWeightedStar(island: Types.IslandConfig, weather: Types.Wea
 				weight *= Config.Gameplay.PreferredWeatherStarWeightMultiplier
 			end
 
+			local ritualLuck = 1.0
+			local ritualManager = Services.GetOptional("RitualEventManager") :: ServerTypes.RitualEventManagerApi?
+			if ritualManager then
+				ritualLuck = ritualManager.GetActiveLuckMultiplier()
+			end
+
+			local effectiveWorldLuck = weather.LuckMultiplier * ritualLuck
 			local rarity = Config.RaritiesById[star.Rarity]
-			if weather.LuckMultiplier > 1.0 and rarity and rarity.Order >= 3 then
-				weight *= 1 + (weather.LuckMultiplier - 1) * (rarity.Order - 2) * 0.35
+			if effectiveWorldLuck > 1.0 and rarity and rarity.Order >= 3 then
+				weight *= 1 + (effectiveWorldLuck - 1) * (rarity.Order - 2) * 0.35
 			end
 
 			if weight > 0 then

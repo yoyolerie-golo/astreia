@@ -245,9 +245,19 @@ RequestCatchStartRemote.OnServerInvoke = function(
 
 	local sessionId = ServerUtils.GenerateId()
 	local serverStartTime = workspace:GetServerTimeNow()
+	local boostSpeedMult = 1.0
+	local dailyLoginMgr = Services.GetOptional("DailyLoginManager") :: ServerTypes.DailyLoginManagerApi?
+	if dailyLoginMgr then
+		boostSpeedMult = math.clamp(dailyLoginMgr.GetActiveBoostMultipliers(player).SpeedMultiplier, 1.0, 2.5)
+	end
+	local effectiveSpeedMultiplier = math.clamp(
+		math.max(1.0, equipStats.CatchSpeedMultiplier) * boostSpeedMult,
+		1.0,
+		3.0
+	)
 	local effectiveMinDuration = math.max(
 		1.0,
-		starCfg.MinCatchDuration / math.max(1.0, equipStats.CatchSpeedMultiplier)
+		starCfg.MinCatchDuration / effectiveSpeedMultiplier
 	)
 
 	local session: ActiveCatchSession = {
@@ -275,7 +285,7 @@ RequestCatchStartRemote.OnServerInvoke = function(
 		effectiveCatchBonus = equipStats.CatchBonus,
 		serverStartTime = serverStartTime,
 		timingZoneBonus = equipStats.TimingZoneBonus,
-		catchSpeedMultiplier = equipStats.CatchSpeedMultiplier,
+		catchSpeedMultiplier = effectiveSpeedMultiplier,
 		equippedNet = profile.Equipment.EquippedNet,
 		equippedLantern = profile.Equipment.EquippedLantern,
 	}
@@ -438,12 +448,14 @@ RequestCatchCompleteRemote.OnServerInvoke = function(
 	)
 	local launchBonuses = Services.GetOptional("LaunchBonuses") :: ServerTypes.LaunchBonusesApi?
 	local launchStardustMultiplier = if launchBonuses then launchBonuses.GetLaunchStardustMultiplier() else 1.0
+	local goldenHour = Services.GetOptional("GoldenHourManager") :: ServerTypes.GoldenHourManagerApi?
+	local goldenHourMultiplier = if goldenHour then goldenHour.GetStardustMultiplier() else 1.0
 
 	local stardustValue = Config.CalculateStarStardustValue(session.starId, mutationId, perfectBonusApplied)
 	local baseCatchStardust = math.max(1, math.floor(stardustValue * CATCH_IMMEDIATE_STARDUST_RATIO + 0.5))
 	local baseStardustEarned = math.max(
 		1,
-		math.floor(baseCatchStardust * streakStardustMultiplier * launchStardustMultiplier + 0.5)
+		math.floor(baseCatchStardust * streakStardustMultiplier * launchStardustMultiplier * goldenHourMultiplier + 0.5)
 	)
 	local stardustEarned = baseStardustEarned
 
@@ -508,6 +520,16 @@ RequestCatchCompleteRemote.OnServerInvoke = function(
 
 	perfectStreaks[userId] = nextStreak
 	syncStreakAttributes(player, nextStreak)
+
+	local afkZone = Services.GetOptional("AfkZoneManager") :: ServerTypes.AfkZoneManagerApi?
+	if afkZone then
+		afkZone.ResetSessionCapOnActivePlay(player)
+	end
+
+	local ritualManager = Services.GetOptional("RitualEventManager") :: ServerTypes.RitualEventManagerApi?
+	if ritualManager then
+		ritualManager.RecordServerCatch(player, 1)
+	end
 
 	local questManager = Services.GetOptional("QuestManager") :: ServerTypes.QuestManagerApi?
 	if questManager then

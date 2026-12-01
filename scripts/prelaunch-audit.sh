@@ -149,6 +149,12 @@ for m in re.finditer(r'Key\s*=\s*"([^"]+)"\s*,\s*\n\s*ProductId\s*=\s*(\d+)', co
     if prod_id == 0:
         print(f"TODO|DevProduct non configuré (ProductId = 0) : Config.DevProducts.{key}")
 
+# Badges with BadgeId = 0
+for m in re.finditer(r'Key\s*=\s*"([^"]+)"\s*,\s*\n\s*BadgeId\s*=\s*(\d+)', config_text):
+    key, badge_id = m.group(1), int(m.group(2))
+    if badge_id == 0:
+        print(f"TODO|Badge Roblox non configuré (BadgeId = 0) : Config.Badges.{key}")
+
 # GroupId
 m_group = re.search(r'RobloxGroupId\s*=\s*(\d+)', config_text)
 if m_group and int(m_group.group(1)) == 0:

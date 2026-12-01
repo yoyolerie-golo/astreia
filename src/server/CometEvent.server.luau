@@ -480,10 +480,12 @@ local function handleCometHarvest(player: Player, expectedGeneration: number)
 			local groupLuckMultiplier = if launchBonuses
 				then launchBonuses.GetGroupLuckMultiplier(player)
 				else 1.0
+			local goldenHour = Services.GetOptional("GoldenHourManager") :: ServerTypes.GoldenHourManagerApi?
+			local goldenHourMultiplier = if goldenHour then goldenHour.GetStardustMultiplier() else 1.0
 
 			local bonusStardust = math.max(
 				1,
-				math.floor(BASE_COMET_STARDUST * weather.LuckMultiplier * launchStardustMultiplier + 0.5)
+				math.floor(BASE_COMET_STARDUST * weather.LuckMultiplier * launchStardustMultiplier * goldenHourMultiplier + 0.5)
 			)
 			profile.Stardust += bonusStardust
 			profile.Stats.TotalStardustEarned += bonusStardust

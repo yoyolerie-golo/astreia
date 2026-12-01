@@ -15,6 +15,8 @@
 	  /adminboost [luckMult=2.0] [durationSeconds=300]
 	  /admintp <SanctuaryIsle|WhisperingAtoll|CelestialSpire>
 	  /adminperf
+	  /adminritual [amount|trigger]
+	  /admingoldenhour [durationSeconds=900]
 	  /testv3 [all|trade|mythic|daily|tutorial] (Studio uniquement : test rapide V3/V4)
 	ServerScriptService.Server.AdminCommands
 ]]
@@ -99,6 +101,8 @@ local ADMIN_COMMAND_NAMES: { [string]: boolean } = {
 	adminboost = true,
 	admintp = true,
 	adminperf = true,
+	adminritual = true,
+	admingoldenhour = true,
 	testv3 = true,
 }
 
@@ -525,6 +529,68 @@ local function handleAdminPerf(player: Player)
 	))
 end
 
+local function handleAdminRitual(player: Player, rawArg: string?)
+	local ritualManager = Services.GetOptional("RitualEventManager") :: ServerTypes.RitualEventManagerApi?
+	if not ritualManager then
+		warn("[ASTREIA.AdminCommands] Service RitualEventManager indisponible.")
+		return
+	end
+
+	local arg = if rawArg and #rawArg > 0 then string.lower(rawArg) else "trigger"
+	if arg == "trigger" or arg == "now" then
+		local state = ritualManager.TriggerBlessingForAdmin(player)
+		print(string.format(
+			"[ASTREIA.AdminCommands] %s a déclenché la Bénédiction Cosmique (x%.0f Luck, actif=%s).",
+			player.Name,
+			state.LuckMultiplier,
+			tostring(state.IsActive)
+		))
+		return
+	end
+
+	local amount = tonumber(arg)
+	if amount == nil or not ServerUtils.IsFiniteNumber(amount) or amount < 1 then
+		warn("[ASTREIA.AdminCommands] Usage : /adminritual [1..100 | trigger]")
+		return
+	end
+
+	local clamped = math.clamp(math.floor(amount), 1, Config.Ritual.TargetCaptures)
+	local state = ritualManager.RecordServerCatch(player, clamped)
+	print(string.format(
+		"[ASTREIA.AdminCommands] %s a ajouté +%d au Rituel Coopératif (%d/%d, actif=%s).",
+		player.Name,
+		clamped,
+		state.Progress,
+		state.Target,
+		tostring(state.IsActive)
+	))
+end
+
+local function handleAdminGoldenHour(player: Player, rawDuration: string?)
+	local goldenHour = Services.GetOptional("GoldenHourManager") :: ServerTypes.GoldenHourManagerApi?
+	if not goldenHour then
+		warn("[ASTREIA.AdminCommands] Service GoldenHourManager indisponible.")
+		return
+	end
+
+	local duration: number? = nil
+	if rawDuration and #rawDuration > 0 then
+		local parsed = tonumber(rawDuration)
+		if parsed == nil or not ServerUtils.IsFiniteNumber(parsed) or parsed < 30 then
+			warn("[ASTREIA.AdminCommands] Usage : /admingoldenhour [durationSeconds=30..3600]")
+			return
+		end
+		duration = math.clamp(math.floor(parsed), 30, 3600)
+	end
+
+	goldenHour.TriggerForAdmin(player, duration)
+	print(string.format(
+		"[ASTREIA.AdminCommands] %s a déclenché l'Heure Dorée (durée=%ds).",
+		player.Name,
+		duration or Config.GoldenHour.DurationSeconds
+	))
+end
+
 local function handleTestV3(player: Player, rawMode: string?)
 	if not RunService:IsStudio() then
 		warn("[ASTREIA.AdminCommands] /testv3 est réservé exclusivement à Roblox Studio.")
@@ -671,6 +737,10 @@ local function onAdminMessage(player: Player, message: string)
 		handleAdminTp(player, tokens[2])
 	elseif lowerCmd == "adminperf" then
 		handleAdminPerf(player)
+	elseif lowerCmd == "adminritual" then
+		handleAdminRitual(player, tokens[2])
+	elseif lowerCmd == "admingoldenhour" then
+		handleAdminGoldenHour(player, tokens[2])
 	elseif lowerCmd == "testv3" then
 		handleTestV3(player, tokens[2])
 	end
@@ -695,6 +765,8 @@ local function registerTextChatCommands()
 		{ name = "AstreiaAdminBoost", primary = "/adminboost", secondary = "!adminboost" },
 		{ name = "AstreiaAdminTp", primary = "/admintp", secondary = "!admintp" },
 		{ name = "AstreiaAdminPerf", primary = "/adminperf", secondary = "!adminperf" },
+		{ name = "AstreiaAdminRitual", primary = "/adminritual", secondary = "!adminritual" },
+		{ name = "AstreiaAdminGoldenHour", primary = "/admingoldenhour", secondary = "!admingoldenhour" },
 		{ name = "AstreiaAdminTestV3", primary = "/testv3", secondary = "!testv3" },
 	}
 
@@ -746,4 +818,4 @@ for _, existingPlayer in ipairs(Players:GetPlayers()) do
 	hookPlayer(existingPlayer)
 end
 
-print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /testv3")
+print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /adminritual | /admingoldenhour | /testv3")

@@ -16,7 +16,7 @@ ReplicatedStorage
 │   ├── Config                     # ModuleScript (--!strict, table.freeze profond)
 │   └── Remotes                    # ModuleScript (--!strict, registre + getters typés)
 ├── AstreiaWorld                   # -> src/world/ (optionnel : Rojo 7.4+ "$path": { "optional": "src/world" })
-└── Remotes                        # Folder (29 RemoteFunctions + 17 RemoteEvents = 46 Remotes)
+└── Remotes                        # Folder (32 RemoteFunctions + 21 RemoteEvents = 53 Remotes)
     ├── [RemoteFunction] GetPlayerProfile
     ├── [RemoteFunction] GetWorldState
     ├── [RemoteFunction] RequestCatchStart
@@ -46,6 +46,9 @@ ReplicatedStorage
     ├── [RemoteFunction] RequestTradeCancel
     ├── [RemoteFunction] GetTutorialState
     ├── [RemoteFunction] RequestSkipTutorial
+    ├── [RemoteFunction] GetForgeCatalog
+    ├── [RemoteFunction] RequestForgeCraft
+    ├── [RemoteFunction] GetRitualState
     ├── [RemoteEvent]    ProfileUpdated
     ├── [RemoteEvent]    StarSpawned
     ├── [RemoteEvent]    StarDespawned
@@ -62,7 +65,11 @@ ReplicatedStorage
     ├── [RemoteEvent]    ActiveBoostsUpdated
     ├── [RemoteEvent]    TradeInviteReceived
     ├── [RemoteEvent]    TradeStateChanged
-    └── [RemoteEvent]    TutorialUpdated
+    ├── [RemoteEvent]    TutorialUpdated
+    ├── [RemoteEvent]    ForgeCompleted
+    ├── [RemoteEvent]    AfkRewardTick
+    ├── [RemoteEvent]    RitualStateChanged
+    └── [RemoteEvent]    BadgeUnlocked
 
 Workspace
 ├── FloatingIslands                # Folder (modèles d'îles créés dans Studio)
@@ -1243,6 +1250,135 @@ end)
 
 ---
 
+### Domaine L — Forge Stellaire & Zone AFK (V5 Phase 12)
+
+La **Forge Stellaire** (`StarForgeManager.server.luau`) permet aux joueurs de sacrifier des doublons d'étoiles déverrouillés (ou de la Stardust) pour forger soit une étoile de rareté supérieure (**Ascension**, 5 doublons + catalyseur Stardust + bonus de mutation), soit un **Élixir temporaire** persisté dans `profile.ActiveBoosts` (Chance, Vitesse de capture/marche, Mutation, ou Crépuscule Pur).
+La **Zone AFK** (`AfkZoneManager.server.luau`) détecte les joueurs assis sur les bancs ou présents autour du **Feu du Crépuscule** (`SanctuaryCampfire`) et verse un gain passif de Stardust toutes les 60 secondes avec multiplicateur progressif plafonné (`x1.50` max, plafond de session `2 500` Stardust réinitialisé dès que le joueur capture une étoile).
+
+#### L1. `GetForgeCatalog`
+- **Type :** `RemoteFunction` (`Client -> Server`)
+- **Paramètres :** aucun
+- **Réponse :** `ApiResponse<Types.ForgeCatalogData>`
+  ```luau
+  {
+      Recipes: { Types.ForgeRecipeConfig },      -- les 9 recettes configurées dans Config.ForgeRecipes
+      TotalForges: number,                       -- compteur cumulé sauvegardé dans profile.Stats.TotalForges
+      ActiveBoosts: { Types.ActiveBoostEntry },  -- boosts & élixirs actifs
+      CombinedLuckMultiplier: number,
+      CombinedMutationBonus: number,
+      CombinedSpeedMultiplier: number,
+  }
+  ```
+
+#### L2. `RequestForgeCraft`
+- **Type :** `RemoteFunction` (`Client -> Server`)
+- **Paramètres :** `Types.ForgeCraftPayload`
+  ```luau
+  {
+      recipeId: Types.ForgeRecipeId,             -- ex: "AscendRare", "ElixirLuck", "ElixirSpeed", "ElixirTwilight"
+      sacrificedEntryIds: { string }?,           -- liste exacte des EntryId choisis par le joueur (optionnel si autoSelect = true ou recette 0 étoile)
+      autoSelect: boolean?,                      -- si true et sacrificedEntryIds absent, sélectionne automatiquement les N étoiles déverrouillées de moindre valeur (non mutées en priorité)
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.ForgeCraftResultData>`
+  ```luau
+  {
+      recipeId: Types.ForgeRecipeId,
+      category: "Ascension" | "Elixir",
+      stardustSpent: number,
+      newStardustTotal: number,
+      sacrificedCount: number,
+      forgedEntry: Types.CaughtStarEntry?,       -- présent si category == "Ascension"
+      isNewDiscovery: boolean,
+      grantedBoost: Types.ActiveBoostEntry?,     -- présent si category == "Elixir"
+      totalForges: number,
+  }
+  ```
+- **Validation serveur & Anti-duplication :**
+  - Vérifie rate-limit (`ERR_RATE_LIMITED`), cooldown `1.0 s` (`ERR_COOLDOWN_ACTIVE`), validité de la recette (`ERR_INVALID_RECIPE`), fonds suffisants (`ERR_INSUFFICIENT_STARDUST`), absence de doublons d'`EntryId`, possession réelle, rareté exacte (`ERR_INVALID_STAR_RARITY`), non-verrouillage (`ERR_STAR_LOCKED`) et absence d'engagement dans un trade actif (`ERR_TRADE_ITEM_LOCKED`).
+  - Mutation atomique dans `DataStoreManager.MutateProfile(..., "ForgeCraft", ...)`. Sauvegarde DataStore immédiate sur les Ascensions Épique / Légendaire / Mythique.
+  - Si un Élixir est forgé, émet également `ActiveBoostsUpdated` ; si une étoile Légendaire / Mythique / Céleste est forgée, diffuse `RareDiscoveryAnnounced` + `GlobalAnnouncement`.
+
+#### L3. `ForgeCompleted`
+- **Type :** `RemoteEvent` (`Server -> Client`, Single)
+- **Payload :** `Types.ForgeCompletedPayload`
+  ```luau
+  {
+      recipeId: Types.ForgeRecipeId,
+      category: "Ascension" | "Elixir",
+      displayName: string,
+      forgedEntry: Types.CaughtStarEntry?,
+      isNewDiscovery: boolean,
+      grantedBoost: Types.ActiveBoostEntry?,
+      totalForges: number,
+  }
+  ```
+- **Notes :** Émis au joueur immédiatement après une forge réussie pour déclencher les VFX/sons de célébration.
+
+#### L4. `AfkRewardTick`
+- **Type :** `RemoteEvent` (`Server -> Client`, Single)
+- **Payload :** `Types.AfkRewardTickPayload`
+  ```luau
+  {
+      stardustEarned: number,        -- Stardust créditée sur ce tick (12 base / 18 assis, x1.0..x1.50)
+      newStardustTotal: number,
+      minutesPresent: number,        -- temps continu passé au Feu du Crépuscule
+      multiplier: number,            -- multiplicateur actuel (1.00 .. 1.50, +0.10 toutes les 10 min)
+      isSeated: boolean,             -- true si assis sur un banc du Feu du Crépuscule
+      nextTickAt: number,            -- timestamp serveur du prochain versement (+60 s)
+      sessionStardustEarned: number, -- cumul de la session AFK courante
+      sessionStardustCap: number,    -- plafond de session (2 500 Stardust)
+      sessionCapReached: boolean,    -- true si le plafond est atteint (réinitialisé dès qu'une étoile est capturée)
+  }
+  ```
+
+---
+
+### Domaine M — Badges Roblox & Rituel Coopératif Serveur (V5 Phase 13)
+
+- **Badges Roblox (`BadgeManager.server.luau`)** : évalue automatiquement les 6 badges configurés dans `Config.Badges` (`FirstStar`, `FirstMythic`, `MutationHunter`, `Index100`, `DawnKeeperDay7`, `ForgeMaster`) à chaque chargement ou mutation de profil, les enregistre dans `profile.UnlockedBadges`, appelle `BadgeService:AwardBadge` dès que `BadgeId > 0` (ignoré sans erreur quand `BadgeId == 0`) et notifie le client via `BadgeUnlocked`.
+- **Rituel Coopératif (`RitualEventManager.server.luau`)** : jauge serveur globale à **Co-op Scaling** (`60` captures si `< 4` joueurs, `100` captures si `>= 4` joueurs). Chaque capture ajoute `+1`. À `100 %`, déclenche **3 minutes (`180 s`) de *Bénédiction Cosmique (x4 Chance)*** pour tout le serveur (`GachaSystem` + `StarSpawner`), met en avant le **Top Contributeur** et lui offre **`+1` tirage Gacha gratuit** (`+100 Stardust`).
+- **Heure Dorée planifiée (`GoldenHourManager.server.luau`)** : chaque heure pile UTC (`minute == 0`), déclenche automatiquement `MeteorShower` + **`x2.0` Stardust** pendant 15 minutes (avec pré-alerte 5 min avant à `minute == 55`).
+
+#### M1. `GetRitualState`
+- **Type :** `RemoteFunction` (`Client -> Server`)
+- **Paramètres :** aucun
+- **Réponse :** `ApiResponse<Types.RitualStateData>`
+  ```luau
+  {
+      Progress: number,              -- captures actuelles (0..Target)
+      Target: number,                -- objectif serveur dynamique (60 si < 4 joueurs, 100 sinon)
+      IsActive: boolean,             -- true pendant les 3 min de Bénédiction Cosmique
+      LuckMultiplier: number,        -- 4.0 si actif, 1.0 sinon
+      StartedAt: number,             -- timestamp serveur (0 si inactif)
+      EndsAt: number,                -- timestamp serveur de fin (0 si inactif)
+      Label: string,                 -- "Bénédiction Cosmique (x4 Chance)"
+      LastContributorName: string?,  -- dernier joueur ayant contribué
+      TopContributorName: string?,   -- joueur en tête / vainqueur du cycle courant
+      TopContributorCount: number?,  -- nombre de captures du Top Contributeur
+  }
+  ```
+
+#### M2. `RitualStateChanged`
+- **Type :** `RemoteEvent` (`Server -> Client`, Broadcast `FireAllClients`)
+- **Payload :** `Types.RitualStateData` (identique à `GetRitualState`).
+- **Notes :** Émis à tous les clients dès qu'une capture incrémente la jauge, lors du déclenchement de la *Bénédiction Cosmique (x4 Chance)* et lors de sa remise à zéro après 3 minutes.
+
+#### M3. `BadgeUnlocked`
+- **Type :** `RemoteEvent` (`Server -> Client`, Single)
+- **Payload :** `Types.BadgeUnlockedPayload`
+  ```luau
+  {
+      badgeKey: Types.BadgeKey,      -- "FirstStar" | "FirstMythic" | "MutationHunter" | "Index100" | "DawnKeeperDay7" | "ForgeMaster"
+      badgeId: number,               -- ID numérique Roblox (0 si pas encore configuré)
+      displayName: string,           -- nom français du badge
+      description: string,           -- condition du badge
+      awardedViaRoblox: boolean,     -- true si BadgeService:AwardBadge a réussi
+  }
+  ```
+
+---
+
 ## 5. Codes d'erreur standardisés (`ERR_*`)
 
 | Code d'erreur | Signification | Action UI recommandée |
@@ -1291,6 +1427,9 @@ end)
 | `ERR_TRADE_ITEM_LOCKED` | Étoile verrouillée (`Locked == true`) ou déjà engagée dans un échange actif. | Toast « Déverrouille cette étoile avant de l'échanger ». |
 | `ERR_TRADE_TOO_MANY_ITEMS` | Offre dépassant `Config.Trading.MaxItemsPerSide` (`6` étoiles maximum par côté). | Empêcher l'ajout au-delà de 6 emplacements. |
 | `ERR_TRADE_SAFETY_DELAY` | Confirmation envoyée avant l'expiration du délai de sécurité (`confirmUnlockAt`, 2 s). | Garder le bouton Confirmer grisé avec compte à rebours. |
+| `ERR_INVALID_RECIPE` | `recipeId` inconnu dans `Config.ForgeRecipes`. | Rafraîchir le catalogue de la Forge. |
+| `ERR_INSUFFICIENT_STARS` | Nombre d'étoiles déverrouillées insuffisant pour la recette de Forge. | Afficher le compteur `disponibles / requis`. |
+| `ERR_INVALID_STAR_RARITY` | Une étoile sélectionnée ne correspond pas à la rareté exigée par la recette. | Filtrer la sélection par `recipe.RequiredRarity`. |
 | `ERR_INTERNAL` | Erreur interne serveur inattendue. | Toast générique « Une perturbation stellaire est survenue ». |
 
 ---
@@ -1327,9 +1466,10 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
   - *(Optionnels / bonus Phase 5)* `QuestsCompletedCount: number`, `QuestsTotalCount: number`
   - *(Optionnels / bonus Phase 6)* `CampfireBuffActive: boolean`, `CampfireBuffIsCoop: boolean`, `CampfireBuffEndsAt: number`, `CampfireLuckMultiplier: number`, `CampfireMutationBonus: number`
   - *(Daily Login 7 jours — V3 Phase 7)* `DailyStreakDay: number`, `DailyRewardReady: boolean`, `DailyNextClaimAt: number`
-  - *(Boosts Temporaires — V3 Phase 7)* `ActiveBoostLuckMultiplier: number` — multiplicateur de chance cumulé des boosts actifs (`1.0` si aucun)
-  - *(Boosts Temporaires — V3 Phase 7)* `ActiveBoostMutationBonus: number` — bonus additif de mutation cumulé des boosts actifs (`0.0` si aucun)
-  - *(Boosts Temporaires — V3 Phase 7)* `ActiveBoostExpiresAt: number` — timestamp serveur (s) de fin du boost actif le plus long (`0` si aucun)
+  - *(Boosts Temporaires — V3 Phase 7 & V5 Phase 12)* `ActiveBoostLuckMultiplier: number` — multiplicateur de chance cumulé des boosts actifs (`1.0` si aucun)
+  - *(Boosts Temporaires — V3 Phase 7 & V5 Phase 12)* `ActiveBoostMutationBonus: number` — bonus additif de mutation cumulé des boosts actifs (`0.0` si aucun)
+  - *(Boosts Temporaires — V5 Phase 12)* `ActiveBoostSpeedMultiplier: number` — multiplicateur cumulé de vitesse de capture des élixirs actifs (`1.0` si aucun, max `2.5`)
+  - *(Boosts Temporaires — V3 Phase 7 & V5 Phase 12)* `ActiveBoostExpiresAt: number` — timestamp serveur (s) de fin du boost actif le plus long (`0` si aucun)
   - *(Monétisation & Amis — V2 Phase 6)* `HasDoubleLuck: boolean` — possession du Gamepass `DoubleLuck`
   - *(Monétisation & Amis — V2 Phase 6)* `IsVIP: boolean` — possession du Gamepass `VIPGolden`
   - *(Monétisation & Amis — V2 Phase 6)* `HasAutoRoll: boolean` — possession du Gamepass `AutoRollGacha`
@@ -1341,12 +1481,15 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
   - *(Trading & Groupe Roblox — V3 Phase 8)* `GroupLuckMultiplier: number` — multiplicateur de chance Groupe (`1.10` si membre, `1.0` sinon)
   - *(Tutoriel d'Onboarding — V4 Phase 10)* `TutorialCompleted: boolean` — `true` lorsque le tutoriel 3 étapes est terminé ou passé
   - *(Tutoriel d'Onboarding — V4 Phase 10)* `TutorialCurrentStep: number` — étape courante du tutoriel (`1..3`, ou `4` si terminé/passé)
+  - *(Zone AFK Feu du Crépuscule — V5 Phase 12)* `AfkZoneActive: boolean`, `AfkZoneSeated: boolean`, `AfkZoneMinutes: number`, `AfkZoneMultiplier: number`, `AfkZoneNextTickAt: number`, `AfkZoneSessionEarned: number`, `AfkZoneCapReached: boolean`
 - Sur `Workspace` *(météo live, file d'attente & Semaine de Lancement)* :
   - `CurrentWeather: Types.WeatherId`, `WeatherStartedAt: number`, `WeatherEndsAt: number`
   - `WeatherLuckMultiplier: number`, `WeatherSpawnRateMultiplier: number`, `WeatherMutationMultiplier: number`
   - `Workspace.WeatherQueueLength: number` *(attribut `WeatherQueueLength` sur `Workspace` — nombre d'événements météo serveur en attente, V2 Phase 6)*
   - `Workspace.LaunchEventActive: boolean` *(attribut `LaunchEventActive` sur `Workspace` — `true` tant que la Semaine de Lancement est active, V3 Phase 8)*
   - `Workspace.LaunchEventStardustMultiplier: number` *(attribut `LaunchEventStardustMultiplier` sur `Workspace` — multiplicateur de Stardust actif pendant l'événement de lancement, `1.50` par défaut, V3 Phase 8)*
+  - *(Rituel Coopératif Serveur — V5 Phase 13)* `Workspace.RitualProgress: number` (`0..Target`), `Workspace.RitualTarget: number` (`60` si `< 4` joueurs, `100` sinon), `Workspace.RitualActive: boolean`, `Workspace.RitualEndsAt: number`, `Workspace.RitualLuckMultiplier: number` (`1.0` ou `4.0`)
+  - *(Heure Dorée Horaire — V5 Live Ops)* `Workspace.GoldenHourActive: boolean`, `Workspace.GoldenHourEndsAt: number`, `Workspace.GoldenHourNextAt: number` *(timestamp Unix de la prochaine heure pile)*, `Workspace.GoldenHourStardustMultiplier: number` (`1.0` ou `2.0`)
 - **Stèle 3D héritée `LeaderboardBoard` vs Hub Social (`SocialHub` / `HubMonoliths`) :**
   - Lorsque la zone 3D `SocialHub` ou `HubMonoliths` est présente dans le monde (`Workspace`), la stèle 3D héritée `LeaderboardBoard` est **désactivée automatiquement** côté serveur pour éviter tout doublon visuel, tout en conservant le remote `GetLeaderboards` 100 % actif et rétrocompatible pour le client et les monolithes du Hub.
 

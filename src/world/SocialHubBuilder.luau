@@ -236,7 +236,9 @@ local function trophy(parent: Instance, cf: CFrame, color: Color3)
 		part(t, "Handle", Vector3.new(0.18, 0.9, 0.18), cf * CFrame.new(side * 1.0, 0.2, 0) * CFrame.Angles(0, 0, math.rad(side * 25)), color, Enum.Material.Neon)
 	end
 	local core = t:FindFirstChild("Cup") :: BasePart
-	light(core, color, 16, 1.4)
+	light(core, color, 10, 0.6)
+	-- Spin/float around its own centre (a new Model's pivot is not its centre).
+	t.WorldPivot = cf
 	return t
 end
 
@@ -290,9 +292,9 @@ local function buildMonolith(parent: Instance, spec: any, base: CFrame, rng: Ran
 		local side = if i % 2 == 0 then 1 else -1
 		moss(m, base * CFrame.new(side * (5 - i * 0.2), rng:NextNumber(2, H * 0.7), 1.2), Vector3.new(0.5, rng:NextNumber(2, 4), rng:NextNumber(2, 3.4)), rng)
 	end
-	for _ = 1, 8 do
+	for _ = 1, 4 do
 		local p = base * CFrame.new(rng:NextNumber(-6, 6), 0.35, rng:NextNumber(-3.5, -1.2))
-		neon(m, "Firefly", Vector3.new(0.3, 0.3, 0.3), p * CFrame.Angles(0, rng:NextNumber(0, 3), 0), Color3.fromRGB(255, 240, 170), 0.1)
+		neon(m, "Firefly", Vector3.new(0.22, 0.22, 0.22), p * CFrame.Angles(0, rng:NextNumber(0, 3), 0), Color3.fromRGB(255, 240, 170), 0.35)
 	end
 
 	-- Floating holo screen in front of the stone
@@ -306,9 +308,9 @@ local function buildMonolith(parent: Instance, spec: any, base: CFrame, rng: Ran
 	})
 	screen:SetAttribute("LeaderboardCategory", spec.category)
 	screen:SetAttribute("AccentColor", accent)
-	make("SurfaceLight", { Face = Enum.NormalId.Front, Color = C.Holo, Brightness = 1, Range = 16, Angle = 120, Shadows = false, Parent = screen })
+	make("SurfaceLight", { Face = Enum.NormalId.Front, Color = C.Holo, Brightness = 0.35, Range = 9, Angle = 100, Shadows = false, Parent = screen })
 	-- Soft halo plate behind the screen
-	neon(m, "HoloHalo", Vector3.new(screenW + 1.6, screenH + 1.6, 0.05), base * CFrame.new(0, screenY, screenZ + 0.25), C.Holo, 0.82)
+	neon(m, "HoloHalo", Vector3.new(screenW + 1.2, screenH + 1.2, 0.05), base * CFrame.new(0, screenY, screenZ + 0.25), C.Holo, 0.93)
 	-- Glowing frame (cyan, with gold corners)
 	local t, fz = 0.28, screenZ - 0.1
 	neon(m, "FrameTop", Vector3.new(screenW + t * 2, t, 0.18), base * CFrame.new(0, screenY + screenH / 2 + t / 2, fz), C.Holo)
@@ -332,7 +334,7 @@ local function buildMonolith(parent: Instance, spec: any, base: CFrame, rng: Ran
 		Attachment0 = a0,
 		Attachment1 = a1,
 		Color = ColorSequence.new(C.Holo, Color3.fromRGB(190, 236, 255)),
-		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0.88) }),
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.65), NumberSequenceKeypoint.new(1, 0.96) }),
 		LightEmission = 1,
 		LightInfluence = 0,
 		Width0 = 1.2,
@@ -341,8 +343,8 @@ local function buildMonolith(parent: Instance, spec: any, base: CFrame, rng: Ran
 		Segments = 6,
 		Parent = projector,
 	})
-	sparkles(projector, C.Holo, 3, Vector2.new(15, 15))
-	runeRing(m, base * CFrame.new(0, 0.48, screenZ - 0.4), 1.6, 10, C.Holo, 0.3)
+	sparkles(projector, C.Holo, 1, Vector2.new(15, 15))
+	runeRing(m, base * CFrame.new(0, 0.48, screenZ - 0.4), 1.6, 10, C.Holo, 0.6)
 
 	return m
 end
@@ -368,7 +370,7 @@ local function buildDisplay(parent: Instance, item: any, itemCf: CFrame, viewDir
 	local anchor = cylinder(display, "Column", 0.2, 0.2, itemCf * CFrame.new(0, -2.7, 0), C.Wood, Enum.Material.Wood)
 	anchor.Transparency = 1
 
-	local halo = neon(display, "Halo", Vector3.new(0.1, 2.4, 2.4), itemCf * CFrame.new(0, if hanging then -1.7 else -1.25, 0) * CFrame.Angles(0, 0, math.rad(90)), item.Color, 0.55)
+	local halo = neon(display, "Halo", Vector3.new(0.1, 2.4, 2.4), itemCf * CFrame.new(0, if hanging then -1.7 else -1.25, 0) * CFrame.Angles(0, 0, math.rad(90)), item.Color, 0.75)
 	halo.Shape = Enum.PartType.Cylinder
 
 	local floater: Model? = nil
@@ -408,19 +410,20 @@ local function buildDisplay(parent: Instance, item: any, itemCf: CFrame, viewDir
 		cage:SetAttribute("AstreiaSpin", -10)
 		for i = 1, 8 do
 			local a = i / 8 * math.pi * 2
-			neon(cage, "Strand", Vector3.new(0.06, 3.6, 0.06), itemCf * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, -1.5) * CFrame.Angles(math.rad(-12), 0, 0), C.Holo, 0.45)
+			neon(cage, "Strand", Vector3.new(0.05, 3.6, 0.05), itemCf * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, -1.5) * CFrame.Angles(math.rad(-12), 0, 0), C.Holo, 0.72)
 		end
 		for _, yy in { -1.4, 0, 1.4 } do
-			for i = 1, 16 do
-				local a = i / 16 * math.pi * 2
+			for i = 1, 12 do
+				local a = i / 12 * math.pi * 2
 				local r = 1.5 - math.abs(yy) * 0.18
-				neon(cage, "Knot", Vector3.new(0.12, 0.12, 0.12), itemCf * CFrame.new(math.cos(a) * r, yy, math.sin(a) * r), C.Holo, 0.3)
+				neon(cage, "Knot", Vector3.new(0.1, 0.1, 0.1), itemCf * CFrame.new(math.cos(a) * r, yy, math.sin(a) * r), C.Holo, 0.6)
 			end
 		end
+		cage.WorldPivot = itemCf
 	end
 
 	local glow = make("Part", { Name = "Glow", Size = Vector3.new(0.2, 0.2, 0.2), CFrame = itemCf, Transparency = 1, Parent = display })
-	light(glow, item.Color, 9, 1.1)
+	light(glow, item.Color, 6, 0.45)
 	return display
 end
 
@@ -431,10 +434,10 @@ local function garland(parent: Instance, from: Vector3, to: Vector3, sag: number
 	for i = 0, count do
 		local t = i / count
 		local p = from:Lerp(to, t) - Vector3.new(0, sag * 4 * t * (1 - t), 0)
-		local bulb = neon(parent, "Bulb", Vector3.new(0.32, 0.32, 0.32), CFrame.new(p - Vector3.new(0, 0.18, 0)), BULB, 0.05)
+		local bulb = neon(parent, "Bulb", Vector3.new(0.26, 0.26, 0.26), CFrame.new(p - Vector3.new(0, 0.18, 0)), BULB, 0.3)
 		bulb.Shape = Enum.PartType.Ball
-		if i % 4 == 0 then
-			light(bulb, BULB, 7, 0.7)
+		if i % 8 == 0 then
+			light(bulb, BULB, 6, 0.35)
 		end
 		if prev then
 			local mid = (prev + p) / 2
@@ -517,7 +520,7 @@ local function buildShop(parent: Instance, base: CFrame, AssetModels: any, rng: 
 	garland(lights, fe(0, frontEaveZ + 0.3), fe(half, frontEaveZ + 0.3), 0.9, 0.9)
 	garland(lights, fe(-half, frontEaveZ + 0.3), fe(-half, backEaveZ - 0.3), 1.0, 1.0)
 	garland(lights, fe(half, frontEaveZ + 0.3), fe(half, backEaveZ - 0.3), 1.0, 1.0)
-	garland(lights, fe(-8, -5), fe(8, 6), 1.4, 1.2)
+-- (no criss-cross garland under the roof: too busy)
 
 	-- Hanging sign under the front eave
 	local sign = part(shop, "Sign", Vector3.new(9, 1.8, 0.35), base * CFrame.new(0, eaveY - 2.6, -5.9), WOOD_LIGHT, Enum.Material.Wood, { CastShadow = false })
@@ -562,7 +565,7 @@ local function buildShop(parent: Instance, base: CFrame, AssetModels: any, rng: 
 				local jarGlow = cylinder(shop, "JarGlow", h * 0.7, 0.55, shelfCf * CFrame.new(x, 0.15 + h * 0.38, 0), color, Enum.Material.Neon)
 				cylinder(shop, "Cork", 0.2, 0.5, shelfCf * CFrame.new(x, 0.25 + h, 0), WOOD_LIGHT, Enum.Material.Wood)
 				if s == 2 and rng:NextNumber() < 0.5 then
-					light(jarGlow, color, 6, 0.6)
+					light(jarGlow, color, 5, 0.3)
 				end
 			elseif kind == 3 then
 				neonStar(shop, shelfCf * CFrame.new(x, 0.75, 0), 1.1, C.Gold)
@@ -574,7 +577,7 @@ local function buildShop(parent: Instance, base: CFrame, AssetModels: any, rng: 
 		end
 	end
 	local shelfLight = make("Part", { Name = "ShelfLight", Size = Vector3.one, CFrame = base * CFrame.new(0, floorY + 6, 4.5), Transparency = 1, Parent = shop })
-	light(shelfLight, BULB, 14, 0.9)
+	light(shelfLight, BULB, 12, 0.45)
 
 	-- Counter (lanterns stand on it) + proximity prompt
 	local counterCf = base * CFrame.new(0, floorY, 1.5)
@@ -600,7 +603,7 @@ local function buildShop(parent: Instance, base: CFrame, AssetModels: any, rng: 
 	barrel(shop, base * CFrame.new(11.8, 0, -4.2), rng)
 	part(shop, "Crate", Vector3.new(2.2, 1.8, 2.2), base * CFrame.new(-12.6, 0.9, -3.6) * CFrame.Angles(0, 0.3, 0), WOOD_LIGHT, Enum.Material.WoodPlanks, { CanCollide = true })
 	local glowCrate = neon(shop, "CrateGlow", Vector3.new(1.6, 0.3, 1.6), base * CFrame.new(-12.6, 1.85, -3.6) * CFrame.Angles(0, 0.3, 0), C.Holo, 0.2)
-	light(glowCrate, C.Holo, 8, 0.8)
+	light(glowCrate, C.Holo, 6, 0.35)
 
 	-- Displays: lanterns on the counter, nets hanging under the side eaves
 	local displays = model("Displays", shop)
@@ -629,18 +632,17 @@ local function buildShop(parent: Instance, base: CFrame, AssetModels: any, rng: 
 
 	-- Swirling star ribbon above the stall (reference art)
 	local ribbon = model("StarRibbon", shop)
-	ribbon:SetAttribute("AstreiaSpin", 30)
-	ribbon:SetAttribute("AstreiaFloat", 1)
+	ribbon:SetAttribute("AstreiaSpin", 12)
+	ribbon:SetAttribute("AstreiaFloat", 0.6)
 	local ribbonBase = base * CFrame.new(0, ridgeY + 4, 0.5)
-	for i = 1, 40 do
-		local t = i / 40
-		local a = t * math.pi * 4
-		local r = 3 + t * 5
-		local dot = neon(ribbon, "Mote", Vector3.new(0.22, 0.22, 0.22) * (1 + t), ribbonBase * CFrame.new(math.cos(a) * r, t * 9, math.sin(a) * r), Color3.new(1, 1, 1):Lerp(C.Holo, t * 0.6), t * 0.5)
+	for i = 1, 22 do
+		local t = i / 22
+		local a = t * math.pi * 3
+		local r = 2.5 + t * 3.5
+		local dot = neon(ribbon, "Mote", Vector3.new(0.18, 0.18, 0.18) * (1 + t * 0.5), ribbonBase * CFrame.new(math.cos(a) * r, t * 7, math.sin(a) * r), Color3.new(1, 1, 1):Lerp(C.Holo, t * 0.6), 0.35 + t * 0.4)
 		dot.Shape = Enum.PartType.Ball
 	end
-	local ribbonSource = make("Part", { Name = "RibbonSparkles", Size = Vector3.new(6, 0.2, 6), CFrame = ribbonBase * CFrame.new(0, 4, 0), Transparency = 1, Parent = ribbon })
-	sparkles(ribbonSource, Color3.fromRGB(220, 240, 255), 6, Vector2.new(180, 180))
+	ribbon.WorldPivot = ribbonBase
 
 	return shop
 end

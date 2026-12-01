@@ -35,6 +35,13 @@ export type PromoCodeConfig = Types.PromoCodeConfig
 export type ActiveBoostEntry = Types.ActiveBoostEntry
 export type TutorialStepId = Types.TutorialStepId
 export type TutorialStepConfig = Types.TutorialStepConfig
+export type ForgeRecipeId = Types.ForgeRecipeId
+export type ForgeRecipeConfig = Types.ForgeRecipeConfig
+export type AfkZoneConfig = Types.AfkZoneConfig
+export type BadgeKey = Types.BadgeKey
+export type BadgeConfig = Types.BadgeConfig
+export type RitualConfig = Types.RitualConfig
+export type GoldenHourConfig = Types.GoldenHourConfig
 
 local function deepFreeze<T>(value: T): T
 	if type(value) ~= "table" then
@@ -1016,6 +1023,207 @@ local Tutorial = {
 }
 
 -- ============================================================================
+-- 9F. Star Forge Recipes & AFK Zone Configuration (V5 Phase 12)
+-- ============================================================================
+
+local ForgeRecipes: { ForgeRecipeConfig } = {
+	-- Star Ascension (Sacrifice 5 unlocked duplicates of a rarity -> 1 guaranteed star of next rarity)
+	{
+		Id = "AscendUncommon",
+		Category = "Ascension",
+		DisplayName = "Fusion Peu Commune",
+		Description = "Sacrifie 5 étoiles Communes et 50 Stardust pour forger 1 étoile Peu Commune garantie (+5 % mutation).",
+		RequiredRarity = "Common",
+		RequiredStarCount = 5,
+		StardustCost = 50,
+		OutputRarity = "Uncommon",
+		MutationRollBonus = 0.05,
+	},
+	{
+		Id = "AscendRare",
+		Category = "Ascension",
+		DisplayName = "Fusion Rare",
+		Description = "Sacrifie 5 étoiles Peu Communes et 150 Stardust pour forger 1 étoile Rare garantie (+10 % mutation).",
+		RequiredRarity = "Uncommon",
+		RequiredStarCount = 5,
+		StardustCost = 150,
+		OutputRarity = "Rare",
+		MutationRollBonus = 0.10,
+	},
+	{
+		Id = "AscendEpic",
+		Category = "Ascension",
+		DisplayName = "Fusion Épique",
+		Description = "Sacrifie 5 étoiles Rares et 400 Stardust pour forger 1 étoile Épique garantie (+15 % mutation).",
+		RequiredRarity = "Rare",
+		RequiredStarCount = 5,
+		StardustCost = 400,
+		OutputRarity = "Epic",
+		MutationRollBonus = 0.15,
+	},
+	{
+		Id = "AscendLegendary",
+		Category = "Ascension",
+		DisplayName = "Fusion Légendaire",
+		Description = "Sacrifie 5 étoiles Épiques et 1 200 Stardust pour forger 1 étoile Légendaire garantie (+20 % mutation).",
+		RequiredRarity = "Epic",
+		RequiredStarCount = 5,
+		StardustCost = 1200,
+		OutputRarity = "Legendary",
+		MutationRollBonus = 0.20,
+	},
+	{
+		Id = "AscendMythic",
+		Category = "Ascension",
+		DisplayName = "Ascension Mythique",
+		Description = "Sacrifie 5 étoiles Légendaires et 3 500 Stardust pour forger le Cœur d'Astreia (+30 % mutation).",
+		RequiredRarity = "Legendary",
+		RequiredStarCount = 5,
+		StardustCost = 3500,
+		OutputRarity = "Mythic",
+		MutationRollBonus = 0.30,
+	},
+
+	-- Temporary Elixirs / Potions (Persisted in profile.ActiveBoosts)
+	{
+		Id = "ElixirLuck",
+		Category = "Elixir",
+		DisplayName = "Élixir de Chance (+50 %)",
+		Description = "Distille 3 étoiles Peu Communes et 250 Stardust : +50 % Chance pendant 10 min.",
+		RequiredRarity = "Uncommon",
+		RequiredStarCount = 3,
+		StardustCost = 250,
+		BoostId = "ForgeElixirLuck",
+		BoostLabel = "Élixir de Chance (+50 %)",
+		BoostLuckMultiplier = 1.50,
+		BoostMutationBonus = 0.0,
+		BoostSpeedMultiplier = 1.0,
+		BoostDurationSeconds = 600,
+	},
+	{
+		Id = "ElixirSpeed",
+		Category = "Elixir",
+		DisplayName = "Élixir de Vitesse (+35 %)",
+		Description = "Distille 3 étoiles Communes et 150 Stardust : +35 % vitesse de capture et foulée légère pendant 10 min.",
+		RequiredRarity = "Common",
+		RequiredStarCount = 3,
+		StardustCost = 150,
+		BoostId = "ForgeElixirSpeed",
+		BoostLabel = "Élixir de Vitesse (+35 %)",
+		BoostLuckMultiplier = 1.0,
+		BoostMutationBonus = 0.0,
+		BoostSpeedMultiplier = 1.35,
+		BoostDurationSeconds = 600,
+	},
+	{
+		Id = "ElixirMutation",
+		Category = "Elixir",
+		DisplayName = "Élixir Prismatique (+25 % Mut.)",
+		Description = "Distille 3 étoiles Rares et 450 Stardust : +25 % chance de mutation pendant 10 min.",
+		RequiredRarity = "Rare",
+		RequiredStarCount = 3,
+		StardustCost = 450,
+		BoostId = "ForgeElixirMutation",
+		BoostLabel = "Élixir Prismatique (+25 % Mut.)",
+		BoostLuckMultiplier = 1.0,
+		BoostMutationBonus = 0.25,
+		BoostSpeedMultiplier = 1.0,
+		BoostDurationSeconds = 600,
+	},
+	{
+		Id = "ElixirTwilight",
+		Category = "Elixir",
+		DisplayName = "Élixir du Crépuscule Pur",
+		Description = "Catalyse 900 Stardust (sans étoile) : +50 % Chance, +15 % Mutation et +20 % Vitesse pendant 10 min.",
+		RequiredRarity = nil,
+		RequiredStarCount = 0,
+		StardustCost = 900,
+		BoostId = "ForgeElixirTwilight",
+		BoostLabel = "Élixir du Crépuscule Pur",
+		BoostLuckMultiplier = 1.50,
+		BoostMutationBonus = 0.15,
+		BoostSpeedMultiplier = 1.20,
+		BoostDurationSeconds = 600,
+	},
+}
+
+local AfkZone: AfkZoneConfig = {
+	TickIntervalSeconds = 60,
+	BaseStardustPerTick = 12,
+	SeatedBonusStardust = 6,
+	MultiplierStepMinutes = 10,
+	MultiplierStepAmount = 0.10,
+	MaxTimeMultiplier = 1.50,
+	MaxSessionStardustCap = 2500,
+	GraceLeaveSeconds = 8,
+	DetectionRadius = 15,
+}
+
+-- ============================================================================
+-- 9G. Roblox Badges & Co-op Server Ritual Event (V5 Phase 13)
+-- ============================================================================
+
+local Badges: { BadgeConfig } = {
+	{
+		Key = "FirstStar",
+		BadgeId = 0,
+		DisplayName = "Première Étoile",
+		Description = "Capturez votre toute première étoile filante sur l'archipel d'Astreia.",
+	},
+	{
+		Key = "FirstMythic",
+		BadgeId = 0,
+		DisplayName = "Première Mythique",
+		Description = "Obtenez une étoile ou aura Mythique (Cœur d'Astreia).",
+	},
+	{
+		Key = "MutationHunter",
+		BadgeId = 0,
+		DisplayName = "Chasseur de Mutations",
+		Description = "Découvrez 3 mutations distinctes ou capturez 10 étoiles mutées.",
+	},
+	{
+		Key = "Index100",
+		BadgeId = 0,
+		DisplayName = "Index 100 %",
+		Description = "Complétez les 10 étoiles du Codex stellaire d'Astreia.",
+	},
+	{
+		Key = "DawnKeeperDay7",
+		BadgeId = 0,
+		DisplayName = "Gardien de l'Aube (Jour 7)",
+		Description = "Atteignez le Jour 7 de la série de connexion quotidienne.",
+	},
+	{
+		Key = "ForgeMaster",
+		BadgeId = 0,
+		DisplayName = "Maître de la Forge",
+		Description = "Réalisez 5 fusions ou élixirs à la Forge Stellaire.",
+	},
+}
+
+local Ritual: RitualConfig = {
+	TargetCaptures = 100,
+	SmallServerThresholdPlayers = 4,
+	SmallServerTargetCaptures = 60,
+	BlessingDurationSeconds = 180,
+	BlessingLuckMultiplier = 4.0,
+	BlessingLabel = "Bénédiction Cosmique (x4 Chance)",
+	MilestoneThresholds = { 50, 90 },
+	TopContributorBonusFreeRolls = 1,
+}
+
+local GoldenHour: GoldenHourConfig = {
+	Enabled = true,
+	TriggerUtcMinute = 0,
+	PreWarningMinutes = 5,
+	DurationSeconds = 900, -- 15 minutes
+	StardustMultiplier = 2.0,
+	WeatherId = "MeteorShower",
+	Label = "Heure Dorée (Pluie de Météores + x2 Stardust)",
+}
+
+-- ============================================================================
 -- 10. O(1) Lookup Maps
 -- ============================================================================
 
@@ -1085,6 +1293,16 @@ end
 local DailyLoginRewardsByDay: { [number]: DailyLoginRewardConfig } = {}
 for _, reward in ipairs(DailyLoginRewards) do
 	DailyLoginRewardsByDay[reward.Day] = reward
+end
+
+local ForgeRecipesById: { [ForgeRecipeId]: ForgeRecipeConfig } = {}
+for _, recipe in ipairs(ForgeRecipes) do
+	ForgeRecipesById[recipe.Id] = recipe
+end
+
+local BadgesByKey: { [BadgeKey]: BadgeConfig } = {}
+for _, badge in ipairs(Badges) do
+	BadgesByKey[badge.Key] = badge
 end
 
 -- ============================================================================
@@ -1206,6 +1424,15 @@ local Config = {
 	Trading = Trading,
 	Launch = Launch,
 	Tutorial = Tutorial,
+
+	ForgeRecipes = ForgeRecipes,
+	ForgeRecipesById = ForgeRecipesById,
+	AfkZone = AfkZone,
+
+	Badges = Badges,
+	BadgesByKey = BadgesByKey,
+	Ritual = Ritual,
+	GoldenHour = GoldenHour,
 
 	CalculateStarStardustValue = CalculateStarStardustValue,
 	GetCombinedEquipmentStats = GetCombinedEquipmentStats,

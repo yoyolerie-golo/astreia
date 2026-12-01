@@ -1,56 +1,67 @@
 --!strict
 --[[
-	ASTREIA - Ornate UI kit (V4)
-	The "celestial manuscript" look from the reference art: deep night-blue
-	translucent glass, a double gold border, four-point stars in the corners,
-	serif capitals for titles with gold flourishes on each side.
-	Used by DailyAndCodesUI (and later TradeUI / RobuxShopUI).
+	ASTREIA - Ornate UI kit (V4 Design System)
+	Builders that apply Theme.DS exactly (see Theme.luau). Used by
+	DailyAndCodesUI, TradeUI, RobuxShopUI and TutorialUI.
 
-		local frame = Ornate.frame({ Size = ..., Parent = ... })   -> Frame (content goes inside)
-		Ornate.title(frame, "CONNEXION QUOTIDIENNE", 44, 20)        -> TextLabel
-		Ornate.star(parent, 28, Color3, rotation?)                  -> Frame (four-point star)
-		Ornate.goldButton({ text = "VALIDER", size = Vector2.new(170, 50), parent = ... })
-		Ornate.closeButton(parent)                                  -> TextButton
+		local window = Ornate.frame({ Size = ..., Parent = ... })   -- modal window
+		Ornate.title(window, "DAILY LOGIN", 40, 22)                  -- caps title + gold rule
+		local card, stroke = Ornate.card({ Size = ..., Parent = ... }, highlighted)
+		Ornate.hover(card)                                           -- scale 1.03 on hover
+		Ornate.setHighlight(stroke, true)
+		Ornate.goldButton({ text = "REDEEM", size = Vector2.new(170, 50), parent = ... })
+		Ornate.closeButton(window)                                   -- round X on the corner
+		Ornate.star(parent, 28, Color3)                              -- four-point star
 ]]
 
+local TweenService = game:GetService("TweenService")
+
+local Theme = require(script.Parent.Theme)
 local UIUtil = require(script.Parent.UIUtil)
 
 local create = UIUtil.create
+local DS = Theme.DS
+local D = DS.Colors
 
 local Ornate = {}
 
+-- Legacy names kept for the V4 scripts, mapped onto the design system.
 Ornate.Colors = table.freeze({
-	Night = Color3.fromRGB(18, 22, 52),
-	NightDeep = Color3.fromRGB(10, 12, 32),
-	NightSoft = Color3.fromRGB(34, 38, 84),
-	Gold = Color3.fromRGB(232, 196, 120),
-	GoldBright = Color3.fromRGB(255, 226, 150),
-	GoldDeep = Color3.fromRGB(176, 132, 64),
-	Ink = Color3.fromRGB(246, 238, 220),
-	InkSoft = Color3.fromRGB(196, 190, 214),
-	InkMuted = Color3.fromRGB(132, 128, 160),
-	Success = Color3.fromRGB(150, 230, 170),
-	Danger = Color3.fromRGB(255, 120, 140),
+	Night = D.WindowBg,
+	NightDeep = D.WindowBottom,
+	NightSoft = D.CardBg,
+	Gold = D.Gold,
+	GoldBright = D.GoldBright,
+	GoldDeep = D.GoldDark,
+	Ink = D.Title,
+	InkSoft = D.Secondary,
+	InkMuted = D.Muted,
+	Success = D.Claimed,
+	Danger = D.Danger,
+	CardStroke = D.CardStroke,
 })
 
--- Serif capitals like the reference ("DAILY LOGIN", "CELESTIAL TRADE").
 Ornate.Fonts = table.freeze({
-	Title = Font.fromEnum(Enum.Font.Antique),
-	Serif = Font.fromEnum(Enum.Font.Merriweather),
-	SerifBold = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Bold),
+	Title = DS.Fonts.Title,
+	TitleBold = DS.Fonts.TitleBold,
+	Serif = DS.Fonts.Body,
+	SerifBold = DS.Fonts.BodyBold,
 })
 
-local C = Ornate.Colors
+-- ============================================================================
+-- Small shapes
+-- ============================================================================
 
--- Four-point star: two crossed bars that taper to transparent tips, plus a soft glow.
+-- Four-point star: two crossed bars tapering to transparent tips + soft glow.
 function Ornate.star(parent: Instance, size: number, color: Color3, rotation: number?, z: number?): Frame
+	local zi = z or 1
 	local holder: Frame = create("Frame", {
 		Name = "Star",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Size = UDim2.fromOffset(size, size),
 		Rotation = rotation or 0,
-		ZIndex = z or 1,
+		ZIndex = zi,
 		Parent = parent,
 	})
 	create("Frame", {
@@ -59,16 +70,11 @@ function Ornate.star(parent: Instance, size: number, color: Color3, rotation: nu
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromScale(0.55, 0.55),
-		ZIndex = z or 1,
+		ZIndex = zi,
 		Parent = holder,
 	}, {
 		UIUtil.corner(UDim.new(1, 0)),
-		create("UIGradient", {
-			Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0.55),
-				NumberSequenceKeypoint.new(1, 1),
-			}),
-		}),
+		create("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.55), NumberSequenceKeypoint.new(1, 1) }) }),
 	})
 	for _, r in { 0, 90 } do
 		create("Frame", {
@@ -77,7 +83,7 @@ function Ornate.star(parent: Instance, size: number, color: Color3, rotation: nu
 			Position = UDim2.fromScale(0.5, 0.5),
 			Size = UDim2.fromScale(1, 0.16),
 			Rotation = r,
-			ZIndex = z or 1,
+			ZIndex = zi,
 			Parent = holder,
 		}, {
 			UIUtil.corner(UDim.new(1, 0)),
@@ -92,22 +98,21 @@ function Ornate.star(parent: Instance, size: number, color: Color3, rotation: nu
 			}),
 		})
 	end
-	-- Bright core
 	create("Frame", {
 		BackgroundColor3 = Color3.new(1, 1, 1),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromScale(0.16, 0.16),
 		Rotation = 45,
-		ZIndex = z or 1,
+		ZIndex = zi,
 		Parent = holder,
 	}, { UIUtil.corner(UDim.new(0.2, 0)) })
 	return holder
 end
 
--- Thin gold line fading out at one end, used for title flourishes and dividers.
+-- Thin gold line, optionally fading out at either end.
 function Ornate.line(parent: Instance, props: { [string]: any }, fadeLeft: boolean?, fadeRight: boolean?): Frame
-	props.BackgroundColor3 = props.BackgroundColor3 or C.Gold
+	props.BackgroundColor3 = props.BackgroundColor3 or D.Gold
 	props.BorderSizePixel = 0
 	props.Parent = parent
 	local line: Frame = create("Frame", props)
@@ -134,60 +139,83 @@ local function diamond(parent: Instance, size: number, pos: UDim2, color: Color3
 	})
 end
 
---[[
-	Night-blue glass with a double gold border and corner stars.
-	Returns the outer frame; put content inside (it has no padding).
-]]
-function Ornate.frame(props: { [string]: any }, opts: { corners: boolean?, glow: boolean? }?): Frame
-	props.BackgroundColor3 = props.BackgroundColor3 or C.Night
-	props.BackgroundTransparency = props.BackgroundTransparency or 0.08
-	local frame: Frame = create("Frame", props)
-	UIUtil.corner(UDim.new(0, 18)).Parent = frame
+local function goldStroke(parent: Instance, thickness: number, transparency: number): UIStroke
+	local stroke: UIStroke = create("UIStroke", {
+		Color = Color3.new(1, 1, 1),
+		Thickness = thickness,
+		Transparency = transparency,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = parent,
+	})
 	create("UIGradient", {
 		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, C.NightSoft),
-			ColorSequenceKeypoint.new(0.55, C.Night),
-			ColorSequenceKeypoint.new(1, C.NightDeep),
+			ColorSequenceKeypoint.new(0, D.GoldLight),
+			ColorSequenceKeypoint.new(0.5, D.GoldDark),
+			ColorSequenceKeypoint.new(1, D.GoldLight),
+		}),
+		Rotation = 35,
+		Parent = stroke,
+	})
+	return stroke
+end
+
+-- ============================================================================
+-- Window
+-- ============================================================================
+
+--[[
+	Modal window: #0D152B at 0.12 + vertical gradient #131E3D -> #080D1C,
+	corner 14, outer gold-gradient stroke (2 px, 0.15), inner decorative
+	border (1, -10, 1, -10) with a 1 px #E6C27A stroke at 0.6, and small gold
+	stars in the corners like the reference art.
+]]
+function Ornate.frame(props: { [string]: any }, opts: { corners: boolean?, glow: boolean? }?): Frame
+	props.BackgroundColor3 = props.BackgroundColor3 or Color3.new(1, 1, 1)
+	props.BackgroundTransparency = props.BackgroundTransparency or DS.WindowTransparency
+	local frame: Frame = create("Frame", props)
+	create("UICorner", { CornerRadius = DS.WindowCorner, Parent = frame })
+	create("UIGradient", {
+		-- Base colour is white so the gradient paints the exact window colours.
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, D.WindowTop),
+			ColorSequenceKeypoint.new(0.5, D.WindowBg),
+			ColorSequenceKeypoint.new(1, D.WindowBottom),
 		}),
 		Rotation = 90,
 		Parent = frame,
 	})
-	create("UIStroke", {
-		Color = C.Gold,
-		Thickness = 2.5,
-		Transparency = 0.05,
-		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-		Parent = frame,
-	})
-	-- Inner hairline border
+	local stroke = goldStroke(frame, DS.OuterStroke, DS.OuterStrokeTransparency)
+	stroke.Name = "OuterStroke"
+	local z = (props.ZIndex or 1) + 1
 	create("Frame", {
 		Name = "InnerBorder",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(1, -16, 1, -16),
-		ZIndex = (props.ZIndex or 1) + 1,
+		Size = UDim2.new(1, -DS.InnerInset, 1, -DS.InnerInset),
+		ZIndex = z,
 		Parent = frame,
 	}, {
-		UIUtil.corner(UDim.new(0, 12)),
-		create("UIStroke", { Color = C.GoldDeep, Thickness = 1, Transparency = 0.25 }),
+		create("UICorner", { CornerRadius = UDim.new(0, DS.WindowCorner.Offset - 4) }),
+		create("UIStroke", { Color = D.Gold, Thickness = DS.InnerStroke, Transparency = DS.InnerStrokeTransparency }),
 	})
 	if not opts or opts.corners ~= false then
-		local z = (props.ZIndex or 1) + 2
 		for _, p in { Vector2.new(0, 0), Vector2.new(1, 0), Vector2.new(0, 1), Vector2.new(1, 1) } do
-			local s = Ornate.star(frame, 22, C.GoldBright, 0, z)
-			s.Position = UDim2.new(p.X, if p.X == 0 then 14 else -14, p.Y, if p.Y == 0 then 14 else -14)
-			-- small satellite stars
-			local s2 = Ornate.star(frame, 9, C.Gold, 45, z)
-			s2.Position = UDim2.new(p.X, if p.X == 0 then 32 else -32, p.Y, if p.Y == 0 then 9 else -9)
-			local s3 = Ornate.star(frame, 9, C.Gold, 45, z)
-			s3.Position = UDim2.new(p.X, if p.X == 0 then 9 else -9, p.Y, if p.Y == 0 then 32 else -32)
+			local s = Ornate.star(frame, 20, D.GoldBright, 0, z + 1)
+			s.Position = UDim2.new(p.X, if p.X == 0 then 12 else -12, p.Y, if p.Y == 0 then 12 else -12)
+			local s2 = Ornate.star(frame, 8, D.Gold, 45, z + 1)
+			s2.Position = UDim2.new(p.X, if p.X == 0 then 28 else -28, p.Y, if p.Y == 0 then 8 else -8)
+			local s3 = Ornate.star(frame, 8, D.Gold, 45, z + 1)
+			s3.Position = UDim2.new(p.X, if p.X == 0 then 8 else -8, p.Y, if p.Y == 0 then 28 else -28)
 		end
 	end
 	return frame
 end
 
--- Centered serif title with gold flourishes and a diamond under it.
+--[[
+	Window title: Merriweather CAPS #F7E7C4, TextStrokeTransparency 0.7,
+	centred at the top, gold horizontal rule (with a star) under it.
+]]
 function Ornate.title(parent: Instance, text: string, textSize: number, y: number, z: number?): TextLabel
 	local zi = z or 5
 	local label: TextLabel = create("TextLabel", {
@@ -196,42 +224,34 @@ function Ornate.title(parent: Instance, text: string, textSize: number, y: numbe
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, y),
 		Size = UDim2.new(1, -120, 0, textSize + 6),
-		FontFace = Ornate.Fonts.Title,
-		Text = text,
-		TextColor3 = C.GoldBright,
+		FontFace = DS.Fonts.Title,
+		Text = string.upper(text),
+		TextColor3 = D.Title,
 		TextSize = textSize,
+		TextStrokeColor3 = D.WindowBottom,
+		TextStrokeTransparency = DS.TitleStrokeTransparency,
 		ZIndex = zi,
 		Parent = parent,
-	}, {
-		create("UIGradient", {
-			Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 244, 210)),
-				ColorSequenceKeypoint.new(1, C.Gold),
-			}),
-			Rotation = 90,
-		}),
-		create("UIStroke", { Color = C.NightDeep, Thickness = 1.5, Transparency = 0.4, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual }),
 	})
-	-- Underline with a centre diamond
-	local underY = y + textSize + 12
+	local ruleY = y + textSize + 14
 	Ornate.line(parent, {
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(0.5, -10, 0, underY),
-		Size = UDim2.new(0.34, 0, 0, 1),
+		Position = UDim2.new(0.5, -12, 0, ruleY),
+		Size = UDim2.new(0.36, 0, 0, 1),
 		ZIndex = zi,
 	}, true, false)
 	Ornate.line(parent, {
 		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0.5, 10, 0, underY),
-		Size = UDim2.new(0.34, 0, 0, 1),
+		Position = UDim2.new(0.5, 12, 0, ruleY),
+		Size = UDim2.new(0.36, 0, 0, 1),
 		ZIndex = zi,
 	}, false, true)
-	local s = Ornate.star(parent, 18, C.GoldBright, 0, zi)
-	s.Position = UDim2.new(0.5, 0, 0, underY)
+	local s = Ornate.star(parent, 18, D.GoldBright, 0, zi)
+	s.Position = UDim2.new(0.5, 0, 0, ruleY)
 	return label
 end
 
--- Smaller section heading "— PROMO CODES —" with diamonds at the line ends.
+-- Section heading "— PROMO CODES —" with diamonds at the line ends.
 function Ornate.heading(parent: Instance, text: string, textSize: number, y: number, z: number?): TextLabel
 	local zi = z or 5
 	local label: TextLabel = create("TextLabel", {
@@ -241,25 +261,75 @@ function Ornate.heading(parent: Instance, text: string, textSize: number, y: num
 		Position = UDim2.new(0.5, 0, 0, y),
 		Size = UDim2.fromOffset(10, textSize + 4),
 		AutomaticSize = Enum.AutomaticSize.X,
-		FontFace = Ornate.Fonts.Title,
-		Text = text,
-		TextColor3 = C.GoldBright,
+		FontFace = DS.Fonts.Title,
+		Text = string.upper(text),
+		TextColor3 = D.Title,
 		TextSize = textSize,
+		TextStrokeColor3 = D.WindowBottom,
+		TextStrokeTransparency = DS.TitleStrokeTransparency,
 		ZIndex = zi,
 		Parent = parent,
 	})
 	local midY = y + (textSize + 4) / 2
+	local gap = math.floor(#text * textSize * 0.36) + 24
 	for side = -1, 1, 2 do
 		Ornate.line(parent, {
 			AnchorPoint = Vector2.new(if side < 0 then 1 else 0, 0.5),
-			Position = UDim2.new(0.5, side * 150, 0, midY),
-			Size = UDim2.new(0.22, 0, 0, 1),
+			Position = UDim2.new(0.5, side * gap, 0, midY),
+			Size = UDim2.new(0.2, 0, 0, 1),
 			ZIndex = zi,
 		}, side < 0, side > 0)
-		diamond(parent, 7, UDim2.new(0.5, side * 150, 0, midY), C.GoldBright, zi)
+		diamond(parent, 7, UDim2.new(0.5, side * gap, 0, midY), D.GoldBright, zi)
 	end
 	return label
 end
+
+-- ============================================================================
+-- Cards
+-- ============================================================================
+
+--[[
+	Inner card (items, days, gamepasses): #14203F at 0.25, corner 10,
+	1.5 px #4A6599 stroke, #FFD77A when highlighted.
+]]
+function Ornate.card(props: { [string]: any }, highlighted: boolean?): (Frame, UIStroke)
+	props.BackgroundColor3 = props.BackgroundColor3 or D.CardBg
+	props.BackgroundTransparency = props.BackgroundTransparency or DS.CardTransparency
+	local className = props.ClassName or "Frame"
+	props.ClassName = nil
+	local frame = create(className, props)
+	create("UICorner", { CornerRadius = DS.CardCorner, Parent = frame })
+	local stroke: UIStroke = create("UIStroke", {
+		Name = "CardStroke",
+		Color = if highlighted then D.CardStrokeHot else D.CardStroke,
+		Thickness = if highlighted then DS.CardStrokeHot else DS.CardStroke,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = frame,
+	})
+	return frame, stroke
+end
+
+function Ornate.setHighlight(stroke: UIStroke, highlighted: boolean)
+	stroke.Color = if highlighted then D.CardStrokeHot else D.CardStroke
+	stroke.Thickness = if highlighted then DS.CardStrokeHot else DS.CardStroke
+end
+
+-- Scale to DS.HoverScale (1.03) while the mouse is over the object.
+function Ornate.hover(target: GuiObject): UIScale
+	local scale = target:FindFirstChildOfClass("UIScale") or create("UIScale", { Parent = target })
+	local info = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	target.MouseEnter:Connect(function()
+		TweenService:Create(scale, info, { Scale = DS.HoverScale }):Play()
+	end)
+	target.MouseLeave:Connect(function()
+		TweenService:Create(scale, info, { Scale = 1 }):Play()
+	end)
+	return scale
+end
+
+-- ============================================================================
+-- Buttons
+-- ============================================================================
 
 export type GoldButtonOptions = {
 	text: string,
@@ -271,7 +341,8 @@ export type GoldButtonOptions = {
 	z: number?,
 }
 
--- Gold gradient pill with dark serif text and a shimmer gradient you can animate.
+-- Gold button: gradient #F7D782 -> #C9953B, dark bold text #0D152B.
+-- (A glow must be a sibling placed behind it: children always draw on top.)
 function Ornate.goldButton(o: GoldButtonOptions): TextButton
 	local button: TextButton = create("TextButton", {
 		Name = "GoldButton",
@@ -280,26 +351,22 @@ function Ornate.goldButton(o: GoldButtonOptions): TextButton
 		Position = o.position or UDim2.new(),
 		Size = UDim2.fromOffset(o.size.X, o.size.Y),
 		BackgroundColor3 = Color3.new(1, 1, 1),
-		FontFace = Ornate.Fonts.Title,
+		FontFace = DS.Fonts.TitleBold,
 		Text = o.text,
-		TextColor3 = Color3.fromRGB(58, 36, 18),
-		TextSize = o.textSize or 24,
+		TextColor3 = D.ButtonText,
+		TextSize = o.textSize or 22,
 		ZIndex = o.z or 5,
 	}, {
-		UIUtil.corner(UDim.new(0, 12)),
+		create("UICorner", { CornerRadius = UDim.new(0, 12) }),
 		create("UIGradient", {
 			Name = "Fill",
-			Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 236, 170)),
-				ColorSequenceKeypoint.new(0.5, Color3.fromRGB(240, 200, 110)),
-				ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 150, 70)),
-			}),
+			Color = ColorSequence.new(D.ButtonTop, D.ButtonBottom),
 			Rotation = 90,
 		}),
 		create("UIStroke", {
-			Color = Color3.fromRGB(255, 240, 190),
+			Color = D.GoldLight,
 			Thickness = 1.5,
-			Transparency = 0.2,
+			Transparency = 0.15,
 			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 		}),
 	})
@@ -309,24 +376,25 @@ function Ornate.goldButton(o: GoldButtonOptions): TextButton
 	return button
 end
 
--- Round gold "X" that sits on a frame's top-right corner.
+-- Round close button sitting exactly on the window's top-right corner:
+-- #1A2442 fill, 2 px #E6C27A rim, gold X.
 function Ornate.closeButton(parent: Instance, z: number?): TextButton
 	local button: TextButton = create("TextButton", {
 		Name = "Close",
 		AutoButtonColor = false,
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(1, -4, 0, 4),
-		Size = UDim2.fromOffset(48, 48),
-		BackgroundColor3 = C.NightDeep,
-		FontFace = Ornate.Fonts.Title,
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(44, 44),
+		BackgroundColor3 = D.CloseBg,
+		FontFace = DS.Fonts.TitleBold,
 		Text = "X",
-		TextColor3 = C.GoldBright,
-		TextSize = 24,
+		TextColor3 = D.Gold,
+		TextSize = 20,
 		ZIndex = z or 10,
 		Parent = parent,
 	}, {
-		UIUtil.corner(UDim.new(1, 0)),
-		create("UIStroke", { Color = C.Gold, Thickness = 2.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }),
+		create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+		create("UIStroke", { Color = D.Gold, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }),
 	})
 	return button
 end

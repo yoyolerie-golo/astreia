@@ -517,7 +517,7 @@ local function buildCampfireStructure(): (Model, Vector3)
 	subtitleLabel.Size = UDim2.new(1, 0, 0.46, 0)
 	subtitleLabel.Position = UDim2.fromScale(0, 0.54)
 	subtitleLabel.Font = Enum.Font.GothamMedium
-	subtitleLabel.Text = "Repose-toi 3 s • +15 % Chance (Co-op +25 %)"
+	subtitleLabel.Text = "Repose-toi 3 s • +15 % Chance • Stardust AFK / 60 s"
 	subtitleLabel.TextColor3 = Color3.fromRGB(238, 218, 192)
 	subtitleLabel.TextStrokeColor3 = Color3.fromRGB(24, 18, 36)
 	subtitleLabel.TextStrokeTransparency = 0.35
@@ -647,8 +647,13 @@ local function getPlayerBuff(player: Player): ServerTypes.CampfireBuffState
 	}
 end
 
+local function getCampfireInfo(): (Model?, Vector3, number)
+	return campfireModel, campfireCenter, CAMPFIRE_RADIUS
+end
+
 local api: ServerTypes.SanctuaryCampfireApi = {
 	GetPlayerBuff = getPlayerBuff,
+	GetCampfireInfo = getCampfireInfo,
 }
 
 Services.Register("SanctuaryCampfire", api)

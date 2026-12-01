@@ -193,7 +193,7 @@ local function buildBoard(screen: BasePart, category: string): Board?
 		SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud,
 		PixelsPerStud = PIXELS_PER_STUD,
 		LightInfluence = 0,
-		Brightness = 1.4,
+		Brightness = 1,
 		MaxDistance = 260,
 		ResetOnSpawn = false,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
