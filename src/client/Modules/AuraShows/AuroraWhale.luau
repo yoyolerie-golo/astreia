@@ -26,6 +26,8 @@ local FIN_STROKE = TAU / 6.8
 local RAD = math.pi / 180
 local GOLD = rgb(255, 244, 205)
 local STARLIGHT = rgb(255, 240, 196)
+-- The dive (show time 0 to UNDERWATER) is played over this many real seconds: time to rear, arch and salute.
+local PLUNGE = 2.3
 local GLIDE = TAU / 12
 local WAKE_TEXTURE = (Textures :: any).AuroraWhaleCurtain :: string?
 local VEIL_TEXTURE = (Textures :: any).AuroraWhaleVeil :: string?
@@ -109,7 +111,6 @@ local LINES = {
 	{ 1, 6 }, { 6, 7 }, { 7, 10 }, { 10, 12 }, { 12, 14 }, { 14, 15 }, -- belly
 	{ 17, 18 }, { 18, 19 }, { 19, 20 }, { 21, 22 }, { 22, 23 }, { 23, 24 }, -- fins
 	{ 16, 25 }, { 25, 26 }, { 16, 27 }, { 27, 28 }, -- flukes
-	{ 3, 4 }, { 4, 5 }, { 4, 9 }, { 8, 9 }, { 9, 10 }, { 9, 11 }, { 11, 12 }, -- inside
 }
 local STAR_SPAN = { .055, .075, .12, .21 }
 -- Where the tiny stars of the inner sky may sit: a box inside the body, bone-local, in body lengths.
@@ -244,6 +245,9 @@ local function grandSaut(scene: AuraKit.Scene, ground: AuraKit.Ground, clock: Au
 		local heading, floor = frame.heading, plate.CFrame
 		local lap = orbit(motion.time, 10, 0)
 		local age = clock.age
+		if age >= 0 then
+			age = if age < PLUNGE then UNDERWATER * age / PLUNGE else UNDERWATER + age - PLUNGE
+		end
 		if age >= 0 and lastAge < 0 then
 			eligible = ground.visible and RIG.id ~= nil and RIG.id ~= ""
 			start = lap
@@ -274,14 +278,14 @@ local function grandSaut(scene: AuraKit.Scene, ground: AuraKit.Ground, clock: Au
 		local launch = heading:PointToObjectSpace(breach)
 		local depth = SUBMERGED / floor.LookVector.Y
 		if age < UNDERWATER then
-			local u = ramp(age, 0, .69)
-			local sink = ramp(age, .07, DIVE)
-			local p = start.Position:Lerp(diveLocal, u)
-			p = V(p.X, start.Y + (diveLocal.Y + depth - start.Y) * sink, p.Z)
+			-- She rises a little, tips over the water nose first, and her flukes are the last thing to go under.
+			local sink = .53 * ramp(age, .28, .7) + .2 * ramp(age, .7, .95) + .27 * ramp(age, .95, UNDERWATER)
+			local p = start.Position:Lerp(diveLocal, ramp(age, 0, .8))
+			p = V(p.X, start.Y + 1.6 * envelope(age, .2, .28, .55) + (diveLocal.Y + depth - start.Y) * sink, p.Z)
 			local toward = V(diveLocal.X - start.X, 0, diveLocal.Z - start.Z)
 			local aim = if toward.Magnitude > .1 then CFrame.lookAlong(Vector3.zero, toward).Rotation else start.Rotation
-			local pitch = aim * CFrame.Angles(-1.07, 0, .09 * side)
-			motion.pose = heading * (start.Rotation:Lerp(pitch, ramp(age, 0, .67)) + p)
+			local pitch = .3 * envelope(age, .18, .22, .42) - 1.3 * ramp(age, .26, .7)
+			motion.pose = heading * (start.Rotation:Lerp(aim, ramp(age, 0, .5)) * CFrame.Angles(pitch, 0, .09 * side * ramp(age, 0, .6)) + p)
 		else
 			local travel = math.clamp((age - UNDERWATER) / (BREACH - UNDERWATER), 0, 1)
 			local lift = travel * travel * (2.76 - 1.76 * travel)
@@ -354,8 +358,8 @@ local function poseWhale(
 			joint.part.CFrame = joint.pose
 		end
 	end
-	-- One skin cannot sink piece by piece: it fades as head, chest and flukes go under.
-	local alpha = (joints[1].alpha + joints[2].alpha + joints[9].alpha) / 3
+	-- One skin cannot sink piece by piece: it stays while any of head, chest or flukes is above the water.
+	local alpha = math.max(joints[1].alpha, joints[2].alpha, joints[9].alpha)
 	for _, layer in skins do
 		layer.part.Transparency = 1 - alpha * layer.alpha
 		if alpha > 0 then
@@ -476,6 +480,12 @@ local function whale(scene: AuraKit.Scene, motion: Motion, calf: number): Part?
 		end
 		AuraKit.burst(scene, spout, BLOW_MIST, blow, .08, 4)
 		AuraKit.burst(scene, AuraKit.pin(joints[9].part, "Slap", V(0, 0, .05) * size), SPRAY, slap, .08, 16)
+		-- Through the dive and the leap she sheds stars from her flukes and her fin tips.
+		for joint, star in { [9] = 16, [13] = 20, [15] = 24 } do
+			AuraKit.sparkles(scene, AuraKit.pin(joints[joint].part, "Stardust", FIGURE[star].at * size), STARS, function()
+				return motion.event.age >= 0 and motion.event.age < FALL
+			end)
+		end
 	end
 
 	local lastLOD = -1
@@ -565,6 +575,22 @@ local function whale(scene: AuraKit.Scene, motion: Motion, calf: number): Part?
 		rollRight += (-20 + 8 * math.sin(t * 1.6) - rollRight) * side
 		local pitchRight = 10 * math.sin(finWave + .55) + 8 * surge
 		local pitchLeft = 10 * math.sin(finWave + .90) + 8 * surge
+		-- The dive: she rears, arches her back over the water, then stands her flukes up before they slip under.
+		local rear = envelope(age + .05, .2, .24, .46)
+		local arch = envelope(age - .16, .3, .56, .92)
+		local salute = envelope(age - .5, .18, .3, .45)
+		if rear > 0 or arch > 0 or salute > 0 then
+			headPitch += 8 * rear - 6 * arch
+			flukePitch += 12 * arch - 34 * salute
+			curl *= CFrame.Angles(-12 * salute * RAD, 0, 0)
+			rollRight += (-12 - rollRight) * rear
+			rollLeft += (-12 - rollLeft) * rear
+			rollRight += (48 - rollRight) * arch
+			rollLeft += (48 - rollLeft) * arch
+			for _, link in SPINE do
+				angles[link.joint] *= CFrame.Angles((30 * arch - 26 * salute) * link.share * RAD, 0, 0)
+			end
+		end
 		angles[2] = CFrame.Angles(0, headYaw * RAD, 0) * CFrame.Angles(headPitch * RAD, 0, 0)
 		angles[3] = CFrame.Angles(-jaw * RAD, 0, 0)
 		angles[9] = CFrame.Angles(flukePitch * RAD, 0, 0)
@@ -913,7 +939,7 @@ end
 local function build(character: Model, ctx: AuraKit.Context): AuraKit.Handle
 	local scene = AuraKit.new(ID)
 	local ground = AuraKit.ground(scene, character, 15)
-	local clock = AuraKit.signature(scene, NumberRange.new(13, 16), FINISH)
+	local clock = AuraKit.signature(scene, NumberRange.new(13, 16), FINISH + PLUNGE - UNDERWATER)
 	local motion = grandSaut(scene, ground, clock)
 	sea(scene, ground, motion)
 	local tail = whale(scene, motion, 0)
