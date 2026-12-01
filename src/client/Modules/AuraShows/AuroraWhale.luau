@@ -723,9 +723,9 @@ end
 
 type Water = { water: Piece?, foam: Piece? }
 
-local function water(scene: AuraKit.Scene, name: string, shape: Shape, white: Shape, color: Color3, strength: number): Water
+local function water(scene: AuraKit.Scene, name: string, shape: Shape, white: Shape, color: Color3, strength: number, texture: string?): Water
 	return {
-		water = piece(scene, name, shape, 1, color, strength, CAUSTICS, 1.6),
+		water = piece(scene, name, shape, 1, color, strength, texture, 1.6),
 		foam = piece(scene, name .. "Foam", white, 1, IVORY, math.min(1, strength + .2)),
 	}
 end
@@ -760,9 +760,9 @@ local function sea(scene: AuraKit.Scene, ground: AuraKit.Ground, motion: Motion)
 	end
 	local swells: { Water } = {}
 	for i = 1, 3 do
-		swells[i] = water(scene, "Swell" .. i, SWELL, SWELL_FOAM, rgb(126, 206, 255), .42)
+		swells[i] = water(scene, "Swell" .. i, SWELL, SWELL_FOAM, rgb(126, 206, 255), .42, CAUSTICS)
 	end
-	local returnWave = water(scene, "FallingTide", SWELL, SWELL_FOAM, rgb(167, 229, 255), .6)
+	local returnWave = water(scene, "FallingTide", SWELL, SWELL_FOAM, rgb(167, 229, 255), .6, CAUSTICS)
 	local whirlPart = AuraKit.carrier(scene.container, "DiveWater")
 	local whirl = AuraKit.additiveCard(whirlPart, "DiveWater", Textures.LibEnergyWind, Vector2.one * 10.1, TEAL, CFrame.identity)
 	whirl.Transparency = NumberSequence.new(.46)
@@ -869,8 +869,9 @@ end
 local function splash(scene: AuraKit.Scene, motion: Motion)
 	local event = motion.event
 	local crowns = {
-		water(scene, "DiveCrown", CROWN, CROWN_FOAM, rgb(150, 226, 255), .8),
-		water(scene, "BreachCrown", CROWN, CROWN_FOAM, rgb(170, 240, 255), .9),
+		-- The net of reflections is mostly holes: a thrown sheet of water needs the streaked texture to read.
+		water(scene, "DiveCrown", CROWN, CROWN_FOAM, rgb(150, 226, 255), .85, Textures.LibEnergyWind),
+		water(scene, "BreachCrown", CROWN, CROWN_FOAM, rgb(170, 240, 255), .95, Textures.LibEnergyWind),
 	}
 	local bases = { AuraKit.carrier(scene.container, "DiveSpray"), AuraKit.carrier(scene.container, "BreachFoam") }
 	local shafts: { Beam } = {}
