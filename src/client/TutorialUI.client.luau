@@ -48,6 +48,9 @@ local STRIP_W, STRIP_H = 752, 64
 local TOP_Y = 206 -- fallback only; the strip sits under the HUD top stack (AstreiaTopStackBottom)
 local HINT_H = 40 -- two lines of 13 px text
 local CONFIRM_SECONDS = 3
+local STEP_W, DOT_W = 170, 42
+-- Right edge of the HUD's left column (daily chest card, its widest card); the strip keeps 6 px clear of it.
+local LEFT_COLUMN_RIGHT = Theme.EDGE_MARGIN + 240
 
 -- Short labels for the strip (Config.Tutorial keeps the full hints).
 local SHORT: { [string]: string } = {
@@ -152,7 +155,7 @@ for i, step in steps do
 		Name = step.Id,
 		BackgroundColor3 = O.NightSoft,
 		BackgroundTransparency = 0.4,
-		Size = UDim2.fromOffset(170, 44),
+		Size = UDim2.fromOffset(STEP_W, 44),
 		LayoutOrder = i * 2,
 		ZIndex = 5,
 		Parent = row,
@@ -248,6 +251,24 @@ local function hintFor(stepId: string?): string
 	return ""
 end
 
+-- Narrow screens (phones): the full strip would cover the HUD's left column, so only the
+-- current step keeps its label and the others shrink to numbered dots. Desktop never qualifies.
+local function layoutStrip()
+	local compact = screenGui.AbsoluteSize.X / canvasScale.Scale < STRIP_W + 2 * (LEFT_COLUMN_RIGHT + 6)
+	local stripW = STRIP_W
+	for _, v in views do
+		local dot = compact and not (state and state.CurrentStepId == v.id)
+		v.frame.Size = if dot then UDim2.fromOffset(DOT_W, DOT_W) else UDim2.fromOffset(STEP_W, 44)
+		v.label.Visible = not dot
+		if dot then
+			stripW -= STEP_W - DOT_W
+		end
+	end
+	holder.Size = UDim2.fromOffset(stripW, STRIP_H + 4 + HINT_H)
+	strip.Size = UDim2.fromOffset(stripW, STRIP_H)
+	hint.Size = UDim2.fromOffset(stripW - 60, HINT_H)
+end
+
 local function render()
 	if not state then
 		return
@@ -270,6 +291,7 @@ local function render()
 	end
 	hint.Text = hintFor(state.CurrentStepId)
 	hint.Visible = hint.Text ~= ""
+	layoutStrip()
 end
 
 local visible = false
@@ -305,6 +327,8 @@ local function followStack()
 end
 playerGui:GetAttributeChangedSignal("AstreiaTopStackBottom"):Connect(followStack)
 canvasScale:GetPropertyChangedSignal("Scale"):Connect(followStack)
+screenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutStrip)
+canvasScale:GetPropertyChangedSignal("Scale"):Connect(layoutStrip)
 
 local function burstOn(target: GuiObject)
 	if Settings.reducedMotion() then

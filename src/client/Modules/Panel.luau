@@ -26,6 +26,10 @@ local create = UIUtil.create
 local O = Ornate.Colors
 
 local BLUR_SIZE = 12
+-- Small screens: shrink the panel so it fits the safe area with this margin, and keep
+-- it clear of the HUD side menu on both sides (16 edge + 76 button + 8 gap), centred.
+local FIT_MARGIN = 10
+local SIDE_MENU_RESERVE = 100
 
 export type Options = {
 	name: UIBus.PanelName,
@@ -54,6 +58,7 @@ local Panel = {}
 local registry: { [string]: Panel } = {}
 local canvas: Frame? = nil
 local blur: BlurEffect? = nil
+local canvasScale: UIScale? = nil
 
 local function ensureCanvas(): Frame
 	if canvas and canvas.Parent then
@@ -68,7 +73,7 @@ local function ensureCanvas(): Frame
 		Parent = Players.LocalPlayer:WaitForChild("PlayerGui"),
 	})
 	local frame: Frame = create("Frame", { Name = "Canvas", BackgroundTransparency = 1, Parent = gui })
-	UIUtil.attachAutoScale(frame)
+	canvasScale = UIUtil.attachAutoScale(frame)
 	canvas = frame
 	return frame
 end
@@ -91,6 +96,22 @@ local function anyOpen(): boolean
 		end
 	end
 	return false
+end
+
+-- Scale and vertical centre that fit `size` in the safe area: (1, 0.52) whenever it
+-- already fits, so desktop panels keep their exact size and place.
+local function fitLayout(size: Vector2): (number, number)
+	local gui = canvas and canvas.Parent
+	if not (gui and gui:IsA("ScreenGui") and canvasScale) then
+		return 1, 0.52
+	end
+	-- The ScreenGui already excludes the top bar and the device safe area.
+	local available = gui.AbsoluteSize / canvasScale.Scale
+	local fitX = (available.X - 2 * SIDE_MENU_RESERVE) / size.X
+	if fitX >= 1 and available.Y * 0.48 - FIT_MARGIN >= size.Y / 2 then
+		return 1, 0.52
+	end
+	return math.min(1, fitX, (available.Y - 2 * FIT_MARGIN) / size.Y), 0.5
 end
 
 function Panel.new(options: Options): Panel
@@ -188,6 +209,7 @@ function Panel.new(options: Options): Panel
 	})
 
 	local isOpen = false
+	local openFit = 1
 	local self = {
 		name = options.name,
 		root = root,
@@ -212,10 +234,12 @@ function Panel.new(options: Options): Panel
 		end
 		isOpen = true
 		root.Visible = true
-		scale.Scale = 0.9
-		root.Position = UDim2.fromScale(0.5, 0.55)
-		UIUtil.tween(scale, Theme.Motion.Pop, { Scale = 1 })
-		UIUtil.tween(root, Theme.Motion.Normal, { Position = UDim2.fromScale(0.5, 0.52) })
+		local fit, centerY = fitLayout(size)
+		openFit = fit
+		scale.Scale = 0.9 * fit
+		root.Position = UDim2.fromScale(0.5, centerY + 0.03)
+		UIUtil.tween(scale, Theme.Motion.Pop, { Scale = fit })
+		UIUtil.tween(root, Theme.Motion.Normal, { Position = UDim2.fromScale(0.5, centerY) })
 		setBlur(true)
 		Audio.PlayUI("Open")
 		UIBus.PanelStateChanged:Fire(options.name, true)
@@ -228,7 +252,7 @@ function Panel.new(options: Options): Panel
 		end
 		isOpen = false
 		Audio.PlayUI("Close")
-		local out = UIUtil.tween(scale, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.94 })
+		local out = UIUtil.tween(scale, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.94 * openFit })
 		out.Completed:Once(function()
 			if not isOpen then
 				root.Visible = false
@@ -256,6 +280,20 @@ function Panel.new(options: Options): Panel
 	UIUtil.bindButton(close, function()
 		self:Close()
 	end, { silent = true })
+
+	-- Viewport or safe-area change while open (rotation, window resize): refit at once.
+	local function refit()
+		if isOpen then
+			local fit, centerY = fitLayout(size)
+			openFit = fit
+			scale.Scale = fit
+			root.Position = UDim2.fromScale(0.5, centerY)
+		end
+	end
+	local gui = parent.Parent :: ScreenGui
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(refit)
+	local autoScale = canvasScale :: UIScale
+	autoScale:GetPropertyChangedSignal("Scale"):Connect(refit)
 
 	registry[options.name] = self :: Panel
 	return self :: Panel
