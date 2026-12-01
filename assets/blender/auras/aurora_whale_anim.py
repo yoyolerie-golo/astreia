@@ -41,7 +41,7 @@ def basis(forward, up):
 
 
 class Trail:
-    """A curve through the given points, with an up vector carried along it without twisting."""
+    """A curve through the given points, and which way her back faces along it."""
 
     def __init__(self, points):
         pts = [Vector(p) for p in points]
@@ -56,12 +56,12 @@ class Trail:
         self.at_length = [0.0]
         for a, b in zip(self.pos, self.pos[1:]):
             self.at_length.append(self.at_length[-1] + (b - a).length)
-        self.up = [Vector((0, 0, 1))]
-        for i in range(1, len(self.pos) - 1):
-            before = (self.pos[i] - self.pos[i - 1]).normalized()
-            after = (self.pos[i + 1] - self.pos[i]).normalized()
-            self.up.append(before.rotation_difference(after) @ self.up[-1])
-        self.up.append(self.up[-1])
+        # Her back stays toward the sky, as far as the path allows: no twist is carried along a turning path.
+        self.up = []
+        for i in range(len(self.pos)):
+            along = (self.pos[min(i + 1, len(self.pos) - 1)] - self.pos[max(i - 1, 0)]).normalized()
+            up = Vector((0, 0, 1)) - along * along.z
+            self.up.append(up.normalized() if up.length > 1e-3 else self.up[-1])
         self.length = self.at_length[-1]
         self.knots = [self.at_length[i * 40] for i in range(len(points))]
 
@@ -126,7 +126,7 @@ def follow(trail, lead, roll, angles):
 
 # --- the dive. Origin: where the snout enters the water, on the surface; she travels toward +Y.
 DIVE = Trail([(0, -3.2, .625), (0, -1.2, .625), (0, -.75, .64), (0, -.45, .72), (0, -.22, .70), (0, -.06, .42),
-              (0, 0, 0), (0, 0, -.6), (0, -.02, -1.5), (0, -.04, -2.6), (0, -.06, -4)])
+              (0, 0, 0), (0, .06, -.6), (0, .16, -1.5), (0, .3, -2.6), (0, .45, -4)])
 DIVE_START = DIVE.knots[2]
 DIVE_ENTRY = DIVE.knots[6] - DIVE_START  # how far the snout travels before it touches the water
 DIVE_LENGTH = 3.0
@@ -152,13 +152,26 @@ def dive(t):
     return follow(DIVE, lead, 10 * env(t - .6, .5, .9, 1.7), angles)
 
 
-# --- the leap. Origin: where she bursts out of the water; she travels toward +Y and leaves level.
-LEAP = Trail([(0, -.5, -3.0), (0, -.3, -1.6), (0, -.12, -.7), (0, 0, 0), (0, .13, .72), (0, .36, 1.14), (0, .72, 1.32),
-              (0, 1.12, 1.22), (0, 1.5, 1.0), (0, 1.9, .82), (0, 2.5, .72), (0, 3.4, .67), (0, 4.6, .66), (0, 6.5, .66)])
+# --- the leap. Origin: the centre of her lap, on the water. She bursts out inside the circle, leaps along its
+# curve and comes down ON her lap (radius LAP, height .64), heading the way she always swims: no jump back to it.
+LAP = 11 / 16
+
+
+def around(degrees, radius, height):
+    return (radius * sin(radians(degrees)), radius * cos(radians(degrees)), height)
+
+
+LEAP = Trail([around(-160, .46, -3.0), around(-156, .47, -1.6), around(-153, .47, -.7), around(-150, .48, 0),
+              around(-143, .49, .55), around(-133, .51, .92), around(-118, .55, 1.12), around(-100, .60, 1.08),
+              around(-80, .65, .92), around(-60, .68, .78), around(-38, LAP, .69), around(-15, LAP, .65),
+              around(0, LAP, .64), around(25, LAP, .64), around(55, LAP, .64), around(90, LAP, .64), around(130, LAP, .64)])
+LEAP_EXIT = around(-150, .48, 0)
 LEAP_START = LEAP.knots[3] - 1.05
 LEAP_APEX = 1.05 + LEAP.knots[6] - LEAP.knots[3]  # the snout at the top of the arc
-# She bursts out fast, hangs over the top, and gathers speed again as she swims off.
-LEAP_PACE = curve([(0, 0), (.34, 1.05), (.8, 1.95), (1.45, LEAP_APEX), (2.4, LEAP_APEX + 1.35), (3.39, LEAP_APEX + 2.75)])
+LEAP_END = 1.05 + LEAP.knots[12] - LEAP.knots[3] + .5  # the middle of her body on the lap, at its place
+# She bursts out fast, hangs over the top, and eases down to the speed of her lap.
+LEAP_PACE = curve([(0, 0), (.34, 1.05), (.8, 1.9), (1.45, LEAP_APEX), (2.4, lerp(LEAP_APEX, LEAP_END, .66)),
+                   (3.0, LEAP_END - .16), (3.39, LEAP_END)])
 LEAP_LENGTH = 3.39
 
 
@@ -236,11 +249,13 @@ def main():
     water = bpy.context.object
     water.data.materials.append(material("Water", (.1, .5, .9), .6, .45))
 
-    clips = (("Swim", swim, 4, (0, 0, 0), 1.5, .5), ("Dive", dive, DIVE_LENGTH, (0, -.45, .15), 2.3, .25), ("Leap", leap, LEAP_LENGTH, (0, .9, .45), 3.4, .28))
+    clips = (("Swim", swim, 4, (0, 0, 0), 1.5, .5), ("Dive", dive, DIVE_LENGTH, (0, -.45, .15), 2.3, .25), ("Leap", leap, LEAP_LENGTH, (0, .1, .45), 3.4, .28))
     lines = ["--!strict", "-- Baked by assets/blender/auras/aurora_whale_anim.py: do not edit by hand.",
              "-- One row per frame: the chest pivot (x, y, z, then its rotation qx, qy, qz, qw), then one rotation per bone",
              "-- after the first, in the order of the skeleton. Body lengths, game axes, nose toward -Z.",
-             "return {", f"\trate = {RATE},"]
+             "return {", f"\trate = {RATE},",
+             "\t-- Where she bursts out of the water, from the centre of her lap, when she rejoins it at angle 0.",
+             "\tleapExit = { %.4f, %.4f }," % (LEAP_EXIT[0], -LEAP_EXIT[1])]
     for name, clip, length, target, span, step in clips:
         water.hide_render = name == "Swim"
         count = round(length * RATE)

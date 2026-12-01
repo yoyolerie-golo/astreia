@@ -204,9 +204,13 @@ local function polar(angle: number, radius: number, y: number): Vector3
 	return V(math.sin(angle) * radius, y, -math.cos(angle) * radius)
 end
 
+-- Where she is on her lap. Strong beats then a long glide: its speed breathes with the tail (see GLIDE in whale()).
+local function lapAngle(t: number): number
+	return -.34 + (t + .3 * math.sin(t * GLIDE) / GLIDE) * CYCLE
+end
+
 local function orbit(t: number, height: number, phase: number): CFrame
-	-- Strong beats then a long glide: the lap speed breathes with the tail (see GLIDE in whale()).
-	local a = -.34 + (t + .3 * math.sin(t * GLIDE) / GLIDE) * CYCLE + phase
+	local a = lapAngle(t) + phase
 	local rear = math.max(0, -math.cos(a))
 	local swell = t * TAU / 23
 	local p = polar(a, 11, height + .6 * math.sin(2 * a + .2) - 1.8 * rear ^ 2 + 2.6 * math.sin(swell)) - Vector3.zAxis * 3.6
@@ -277,7 +281,7 @@ local function grandSaut(scene: AuraKit.Scene, ground: AuraKit.Ground, clock: Au
 	local plate = ground.anchor.Parent :: Part
 	local lastTime, lastAge, side = 0, -1, 1
 	local start = CFrame.identity
-	local entry, aim = Vector3.zero, CFrame.identity
+	local entry, aim, rejoin = Vector3.zero, CFrame.identity, 0
 	local eligible = false
 	local recoverAt = -math.huge
 	table.insert(scene.layers, function(frame)
@@ -300,6 +304,8 @@ local function grandSaut(scene: AuraKit.Scene, ground: AuraKit.Ground, clock: Au
 			local toward = V(-side * 3 - chest.X, 0, -9 - chest.Z).Unit
 			entry = V(chest.X, 0, chest.Z) + toward * (DIVING[1][1].Position.Z * BODY_LENGTH)
 			aim = CFrame.lookAlong(Vector3.zero, toward)
+			-- The angle of her lap at the moment the leap ends: the leap is turned to end exactly there.
+			rejoin = lapAngle(motion.time + PLUNGE + FINISH - UNDERWATER)
 		end
 		eligible = eligible and ground.visible
 		if event.age >= 0 and (not eligible or (age < 0 and event.age < 4.40)) then
@@ -320,7 +326,10 @@ local function grandSaut(scene: AuraKit.Scene, ground: AuraKit.Ground, clock: Au
 		end
 
 		local dive = waterPoint(floor, heading, entry.X, entry.Z)
-		local breach = waterPoint(floor, heading, side * 6, -9.5)
+		-- The leap is drawn around the centre of her lap, which sits 3.6 studs ahead of the player.
+		local turn = CFrame.Angles(0, -rejoin, 0)
+		local exit = V(0, 0, -3.6) + turn * V(Baked.leapExit[1] * BODY_LENGTH, 0, Baked.leapExit[2] * BODY_LENGTH)
+		local breach = waterPoint(floor, heading, exit.X, exit.Z)
 		motion.dive = floor.Rotation + dive
 		motion.breach = floor.Rotation + breach
 		local real = clock.age
@@ -328,11 +337,11 @@ local function grandSaut(scene: AuraKit.Scene, ground: AuraKit.Ground, clock: Au
 			local pose = staged(aim + heading:PointToObjectSpace(dive), play(DIVING, real, false, motion.angles))
 			motion.pose = heading * start:Lerp(pose, ramp(real, 0, .8))
 		else
-			-- She bursts out on the side she came from and leaps over the player.
 			local leap = real - PLUNGE
-			local frame = CFrame.lookAlong(heading:PointToObjectSpace(breach), V(-side * .89, 0, -.46))
-			local pose = staged(frame, play(LEAPING, leap, false, motion.angles))
-			motion.pose = heading * pose:Lerp(lap, ramp(leap, 1.7, FINISH - UNDERWATER))
+			local centre = heading:PointToObjectSpace(waterPoint(floor, heading, 0, -3.6))
+			local pose = staged(turn + centre, play(LEAPING, leap, false, motion.angles))
+			-- Only her height and her tilt are left to settle.
+			motion.pose = heading * pose:Lerp(lap, ramp(leap, 2.3, FINISH - UNDERWATER))
 		end
 	end)
 	return motion
