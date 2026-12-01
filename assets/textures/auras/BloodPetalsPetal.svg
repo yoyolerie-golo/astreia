@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="silk" x1=".2" y1=".2" x2=".8" y2=".85">
+      <stop stop-color="#fffdf7"/><stop offset=".43" stop-color="#f5e9eb"/>
+      <stop offset=".72" stop-color="#cbbdc7"/><stop offset="1" stop-color="#8d8196"/>
+    </linearGradient>
+    <linearGradient id="fold"><stop stop-color="white" stop-opacity=".08"/><stop offset=".6" stop-color="white" stop-opacity=".57"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>
+    <filter id="soft"><feGaussianBlur stdDeviation="1.1"/></filter>
+  </defs>
+  <g filter="url(#soft)">
+    <path d="M71 211 C35 174 38 110 75 67 C105 31 156 28 195 57 C181 86 205 111 181 151 C158 191 113 188 71 211Z" fill="url(#silk)"/>
+    <path d="M72 209 C104 171 128 139 143 100 C155 71 173 57 193 57 C161 105 165 148 127 177 C103 191 87 197 72 209Z" fill="url(#fold)"/>
+    <path d="M72 209 C104 170 128 139 143 100" fill="none" stroke="#fffaf5" stroke-opacity=".32" stroke-width="2.4" stroke-linecap="round"/>
+  </g>
+</svg>

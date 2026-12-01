@@ -136,6 +136,41 @@ function AuraKit.image(part: BasePart, name: string, texture: string, size: Vect
 	return image
 end
 
+function AuraKit.doubleCard(
+	part: BasePart, name: string, texture: string, size: Vector2, color: Color3, depth: number
+): { ImageHandleAdornment }
+	local front = AuraKit.image(part, name, texture, size, color)
+	front.CFrame = CFrame.new(0, 0, -depth)
+	local back = AuraKit.image(part, name, texture, size, color)
+	back.CFrame = CFrame.new(0, 0, depth) * CFrame.Angles(0, math.pi, 0)
+	return { front, back }
+end
+
+export type MeshSpec = { id: string, scale: Vector3, color: Color3, texture: string?, gain: number? }
+export type MeshLayer = { part: Part, mesh: SpecialMesh }
+
+function AuraKit.mesh(scene: Scene, name: string, spec: MeshSpec): MeshLayer?
+	if spec.id == "" then
+		return nil
+	end
+	local part = AuraKit.carrier(scene.container, name)
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.FileMesh
+	mesh.MeshId = spec.id
+	mesh.Scale = spec.scale
+	local texture = spec.texture
+	if texture and texture ~= "" then
+		part.Material = Enum.Material.ForceField
+		mesh.TextureId = texture
+		mesh.VertexColor = Vector3.new(spec.color.R, spec.color.G, spec.color.B) * (spec.gain or 1)
+	else
+		part.Material = Enum.Material.Neon
+		part.Color = spec.color
+	end
+	mesh.Parent = part
+	return { part = part, mesh = mesh }
+end
+
 function AuraKit.beam(
 	parent: BasePart, a: Attachment, b: Attachment, color: ColorSequence, width0: number, width1: number,
 	transparency: NumberSequence
@@ -162,6 +197,23 @@ local function feather(beam: Beam, texture: string)
 	beam.TextureSpeed = 0
 end
 
+-- A fixed plane for textures with black backgrounds, which need additive blending.
+function AuraKit.additiveCard(
+	part: Part, name: string, texture: string, size: Vector2, color: Color3, pose: CFrame
+): Beam
+	local edge = Vector3.xAxis * size.X * 0.5
+	local a = AuraKit.pin(part, name .. "Left", Vector3.zero)
+	local b = AuraKit.pin(part, name .. "Right", Vector3.zero)
+	a.CFrame, b.CFrame = pose * CFrame.new(-edge), pose * CFrame.new(edge)
+	local plane = AuraKit.beam(part, a, b, ColorSequence.new(color), size.Y, size.Y, NumberSequence.new(0))
+	plane.Name = name
+	plane.FaceCamera = false
+	plane.LightEmission = 1
+	plane.Enabled = false
+	feather(plane, texture)
+	return plane
+end
+
 -- ImageHandleAdornments are single-sided: they only draw when their LookVector points at the camera.
 local function cameraSpace(part: BasePart, frame: Frame): CFrame
 	return part.CFrame:ToObjectSpace(frame.camera).Rotation * CFrame.Angles(0, math.pi, 0)
@@ -183,6 +235,10 @@ end
 
 function AuraKit.envelope(age: number, attack: number, hold: number, finish: number): number
 	return smooth(age / attack) * smooth((finish - age) / (finish - hold))
+end
+
+function AuraKit.ramp(age: number, from: number, to: number): number
+	return smooth((age - from) / (to - from))
 end
 
 export type Signature = { age: number }
@@ -223,6 +279,9 @@ export type ParticleSpec = {
 	direction: Enum.NormalId?,
 	drag: number?,
 	acceleration: Vector3?,
+	lightEmission: number?,
+	fade: NumberSequence?,
+	flipbook: { layout: Enum.ParticleFlipbookLayout, mode: Enum.ParticleFlipbookMode, framerate: NumberRange, randomStart: boolean? }?,
 }
 
 local MOTE_FADE = NumberSequence.new({
@@ -245,11 +304,18 @@ local function emitter(anchor: Attachment, spec: ParticleSpec): ParticleEmitter
 	particles.EmissionDirection = spec.direction or Enum.NormalId.Top
 	particles.Drag = spec.drag or 0.9
 	particles.Acceleration = spec.acceleration or Vector3.new(0, 0.5, 0)
-	particles.LightEmission = 0.62
+	particles.LightEmission = spec.lightEmission or 0.62
 	particles.LightInfluence = 0
 	particles.Rotation = NumberRange.new(-22, 22)
 	particles.RotSpeed = NumberRange.new(-12, 12)
-	particles.Transparency = MOTE_FADE
+	particles.Transparency = spec.fade or MOTE_FADE
+	local flipbook = spec.flipbook
+	if flipbook then
+		particles.FlipbookLayout = flipbook.layout
+		particles.FlipbookMode = flipbook.mode
+		particles.FlipbookFramerate = flipbook.framerate
+		particles.FlipbookStartRandom = flipbook.randomStart == true
+	end
 	particles.Size = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.42 * spec.size, 0.22 * spec.size),
 		NumberSequenceKeypoint.new(0.34, spec.size, 0.36 * spec.size),
@@ -281,6 +347,27 @@ function AuraKit.sparkles(scene: Scene, anchor: Attachment, spec: ParticleSpec, 
 	end)
 end
 
+function AuraKit.burst(
+	scene: Scene, anchor: Attachment, spec: ParticleSpec, event: Signature, at: number, count: number
+)
+	if spec.texture == "" then
+		return
+	end
+	local particles = emitter(anchor, spec)
+	local lastAge = -1
+	local wasFull = false
+	table.insert(scene.layers, function(frame)
+		local full = frame.lod == 0 and not frame.calm
+		if full and event.age >= at and lastAge < at then
+			particles:Emit(count)
+		elseif wasFull and not full then
+			particles:Clear()
+		end
+		wasFull = full
+		lastAge = event.age
+	end)
+end
+
 function AuraKit.strideSparks(
 	scene: Scene, anchor: Attachment, spec: ParticleSpec, period: number, phase: number, count: number
 )
@@ -309,9 +396,45 @@ export type SigilFX = {
 }
 export type Ground = { anchor: Attachment, visible: boolean }
 
-function AuraKit.sigil(scene: Scene, character: Model, reach: number, layers: { SigilLayer }, fx: SigilFX): Ground
+function AuraKit.ground(scene: Scene, character: Model, reach: number): Ground
 	local plate = AuraKit.carrier(scene.container, "Sigil")
 	local ground: Ground = { anchor = AuraKit.pin(plate, "LightwellFoot", Vector3.zero), visible = false }
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	params.IgnoreWater = true
+	params.RespectCanCollide = true
+	local hit: RaycastResult? = nil
+	local sampledFrom: Vector3? = nil
+	local nextCast = 0
+	local downward = Vector3.new(0, -reach, 0)
+	table.insert(scene.layers, function(frame)
+		local origin = frame.heading.Position + Vector3.new(0, 0.5, 0)
+		local previous = sampledFrom
+		if frame.time >= nextCast or not previous or (origin - previous).Magnitude >= 1.5 then
+			hit = workspace:Raycast(origin, downward, params)
+			sampledFrom = origin
+			nextCast = frame.time + (if frame.lod == 2 then 0.15 else 0.055)
+		end
+		local floor = hit
+		local visible = false
+		if floor and floor.Normal.Y >= 0.4 then
+			local normal = floor.Normal
+			-- Follow horizontal motion between samples using the last measured floor plane.
+			local distance = (origin - floor.Position):Dot(normal) / normal.Y
+			visible = distance >= 0 and distance <= reach
+			if visible then
+				plate.CFrame = CFrame.lookAlong(origin - Vector3.yAxis * distance + normal * 0.085, normal, Vector3.zAxis)
+			end
+		end
+		ground.visible = visible
+	end)
+	return ground
+end
+
+function AuraKit.sigil(scene: Scene, character: Model, reach: number, layers: { SigilLayer }, fx: SigilFX): Ground
+	local ground = AuraKit.ground(scene, character, reach)
+	local plate = ground.anchor.Parent :: Part
 	local marks: { { image: ImageHandleAdornment, layer: SigilLayer } } = {}
 	for _, layer in layers do
 		if layer.texture ~= "" then
@@ -345,35 +468,8 @@ function AuraKit.sigil(scene: Scene, character: Model, reach: number, layers: { 
 		curtain[i] = beam
 	end
 
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { character }
-	params.IgnoreWater = true
-	params.RespectCanCollide = true
-	local hit: RaycastResult? = nil
-	local sampledFrom: Vector3? = nil
-	local nextCast = 0
-	local downward = Vector3.new(0, -reach, 0)
 	table.insert(scene.layers, function(frame)
-		local origin = frame.heading.Position + Vector3.new(0, 0.5, 0)
-		local previous = sampledFrom
-		if frame.time >= nextCast or not previous or (origin - previous).Magnitude >= 1.5 then
-			hit = workspace:Raycast(origin, downward, params)
-			sampledFrom = origin
-			nextCast = frame.time + (if frame.lod == 2 then 0.15 else 0.055)
-		end
-		local floor = hit
-		local visible = false
-		if floor and floor.Normal.Y >= 0.4 then
-			local normal = floor.Normal
-			-- Follow horizontal motion between samples using the last measured floor plane.
-			local distance = (origin - floor.Position):Dot(normal) / normal.Y
-			visible = distance >= 0 and distance <= reach
-			if visible then
-				plate.CFrame = CFrame.lookAlong(origin - Vector3.yAxis * distance + normal * 0.085, normal, Vector3.zAxis)
-			end
-		end
-		ground.visible = visible
+		local visible = ground.visible
 		local t = if frame.calm then 0 else frame.time
 		local breath = 0.5 + 0.5 * math.cos(t * 1.32)
 		for i, mark in marks do

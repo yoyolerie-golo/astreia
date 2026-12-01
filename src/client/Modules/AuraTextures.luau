@@ -16,4 +16,19 @@ return {
 	AuroraWhaleWaterRing = "rbxassetid://80148271811878",
 	SilverMothCrescent = "rbxassetid://83405020581040",
 	SilverMothGlint = "rbxassetid://103144792971636",
+
+	-- VFX Studio plugin library.
+	LibRomanDial = "rbxassetid://100505870999306",
+	LibCompass = "rbxassetid://101415630152612",
+	LibInnerSeal = "rbxassetid://108359596251756",
+	LibHalo = "rbxassetid://116441288571534",
+	LibClockDial = "rbxassetid://11902368278",
+	LibGalaxy = "rbxassetid://126203834853784",
+	LibStellarHeart = "rbxassetid://12402864591",
+	LibCorona = "rbxassetid://122202539980340",
+	LibEnergyWind = "rbxassetid://10352554571",
+	LibFourPoint = "rbxassetid://102648375149008",
+	LibStarRain = "rbxassetid://115317702570755",
+	LibRisingWisp = "rbxassetid://109957631411844",
+	LibRisingCloud = "rbxassetid://112406986364431",
 }

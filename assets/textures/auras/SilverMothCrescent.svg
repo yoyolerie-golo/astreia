@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="disc" cx="45%" cy="31%" r="68%">
+      <stop stop-color="#f2f0ff" stop-opacity=".26"/>
+      <stop offset=".61" stop-color="#eeeaff" stop-opacity=".13"/>
+      <stop offset="1" stop-color="#e8e4ff" stop-opacity=".02"/>
+    </radialGradient>
+    <linearGradient id="silver" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#fff"/>
+      <stop offset=".54" stop-color="#f3efff" stop-opacity=".86"/>
+      <stop offset="1" stop-color="#eae6ff" stop-opacity=".52"/>
+    </linearGradient>
+    <filter id="haze" x="-20%" y="-30%" width="140%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="13"/>
+    </filter>
+    <filter id="soft" x="-10%" y="-10%" width="120%" height="120%">
+      <feGaussianBlur stdDeviation="1.7"/>
+    </filter>
+    <path id="rim" d="M94 408 C-37 264 44 31 246 28 C444 24 543 253 419 407 C510 253 419 62 250 61 C79 60 -2 253 94 408Z"/>
+  </defs>
+  <circle cx="256" cy="253" r="221" fill="url(#disc)" filter="url(#haze)"/>
+  <circle cx="256" cy="253" r="217" fill="none" stroke="#e9e5ff" stroke-opacity=".24" stroke-width="2.5" filter="url(#soft)"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#rim" fill="#e6dfff" opacity=".8" filter="url(#haze)"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#rim" fill="url(#silver)" filter="url(#soft)"/>
+  <path d="M126 93 C158 65 200 47 247 47 C302 47 342 62 380 94" fill="none" stroke="#fff" stroke-opacity=".46" stroke-width="2.2" stroke-linecap="round" filter="url(#soft)"/>
+</svg>
