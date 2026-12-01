@@ -68,4 +68,5 @@ return {
 	LibOtherFlip78 = "rbxassetid://109475494654842", -- flipbook 8x8
 	LibOtherFlip88 = "rbxassetid://111395970734311", -- flipbook 4x4
 	AuroraWhaleVeil = "rbxassetid://76329973804648",
+	AuroraWhaleCaustics = "rbxassetid://70400220078360",
 }
