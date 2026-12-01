@@ -448,12 +448,14 @@ RequestCatchCompleteRemote.OnServerInvoke = function(
 	)
 	local launchBonuses = Services.GetOptional("LaunchBonuses") :: ServerTypes.LaunchBonusesApi?
 	local launchStardustMultiplier = if launchBonuses then launchBonuses.GetLaunchStardustMultiplier() else 1.0
+	local goldenHour = Services.GetOptional("GoldenHourManager") :: ServerTypes.GoldenHourManagerApi?
+	local goldenHourMultiplier = if goldenHour then goldenHour.GetStardustMultiplier() else 1.0
 
 	local stardustValue = Config.CalculateStarStardustValue(session.starId, mutationId, perfectBonusApplied)
 	local baseCatchStardust = math.max(1, math.floor(stardustValue * CATCH_IMMEDIATE_STARDUST_RATIO + 0.5))
 	local baseStardustEarned = math.max(
 		1,
-		math.floor(baseCatchStardust * streakStardustMultiplier * launchStardustMultiplier + 0.5)
+		math.floor(baseCatchStardust * streakStardustMultiplier * launchStardustMultiplier * goldenHourMultiplier + 0.5)
 	)
 	local stardustEarned = baseStardustEarned
 

@@ -1337,7 +1337,8 @@ La **Zone AFK** (`AfkZoneManager.server.luau`) détecte les joueurs assis sur le
 ### Domaine M — Badges Roblox & Rituel Coopératif Serveur (V5 Phase 13)
 
 - **Badges Roblox (`BadgeManager.server.luau`)** : évalue automatiquement les 6 badges configurés dans `Config.Badges` (`FirstStar`, `FirstMythic`, `MutationHunter`, `Index100`, `DawnKeeperDay7`, `ForgeMaster`) à chaque chargement ou mutation de profil, les enregistre dans `profile.UnlockedBadges`, appelle `BadgeService:AwardBadge` dès que `BadgeId > 0` (ignoré sans erreur quand `BadgeId == 0`) et notifie le client via `BadgeUnlocked`.
-- **Rituel Coopératif (`RitualEventManager.server.luau`)** : jauge serveur globale (`0..100`). Chaque capture d'étoile par un joueur ajoute `+1`. À `100/100`, déclenche automatiquement **3 minutes (`180 s`) de *Bénédiction Cosmique (x4 Chance)*** appliquée à tout le serveur (`GachaSystem` + `StarSpawner`).
+- **Rituel Coopératif (`RitualEventManager.server.luau`)** : jauge serveur globale à **Co-op Scaling** (`60` captures si `< 4` joueurs, `100` captures si `>= 4` joueurs). Chaque capture ajoute `+1`. À `100 %`, déclenche **3 minutes (`180 s`) de *Bénédiction Cosmique (x4 Chance)*** pour tout le serveur (`GachaSystem` + `StarSpawner`), met en avant le **Top Contributeur** et lui offre **`+1` tirage Gacha gratuit** (`+100 Stardust`).
+- **Heure Dorée planifiée (`GoldenHourManager.server.luau`)** : chaque heure pile UTC (`minute == 0`), déclenche automatiquement `MeteorShower` + **`x2.0` Stardust** pendant 15 minutes (avec pré-alerte 5 min avant à `minute == 55`).
 
 #### M1. `GetRitualState`
 - **Type :** `RemoteFunction` (`Client -> Server`)
@@ -1345,14 +1346,16 @@ La **Zone AFK** (`AfkZoneManager.server.luau`) détecte les joueurs assis sur le
 - **Réponse :** `ApiResponse<Types.RitualStateData>`
   ```luau
   {
-      Progress: number,              -- captures actuelles (0..100)
-      Target: number,                -- objectif serveur (100)
+      Progress: number,              -- captures actuelles (0..Target)
+      Target: number,                -- objectif serveur dynamique (60 si < 4 joueurs, 100 sinon)
       IsActive: boolean,             -- true pendant les 3 min de Bénédiction Cosmique
       LuckMultiplier: number,        -- 4.0 si actif, 1.0 sinon
       StartedAt: number,             -- timestamp serveur (0 si inactif)
       EndsAt: number,                -- timestamp serveur de fin (0 si inactif)
       Label: string,                 -- "Bénédiction Cosmique (x4 Chance)"
       LastContributorName: string?,  -- dernier joueur ayant contribué
+      TopContributorName: string?,   -- joueur en tête / vainqueur du cycle courant
+      TopContributorCount: number?,  -- nombre de captures du Top Contributeur
   }
   ```
 
@@ -1485,7 +1488,8 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
   - `Workspace.WeatherQueueLength: number` *(attribut `WeatherQueueLength` sur `Workspace` — nombre d'événements météo serveur en attente, V2 Phase 6)*
   - `Workspace.LaunchEventActive: boolean` *(attribut `LaunchEventActive` sur `Workspace` — `true` tant que la Semaine de Lancement est active, V3 Phase 8)*
   - `Workspace.LaunchEventStardustMultiplier: number` *(attribut `LaunchEventStardustMultiplier` sur `Workspace` — multiplicateur de Stardust actif pendant l'événement de lancement, `1.50` par défaut, V3 Phase 8)*
-  - *(Rituel Coopératif Serveur — V5 Phase 13)* `Workspace.RitualProgress: number` (`0..100`), `Workspace.RitualTarget: number` (`100`), `Workspace.RitualActive: boolean`, `Workspace.RitualEndsAt: number`, `Workspace.RitualLuckMultiplier: number` (`1.0` ou `4.0`)
+  - *(Rituel Coopératif Serveur — V5 Phase 13)* `Workspace.RitualProgress: number` (`0..Target`), `Workspace.RitualTarget: number` (`60` si `< 4` joueurs, `100` sinon), `Workspace.RitualActive: boolean`, `Workspace.RitualEndsAt: number`, `Workspace.RitualLuckMultiplier: number` (`1.0` ou `4.0`)
+  - *(Heure Dorée Horaire — V5 Live Ops)* `Workspace.GoldenHourActive: boolean`, `Workspace.GoldenHourEndsAt: number`, `Workspace.GoldenHourNextAt: number` *(timestamp Unix de la prochaine heure pile)*, `Workspace.GoldenHourStardustMultiplier: number` (`1.0` ou `2.0`)
 - **Stèle 3D héritée `LeaderboardBoard` vs Hub Social (`SocialHub` / `HubMonoliths`) :**
   - Lorsque la zone 3D `SocialHub` ou `HubMonoliths` est présente dans le monde (`Workspace`), la stèle 3D héritée `LeaderboardBoard` est **désactivée automatiquement** côté serveur pour éviter tout doublon visuel, tout en conservant le remote `GetLeaderboards` 100 % actif et rétrocompatible pour le client et les monolithes du Hub.
 

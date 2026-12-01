@@ -41,6 +41,7 @@ export type AfkZoneConfig = Types.AfkZoneConfig
 export type BadgeKey = Types.BadgeKey
 export type BadgeConfig = Types.BadgeConfig
 export type RitualConfig = Types.RitualConfig
+export type GoldenHourConfig = Types.GoldenHourConfig
 
 local function deepFreeze<T>(value: T): T
 	if type(value) ~= "table" then
@@ -1203,10 +1204,23 @@ local Badges: { BadgeConfig } = {
 
 local Ritual: RitualConfig = {
 	TargetCaptures = 100,
+	SmallServerThresholdPlayers = 4,
+	SmallServerTargetCaptures = 60,
 	BlessingDurationSeconds = 180,
 	BlessingLuckMultiplier = 4.0,
 	BlessingLabel = "Bénédiction Cosmique (x4 Chance)",
 	MilestoneThresholds = { 50, 90 },
+	TopContributorBonusFreeRolls = 1,
+}
+
+local GoldenHour: GoldenHourConfig = {
+	Enabled = true,
+	TriggerUtcMinute = 0,
+	PreWarningMinutes = 5,
+	DurationSeconds = 900, -- 15 minutes
+	StardustMultiplier = 2.0,
+	WeatherId = "MeteorShower",
+	Label = "Heure Dorée (Pluie de Météores + x2 Stardust)",
 }
 
 -- ============================================================================
@@ -1418,6 +1432,7 @@ local Config = {
 	Badges = Badges,
 	BadgesByKey = BadgesByKey,
 	Ritual = Ritual,
+	GoldenHour = GoldenHour,
 
 	CalculateStarStardustValue = CalculateStarStardustValue,
 	GetCombinedEquipmentStats = GetCombinedEquipmentStats,

@@ -193,4 +193,11 @@ export type RitualEventManagerApi = {
 	TriggerBlessingForAdmin: (player: Player) -> Types.RitualStateData,
 }
 
+export type GoldenHourManagerApi = {
+	IsActive: () -> boolean,
+	GetStardustMultiplier: () -> number,
+	GetNextAt: () -> number,
+	TriggerForAdmin: (player: Player, durationSeconds: number?) -> boolean,
+}
+
 return {}

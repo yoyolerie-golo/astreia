@@ -16,6 +16,7 @@
 	  /admintp <SanctuaryIsle|WhisperingAtoll|CelestialSpire>
 	  /adminperf
 	  /adminritual [amount|trigger]
+	  /admingoldenhour [durationSeconds=900]
 	  /testv3 [all|trade|mythic|daily|tutorial] (Studio uniquement : test rapide V3/V4)
 	ServerScriptService.Server.AdminCommands
 ]]
@@ -101,6 +102,7 @@ local ADMIN_COMMAND_NAMES: { [string]: boolean } = {
 	admintp = true,
 	adminperf = true,
 	adminritual = true,
+	admingoldenhour = true,
 	testv3 = true,
 }
 
@@ -564,6 +566,31 @@ local function handleAdminRitual(player: Player, rawArg: string?)
 	))
 end
 
+local function handleAdminGoldenHour(player: Player, rawDuration: string?)
+	local goldenHour = Services.GetOptional("GoldenHourManager") :: ServerTypes.GoldenHourManagerApi?
+	if not goldenHour then
+		warn("[ASTREIA.AdminCommands] Service GoldenHourManager indisponible.")
+		return
+	end
+
+	local duration: number? = nil
+	if rawDuration and #rawDuration > 0 then
+		local parsed = tonumber(rawDuration)
+		if parsed == nil or not ServerUtils.IsFiniteNumber(parsed) or parsed < 30 then
+			warn("[ASTREIA.AdminCommands] Usage : /admingoldenhour [durationSeconds=30..3600]")
+			return
+		end
+		duration = math.clamp(math.floor(parsed), 30, 3600)
+	end
+
+	goldenHour.TriggerForAdmin(player, duration)
+	print(string.format(
+		"[ASTREIA.AdminCommands] %s a déclenché l'Heure Dorée (durée=%ds).",
+		player.Name,
+		duration or Config.GoldenHour.DurationSeconds
+	))
+end
+
 local function handleTestV3(player: Player, rawMode: string?)
 	if not RunService:IsStudio() then
 		warn("[ASTREIA.AdminCommands] /testv3 est réservé exclusivement à Roblox Studio.")
@@ -712,6 +739,8 @@ local function onAdminMessage(player: Player, message: string)
 		handleAdminPerf(player)
 	elseif lowerCmd == "adminritual" then
 		handleAdminRitual(player, tokens[2])
+	elseif lowerCmd == "admingoldenhour" then
+		handleAdminGoldenHour(player, tokens[2])
 	elseif lowerCmd == "testv3" then
 		handleTestV3(player, tokens[2])
 	end
@@ -737,6 +766,7 @@ local function registerTextChatCommands()
 		{ name = "AstreiaAdminTp", primary = "/admintp", secondary = "!admintp" },
 		{ name = "AstreiaAdminPerf", primary = "/adminperf", secondary = "!adminperf" },
 		{ name = "AstreiaAdminRitual", primary = "/adminritual", secondary = "!adminritual" },
+		{ name = "AstreiaAdminGoldenHour", primary = "/admingoldenhour", secondary = "!admingoldenhour" },
 		{ name = "AstreiaAdminTestV3", primary = "/testv3", secondary = "!testv3" },
 	}
 
@@ -788,4 +818,4 @@ for _, existingPlayer in ipairs(Players:GetPlayers()) do
 	hookPlayer(existingPlayer)
 end
 
-print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /adminritual | /testv3")
+print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /adminritual | /admingoldenhour | /testv3")

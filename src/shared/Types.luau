@@ -372,10 +372,23 @@ export type BadgeConfig = {
 
 export type RitualConfig = {
 	TargetCaptures: number,
+	SmallServerThresholdPlayers: number,
+	SmallServerTargetCaptures: number,
 	BlessingDurationSeconds: number,
 	BlessingLuckMultiplier: number,
 	BlessingLabel: string,
 	MilestoneThresholds: { number },
+	TopContributorBonusFreeRolls: number,
+}
+
+export type GoldenHourConfig = {
+	Enabled: boolean,
+	TriggerUtcMinute: number,
+	PreWarningMinutes: number,
+	DurationSeconds: number,
+	StardustMultiplier: number,
+	WeatherId: WeatherId,
+	Label: string,
 }
 
 -- ============================================================================
@@ -998,6 +1011,8 @@ export type RitualStateData = {
 	EndsAt: number,
 	Label: string,
 	LastContributorName: string?,
+	TopContributorName: string?,
+	TopContributorCount: number?,
 }
 
 return {}

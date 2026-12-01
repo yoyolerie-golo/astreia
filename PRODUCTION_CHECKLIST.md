@@ -157,6 +157,7 @@ Exclusivement actif en Studio (`RunService:IsStudio()`) :
 - `/admintp CelestialSpire` — Téléportation instantanée entre les 3 îles.
 - `/adminperf` — Balayage des instances orphelines + métriques serveur dans l'Output.
 - `/adminritual [1..100 | trigger]` — Ajoute des captures au Rituel Coopératif ou déclenche immédiatement la **Bénédiction Cosmique (x4 Chance, 3 min)**.
+- `/admingoldenhour [durationSeconds=900]` — Déclenche immédiatement l'**Heure Dorée** (`MeteorShower` + `x2` Stardust pendant 15 min par défaut).
 
 ---
 
