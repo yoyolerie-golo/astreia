@@ -30,6 +30,7 @@ local UIUtil = require(Modules:WaitForChild("UIUtil"))
 local UIBus = require(Modules:WaitForChild("UIBus"))
 local Audio = require(Modules:WaitForChild("Audio"))
 local Settings = require(Modules:WaitForChild("Settings"))
+local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
@@ -531,43 +532,13 @@ local gear: TextButton = create("TextButton", {
 })
 local _, gearFace = UIUtil.glassPanel({ Size = UDim2.fromScale(1, 1), Parent = gear })
 gearFace.ZIndex = 1
-local gearIcon: Frame = create("Frame", {
+local gearIcon = Icons.new(gearFace, "Settings", {
 	Name = "Icon",
-	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromOffset(24, 24),
+	Size = UDim2.fromOffset(34, 34),
 	ZIndex = 3,
-	Parent = gearFace,
 })
--- Gear: 4 crossed bars (8 teeth) + ring + hub.
-for i = 0, 3 do
-	create("Frame", {
-		BackgroundColor3 = Colors.InkSoft,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(24, 6),
-		Rotation = i * 45,
-		ZIndex = 3,
-		Parent = gearIcon,
-	}, { UIUtil.corner(UDim.new(0, 2)) })
-end
-create("Frame", {
-	BackgroundColor3 = Colors.InkSoft,
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromOffset(17, 17),
-	ZIndex = 4,
-	Parent = gearIcon,
-}, { UIUtil.corner(UDim.new(1, 0)) })
-create("Frame", {
-	BackgroundColor3 = Colors.PanelBottom,
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromOffset(7, 7),
-	ZIndex = 5,
-	Parent = gearIcon,
-}, { UIUtil.corner(UDim.new(1, 0)) })
 
 UIUtil.bindButton(gear, function()
 	UIUtil.tween(gearIcon, TweenInfo.new(0.5, Enum.EasingStyle.Back), { Rotation = gearIcon.Rotation + 90 })

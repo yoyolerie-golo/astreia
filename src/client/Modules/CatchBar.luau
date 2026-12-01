@@ -33,6 +33,7 @@ local UIUtil = require(script.Parent.UIUtil)
 local Audio = require(script.Parent.Audio)
 local Settings = require(script.Parent.Settings)
 local Ornate = require(script.Parent.Ornate)
+local Icons = require(script.Parent.Icons)
 
 local create = UIUtil.create
 local Colors = Theme.Colors
@@ -268,23 +269,12 @@ function CatchBar._build(self: CatchBar)
 	})
 	ui.lives = {}
 	for i = 1, t.lives do
-		local moon = create("Frame", {
+		local moon = Icons.new(livesRow, "Life", {
 			Name = "Moon" .. i,
-			BackgroundColor3 = Colors.StardustGlow,
-			Size = UDim2.fromOffset(16, 16),
+			Size = UDim2.fromOffset(18, 18),
 			LayoutOrder = i,
 			ZIndex = 44,
-			Parent = livesRow,
-		}, { UIUtil.corner(UDim.new(1, 0)) })
-		-- crescent bite
-		create("Frame", {
-			BackgroundColor3 = O.NightSoft:Lerp(O.Night, 0.25), -- matches the Ornate face behind the moons
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.75, 0.35),
-			Size = UDim2.fromScale(0.7, 0.7),
-			ZIndex = 45,
-			Parent = moon,
-		}, { UIUtil.corner(UDim.new(1, 0)) })
+		})
 		table.insert(ui.lives, moon)
 	end
 
@@ -713,12 +703,7 @@ function CatchBar._strike(self: CatchBar)
 		s.lives -= 1
 		local moon = ui.lives[#ui.lives - (t.lives - s.lives) + 1]
 		if moon then
-			UIUtil.tween(moon, TweenInfo.new(0.3), { BackgroundTransparency = 0.85 })
-			for _, child in moon:GetChildren() do
-				if child:IsA("Frame") then
-					UIUtil.tween(child, TweenInfo.new(0.3), { BackgroundTransparency = 0.85 })
-				end
-			end
+			UIUtil.tween(moon, TweenInfo.new(0.3), { ImageTransparency = 0.85 })
 		end
 		self:_flashFeedback("Raté", Colors.Danger)
 		self:_shakeTrack()

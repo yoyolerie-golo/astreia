@@ -15,7 +15,7 @@
 	    with star portraits, rarity and mutation, empty slots show a faint
 	    constellation, a gold padlock on every item once that side is "Prêt";
 	  - a Stardust line per side (yours is editable);
-	  - VS medallion with wings between the columns;
+	  - Winged trade medallion between the columns;
 	  - bottom: [Prêt] toggle, big CONFIRMER pill with the 2 s anti-scam
 	    countdown (from confirmUnlockAt), [Refuser] = cancel.
 	  Clicking one of your slots opens your bag inside your column to pick a
@@ -43,6 +43,7 @@ local Net = require(Modules:WaitForChild("Net"))
 local Settings = require(Modules:WaitForChild("Settings"))
 local Widgets = require(Modules:WaitForChild("Widgets"))
 local Ornate = require(Modules:WaitForChild("Ornate"))
+local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local O = Ornate.Colors
@@ -124,43 +125,14 @@ local function constellation(parent: Instance, index: number, z: number)
 	end
 end
 
--- Gold padlock (shackle ring + body).
-local function padlock(parent: Instance, z: number): Frame
-	local holder: Frame = create("Frame", {
+local function padlock(parent: Instance, z: number)
+	Icons.new(parent, "Lock", {
 		Name = "Padlock",
-		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -5, 0, 5),
-		Size = UDim2.fromOffset(20, 24),
-		ZIndex = z,
-		Parent = parent,
+		Size = UDim2.fromOffset(24, 24),
+		ZIndex = z + 2,
 	})
-	create("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0),
-		Size = UDim2.fromOffset(13, 14),
-		ZIndex = z,
-		Parent = holder,
-	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = O.GoldBright, Thickness = 2.5 }) })
-	create("Frame", {
-		BackgroundColor3 = O.GoldBright,
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.fromScale(0.5, 1),
-		Size = UDim2.fromOffset(20, 14),
-		ZIndex = z + 1,
-		Parent = holder,
-	}, {
-		UIUtil.corner(UDim.new(0, 3)),
-		create("Frame", {
-			BackgroundColor3 = Color3.fromRGB(80, 56, 24),
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromOffset(3, 6),
-			ZIndex = z + 2,
-		}, { UIUtil.corner(UDim.new(1, 0)) }),
-	})
-	return holder
 end
 
 -- ============================================================================
@@ -399,8 +371,12 @@ local function makeColumn(isMine: boolean): Column
 		ZIndex = 5,
 		Parent = pill,
 	})
-	local icon = Ornate.star(pill, 26, Color3.fromRGB(236, 226, 255), 0, 6)
-	icon.Position = UDim2.new(1, -118, 0.5, 0)
+	Icons.new(pill, "Stardust", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(1, -126, 0.5, 0),
+		Size = UDim2.fromOffset(32, 32),
+		ZIndex = 6,
+	})
 	local column: Column = {
 		frame = frame,
 		avatar = avatar,
@@ -473,7 +449,7 @@ local picker: ScrollingFrame = create("ScrollingFrame", {
 	}),
 })
 
--- VS medallion with wings
+-- Trade medallion with wings
 local vs: Frame = create("Frame", {
 	Name = "VS",
 	BackgroundTransparency = 1,
@@ -504,18 +480,18 @@ for side = -1, 1, 2 do
 		})
 	end
 end
-create("TextLabel", {
+local medallion: Frame = create("Frame", {
 	BackgroundColor3 = O.Night,
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.5),
 	Size = UDim2.fromOffset(62, 62),
-	FontFace = F.Title,
-	Text = "VS",
-	TextColor3 = O.GoldBright,
-	TextSize = 26,
 	ZIndex = 9,
 	Parent = vs,
 }, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = O.GoldBright, Thickness = 3 }) })
+Icons.new(medallion, "Trade", {
+	Size = UDim2.fromOffset(62, 62),
+	ZIndex = 10,
+})
 
 -- Bottom row: [Prêt] [CONFIRMER] [Refuser]
 local bottom: Frame = create("Frame", {
@@ -552,7 +528,7 @@ local confirmGradient: UIGradient = create("UIGradient", {
 	Parent = confirmButton,
 })
 
-local function checkButton(text: string, x: number): (TextButton, Frame)
+local function checkButton(text: string, x: number): (TextButton, ImageLabel)
 	local button: TextButton = create("TextButton", {
 		AutoButtonColor = false,
 		BackgroundTransparency = 1,
@@ -571,9 +547,11 @@ local function checkButton(text: string, x: number): (TextButton, Frame)
 		ZIndex = 12,
 		Parent = button,
 	}, { UIUtil.corner(UDim.new(0, 6)), create("UIStroke", { Color = O.GoldBright, Thickness = 2 }) })
-	local tick: Frame = create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 13, Parent = box })
-	create("Frame", { BackgroundColor3 = O.GoldBright, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.34, 0.6), Size = UDim2.fromOffset(10, 4), Rotation = 45, ZIndex = 13, Parent = tick }, { UIUtil.corner(UDim.new(1, 0)) })
-	create("Frame", { BackgroundColor3 = O.GoldBright, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.6, 0.46), Size = UDim2.fromOffset(20, 4), Rotation = -55, ZIndex = 13, Parent = tick }, { UIUtil.corner(UDim.new(1, 0)) })
+	local tick = Icons.new(box, "Check", {
+		Size = UDim2.fromOffset(30, 30),
+		Visible = false,
+		ZIndex = 13,
+	})
 	create("TextLabel", {
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(40, 0),

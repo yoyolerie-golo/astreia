@@ -27,6 +27,7 @@ local Toast = require(Modules:WaitForChild("Toast"))
 local Net = require(Modules:WaitForChild("Net"))
 local Panel = require(Modules:WaitForChild("Panel"))
 local Widgets = require(Modules:WaitForChild("Widgets"))
+local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
@@ -424,34 +425,6 @@ end
 -- Cells
 -- ============================================================================
 
-local function drawLock(parent: Instance, z: number)
-	local holder: Frame = create("Frame", {
-		Name = "Lock",
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -6, 0, 6),
-		Size = UDim2.fromOffset(16, 18),
-		ZIndex = z,
-		Parent = parent,
-	})
-	create("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0),
-		Size = UDim2.fromOffset(10, 10),
-		ZIndex = z,
-		Parent = holder,
-	}, { UIUtil.corner(UDim.new(0.5, 0)), create("UIStroke", { Color = Colors.StardustGlow, Thickness = 2 }) })
-	create("Frame", {
-		BackgroundColor3 = Colors.StardustGlow,
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.fromScale(0.5, 1),
-		Size = UDim2.fromOffset(16, 11),
-		ZIndex = z + 1,
-		Parent = holder,
-	}, { UIUtil.corner(UDim.new(0, 3)) })
-end
-
 local function makeCell(entry: Types.CaughtStarEntry, order: number)
 	local star = Config.StarsById[entry.StarId]
 	if not star then
@@ -499,7 +472,12 @@ local function makeCell(entry: Types.CaughtStarEntry, order: number)
 		}, { UIUtil.corner(UDim.new(1, 0)), UIUtil.stroke(Colors.Shadow, 0.3) })
 	end
 	if entry.Locked then
-		drawLock(cell, 9)
+		Icons.new(cell, "Lock", {
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -6, 0, 6),
+			Size = UDim2.fromOffset(20, 20),
+			ZIndex = 10,
+		})
 	end
 
 	UIUtil.label({
@@ -530,15 +508,12 @@ local function makeCell(entry: Types.CaughtStarEntry, order: number)
 	Widgets.stardustTag(valueRow, entry.StardustValue, 14, 7)
 
 	if multiSet[entry.EntryId] then
-		create("Frame", {
-			Name = "Check",
-			BackgroundColor3 = Colors.Stardust,
+		Icons.new(cell, "Check", {
 			AnchorPoint = Vector2.new(1, 1),
 			Position = UDim2.new(1, -6, 1, -6),
-			Size = UDim2.fromOffset(16, 16),
+			Size = UDim2.fromOffset(18, 18),
 			ZIndex = 9,
-			Parent = cell,
-		}, { UIUtil.corner(UDim.new(1, 0)), UIUtil.stroke(Colors.Shadow, 0.3) })
+		})
 	end
 
 	UIUtil.bindButton(cell, function()

@@ -25,6 +25,7 @@ local UIBus = require(Modules:WaitForChild("UIBus"))
 local Audio = require(Modules:WaitForChild("Audio"))
 local Toast = require(Modules:WaitForChild("Toast"))
 local Settings = require(Modules:WaitForChild("Settings"))
+local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
@@ -58,40 +59,13 @@ local card: TextButton = create("TextButton", {
 local _, face = UIUtil.glassPanel({ Size = UDim2.fromScale(1, 1), Parent = card })
 local stroke = face:FindFirstChildOfClass("UIStroke")
 
--- Drawn chest icon
-local icon: Frame = create("Frame", {
-	BackgroundTransparency = 1,
+local icon = Icons.new(face, "Daily", {
+	Name = "Chest",
 	AnchorPoint = Vector2.new(0, 0.5),
-	Position = UDim2.new(0, 10, 0.5, 0),
-	Size = UDim2.fromOffset(26, 22),
+	Position = UDim2.new(0, 8, 0.5, 0),
+	Size = UDim2.fromOffset(32, 32),
 	ZIndex = 3,
-	Parent = face,
 })
-local lid: Frame = create("Frame", {
-	Name = "Lid",
-	BackgroundColor3 = GOLD,
-	Position = UDim2.fromOffset(0, 0),
-	Size = UDim2.fromOffset(26, 9),
-	ZIndex = 4,
-	Parent = icon,
-}, { UIUtil.corner(UDim.new(0, 4)) })
-create("Frame", {
-	Name = "Body",
-	BackgroundColor3 = Color3.fromRGB(70, 56, 120),
-	Position = UDim2.fromOffset(1, 9),
-	Size = UDim2.fromOffset(24, 13),
-	ZIndex = 3,
-	Parent = icon,
-}, { UIUtil.corner(UDim.new(0, 3)), create("UIStroke", { Color = GOLD, Thickness = 1.5 }) })
-create("Frame", {
-	Name = "Lock",
-	BackgroundColor3 = GOLD,
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromOffset(13, 12),
-	Size = UDim2.fromOffset(5, 6),
-	ZIndex = 5,
-	Parent = icon,
-}, { UIUtil.corner(UDim.new(0, 1)) })
 
 local label: TextLabel = UIUtil.label({
 	Name = "ChestText",
@@ -251,10 +225,10 @@ task.spawn(function()
 		local _, ready = attrs()
 		if ready then
 			UIUtil.tween(cardScale, TweenInfo.new(0.45, Enum.EasingStyle.Sine), { Scale = 1.04 })
-			lid.Rotation = -8
+			icon.Rotation = -8
 			task.wait(0.45)
 			UIUtil.tween(cardScale, TweenInfo.new(0.45, Enum.EasingStyle.Sine), { Scale = 1 })
-			lid.Rotation = 0
+			icon.Rotation = 0
 		else
 			refresh()
 		end
@@ -298,16 +272,14 @@ task.spawn(function()
 	end
 end)
 
-local marker: Frame = create("Frame", {
+local marker = Icons.new(compassTrack, "Chest", {
 	Name = "ChestMarker",
-	BackgroundColor3 = GOLD,
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.82),
-	Size = UDim2.fromOffset(9, 7),
+	Position = UDim2.new(0.5, 0, 0.82, -3),
+	Size = UDim2.fromOffset(12, 12),
 	Visible = false,
 	ZIndex = 5,
-	Parent = compassTrack,
-}, { UIUtil.corner(UDim.new(0, 2)), UIUtil.stroke(Colors.Shadow, 0.3) })
+})
 
 local highlightUntil = 0
 RunService.RenderStepped:Connect(function()
@@ -328,9 +300,9 @@ RunService.RenderStepped:Connect(function()
 	local bearing = math.deg(math.atan2(d.X, -d.Z)) % 360
 	local delta = ((bearing - heading + 540) % 360) - 180
 	marker.Visible = (ready or os.clock() < highlightUntil) and distance > 10 and math.abs(delta) <= 90
-	marker.Position = UDim2.fromScale(0.5 + delta / 180, 0.82)
+	marker.Position = UDim2.new(0.5 + delta / 180, 0, 0.82, -3)
 	local pulse = 1 + (math.sin(os.clock() * 5) + 1) * 0.2
-	marker.Size = UDim2.fromOffset(9 * pulse, 7 * pulse)
+	marker.Size = UDim2.fromOffset(12 * pulse, 12 * pulse)
 end)
 
 -- V4: the card opens the Daily Login & Codes window (DailyAndCodesUI.client);

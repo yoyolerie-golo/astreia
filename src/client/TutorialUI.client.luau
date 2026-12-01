@@ -34,6 +34,7 @@ local Toast = require(Modules:WaitForChild("Toast"))
 local Net = require(Modules:WaitForChild("Net"))
 local Settings = require(Modules:WaitForChild("Settings"))
 local Ornate = require(Modules:WaitForChild("Ornate"))
+local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local O = Ornate.Colors
@@ -135,15 +136,8 @@ local row: Frame = create("Frame", {
 	}),
 })
 
-type StepView = { id: string, frame: Frame, badge: TextLabel, label: TextLabel, scale: UIScale, check: Frame }
+type StepView = { id: string, frame: Frame, badge: TextLabel, label: TextLabel, scale: UIScale, check: ImageLabel }
 local views: { StepView } = {}
-
-local function checkMark(parent: Instance): Frame
-	local c: Frame = create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 8, Parent = parent })
-	create("Frame", { BackgroundColor3 = O.NightDeep, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.34, 0.6), Size = UDim2.fromOffset(8, 3), Rotation = 45, ZIndex = 8, Parent = c }, { UIUtil.corner(UDim.new(1, 0)) })
-	create("Frame", { BackgroundColor3 = O.NightDeep, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.6, 0.47), Size = UDim2.fromOffset(15, 3), Rotation = -55, ZIndex = 8, Parent = c }, { UIUtil.corner(UDim.new(1, 0)) })
-	return c
-end
 
 for i, step in steps do
 	if i > 1 then
@@ -178,7 +172,7 @@ for i, step in steps do
 		ZIndex = 7,
 		Parent = frame,
 	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = O.Gold, Thickness = 1.5 }) })
-	local check = checkMark(badge)
+	local check = Icons.new(badge, "Check", { Size = UDim2.fromOffset(30, 30), Visible = false, ZIndex = 8 })
 	local label: TextLabel = create("TextLabel", {
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(42, 0),
@@ -279,7 +273,7 @@ local function render()
 		local edge = v.frame:FindFirstChild("Edge") :: UIStroke?
 		v.check.Visible = done
 		v.badge.Text = if done then "" else tostring(table.find(views, v) or "")
-		v.badge.BackgroundColor3 = if done then O.GoldBright else O.NightDeep
+		v.badge.BackgroundColor3 = if done then O.GoldDeep:Lerp(O.NightDeep, 0.65) else O.NightDeep
 		v.badge.TextColor3 = if current then O.GoldBright else O.Gold
 		v.badge.TextTransparency = if done or current then 0 else 0.2
 		v.label.TextColor3 = if done then O.GoldBright elseif current then O.Ink else O.InkMuted

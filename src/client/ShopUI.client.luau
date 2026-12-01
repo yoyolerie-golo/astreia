@@ -43,6 +43,7 @@ local Toast = require(Modules:WaitForChild("Toast"))
 local Net = require(Modules:WaitForChild("Net"))
 local Settings = require(Modules:WaitForChild("Settings"))
 local Widgets = require(Modules:WaitForChild("Widgets"))
+local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
@@ -593,18 +594,12 @@ local function makeRow(item: Item, order: number)
 	local stroke = UIUtil.stroke(item.Color, 0.7)
 	stroke.Parent = row
 
-	local orb: Frame = create("Frame", {
+	Icons.new(row, item.Category .. string.sub(item.Id, 1, -#item.Category - 1), {
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 10, 0.5, 0),
-		Size = UDim2.fromOffset(34, 34),
-		BackgroundColor3 = item.Color,
-		Parent = row,
-	}, {
-		UIUtil.corner(UDim.new(1, 0)),
-		UIUtil.verticalGradient(Color3.new(1, 1, 1), Color3.fromRGB(150, 140, 190)),
-		create("UIStroke", { Color = item.Color:Lerp(Color3.new(1, 1, 1), 0.5), Thickness = 2, Transparency = 0.2 }),
+		Size = UDim2.fromOffset(40, 40),
+		ZIndex = 6,
 	})
-	Widgets.sparkle(orb, 0.55, Color3.new(1, 1, 1), 6)
 	create("TextLabel", {
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(54, 4),

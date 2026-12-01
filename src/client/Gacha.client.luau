@@ -30,6 +30,8 @@ local Net = require(Modules:WaitForChild("Net"))
 local Panel = require(Modules:WaitForChild("Panel"))
 local Widgets = require(Modules:WaitForChild("Widgets"))
 local GachaReveal = require(Modules:WaitForChild("GachaReveal"))
+local Icons = require(Modules:WaitForChild("Icons"))
+local Settings = require(Modules:WaitForChild("Settings"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
@@ -64,57 +66,15 @@ local left: Frame = create("Frame", {
 	Parent = body,
 })
 
--- Altar: rotating rings around a glowing orb.
-local altar: Frame = create("Frame", {
+-- Altar: slowly rotating orrery.
+local altar = Icons.new(left, "WishOrb", {
 	Name = "Altar",
-	BackgroundTransparency = 1,
-	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0, 4),
-	Size = UDim2.fromOffset(190, 190),
-	ZIndex = 4,
-	Parent = left,
-})
-local rings: { Frame } = {}
-for i, ratio in { 1, 0.78, 0.58 } do
-	local ringFrame: Frame = create("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(ratio, ratio),
-		ZIndex = 4,
-		Parent = altar,
-	}, {
-		UIUtil.corner(UDim.new(1, 0)),
-		create("UIStroke", {
-			Color = if i == 2 then Colors.Stardust else Colors.Stroke,
-			Thickness = Theme.STROKE,
-			Transparency = 0.35 + i * 0.12,
-		}),
-	})
-	-- A bead on each ring makes the rotation readable.
-	create("Frame", {
-		BackgroundColor3 = if i == 2 then Colors.StardustGlow else Colors.Ink,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0),
-		Size = UDim2.fromOffset(8, 8),
-		ZIndex = 5,
-		Parent = ringFrame,
-	}, { UIUtil.corner(UDim.new(1, 0)) })
-	table.insert(rings, ringFrame)
-end
-local altarOrb: Frame = create("Frame", {
-	BackgroundColor3 = Color3.new(1, 1, 1),
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromScale(0.36, 0.36),
+	Position = UDim2.new(0.5, 0, 0, 99),
+	Size = UDim2.fromOffset(190, 190),
 	ZIndex = 6,
-	Parent = altar,
-}, {
-	UIUtil.corner(UDim.new(1, 0)),
-	create("UIGradient", { Color = ColorSequence.new(Colors.StardustGlow, Color3.fromRGB(196, 150, 255)), Rotation = 45 }),
 })
-Widgets.sparkle(altarOrb, 0.6, Color3.new(1, 1, 1), 7)
-local altarScale = create("UIScale", { Parent = altarOrb })
+local altarScale = create("UIScale", { Parent = altar })
 
 -- Balance
 local balanceRow: Frame = create("Frame", {
@@ -503,7 +463,7 @@ roll = function(count: number, cost: number)
 	rolling = true
 	render()
 	-- Anticipation while waiting for the server.
-	altarScale.Scale = 1.25
+	altarScale.Scale = 1.08
 	UIUtil.tween(altarScale, Theme.Motion.Pop, { Scale = 1 })
 
 	local response = Net.invoke("RequestGachaRoll", { count = count }, ROLL_TIMEOUT)
@@ -592,13 +552,10 @@ panel.Opened:Connect(render)
 
 -- Slow altar rotation while open.
 task.spawn(function()
-	local speeds = { 12, -20, 32 }
 	while true do
 		local dt = task.wait()
-		if panel:IsOpen() then
-			for i, ringFrame in rings do
-				ringFrame.Rotation = (ringFrame.Rotation + dt * speeds[i]) % 360
-			end
+		if panel:IsOpen() and not Settings.reducedMotion() then
+			altar.Rotation = (altar.Rotation + dt * 12) % 360
 		end
 	end
 end)

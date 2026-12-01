@@ -7,7 +7,7 @@
 	  - Hero banner: "DÉCLENCHER UNE PLUIE DE MÉTÉORES" for the whole server,
 	    animated falling meteors, server weather queue count, price button.
 	  - PASSES PERMANENTS: four clear cards (Chance x2, VIP Gardien Doré,
-	    Auto-Roll, Sac +50) with drawn icons, owned state ("Possédé").
+	    Auto-Roll, Sac +50) with illustrated icons, owned state ("Possédé").
 	  - BOOSTS & STARDUST: compact cards for the other server weathers and the
 	    Stardust pouches.
 
@@ -39,6 +39,7 @@ local Toast = require(Modules:WaitForChild("Toast"))
 local Net = require(Modules:WaitForChild("Net"))
 local Settings = require(Modules:WaitForChild("Settings"))
 local Ornate = require(Modules:WaitForChild("Ornate"))
+local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local O = Ornate.Colors
@@ -55,15 +56,15 @@ local PASS_ORDER = { "DoubleLuck", "VIPGolden", "AutoRollGacha", "ExtraStorage50
 local SMALL_ORDER = { "ServerAuroraBorealis", "ServerBloodMoon", "StardustPouchSmall", "StardustPouchLarge" }
 local HERO_KEY = "ServerMeteorShower"
 
-local SHORT: { [string]: { name: string, line: string, accent: Color3 } } = {
-	DoubleLuck = { name = "Chance x2", line = "Double ta chance à chaque capture et chaque voeu.", accent = Color3.fromRGB(140, 236, 170) },
-	VIPGolden = { name = "VIP Gardien Doré", line = "Titre doré, chance x1,25 et +25 places dans le sac.", accent = Color3.fromRGB(255, 210, 120) },
-	AutoRollGacha = { name = "Auto-Roll", line = "Les voeux s'enchaînent tout seuls à l'Observatoire.", accent = Color3.fromRGB(170, 150, 255) },
-	ExtraStorage50 = { name = "Sac +50", line = "50 places en plus pour garder tes plus belles étoiles.", accent = Color3.fromRGB(110, 226, 255) },
-	ServerAuroraBorealis = { name = "Aurore Boréale", line = "Mutations + au serveur\n1 voeu offert", accent = Color3.fromRGB(110, 236, 210) },
-	ServerBloodMoon = { name = "Lune de Sang", line = "Chance x2,5 au serveur\n2 voeux offerts", accent = Color3.fromRGB(255, 90, 110) },
-	StardustPouchSmall = { name = "Bourse 1 500", line = "+1 500 Stardust", accent = Color3.fromRGB(255, 214, 128) },
-	StardustPouchLarge = { name = "Coffre 5 000", line = "+5 000 Stardust", accent = Color3.fromRGB(255, 190, 90) },
+local SHORT: { [string]: { name: string, line: string, accent: Color3, icon: string } } = {
+	DoubleLuck = { name = "Chance x2", line = "Double ta chance à chaque capture et chaque voeu.", accent = Color3.fromRGB(140, 236, 170), icon = "PassDoubleLuck" },
+	VIPGolden = { name = "VIP Gardien Doré", line = "Titre doré, chance x1,25 et +25 places dans le sac.", accent = Color3.fromRGB(255, 210, 120), icon = "Crown" },
+	AutoRollGacha = { name = "Auto-Roll", line = "Les voeux s'enchaînent tout seuls à l'Observatoire.", accent = Color3.fromRGB(170, 150, 255), icon = "PassAutoRoll" },
+	ExtraStorage50 = { name = "Sac +50", line = "50 places en plus pour garder tes plus belles étoiles.", accent = Color3.fromRGB(110, 226, 255), icon = "PassStorage" },
+	ServerAuroraBorealis = { name = "Aurore Boréale", line = "Mutations + au serveur\n1 voeu offert", accent = Color3.fromRGB(110, 236, 210), icon = "Aurora" },
+	ServerBloodMoon = { name = "Lune de Sang", line = "Chance x2,5 au serveur\n2 voeux offerts", accent = Color3.fromRGB(255, 90, 110), icon = "BloodMoon" },
+	StardustPouchSmall = { name = "Bourse 1 500", line = "+1 500 Stardust", accent = Color3.fromRGB(255, 214, 128), icon = "PouchSmall" },
+	StardustPouchLarge = { name = "Coffre 5 000", line = "+5 000 Stardust", accent = Color3.fromRGB(255, 190, 90), icon = "PouchLarge" },
 }
 
 -- ============================================================================
@@ -229,10 +230,16 @@ for i = 1, 9 do
 	local _ = i
 end
 
+Icons.new(hero, "MeteorShower", {
+	AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0, 18, 0.5, 0),
+	Size = UDim2.fromOffset(72, 72),
+	ZIndex = 6,
+})
 create("TextLabel", {
 	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(28, 18),
-	Size = UDim2.new(0.68, 0, 0, 36),
+	Position = UDim2.fromOffset(104, 18),
+	Size = UDim2.new(1, -338, 0, 36),
 	FontFace = F.Title,
 	Text = "DÉCLENCHER UNE PLUIE DE MÉTÉORES",
 	TextColor3 = Color3.fromRGB(255, 236, 200),
@@ -243,8 +250,8 @@ create("TextLabel", {
 }, { create("UIStroke", { Color = O.NightDeep, Thickness = 1.5, Transparency = 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual }) })
 create("TextLabel", {
 	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(28, 58),
-	Size = UDim2.new(0.62, 0, 0, 42),
+	Position = UDim2.fromOffset(104, 58),
+	Size = UDim2.new(1, -338, 0, 42),
 	FontFace = F.Serif,
 	Text = "Une pluie d'étoiles pour TOUT le serveur : plus d'apparitions, plus de chance. Et un voeu offert pour toi.",
 	TextColor3 = O.Ink,
@@ -257,8 +264,8 @@ create("TextLabel", {
 })
 local queueLabel: TextLabel = create("TextLabel", {
 	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(28, 104),
-	Size = UDim2.new(0.6, 0, 0, 20),
+	Position = UDim2.fromOffset(104, 104),
+	Size = UDim2.new(1, -338, 0, 20),
 	FontFace = F.SerifBold,
 	Text = "",
 	TextColor3 = Color3.fromRGB(255, 200, 150),
@@ -289,123 +296,6 @@ local passRow: Frame = create("Frame", {
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}),
 })
-
--- Drawn icons -------------------------------------------------------------
-
-local function luckIcon(parent: Instance, color: Color3)
-	local s = Ornate.star(parent, 54, color, 0, 7)
-	s.Position = UDim2.fromScale(0.36, 0.5)
-	create("TextLabel", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.fromScale(0.52, 0.55),
-		Size = UDim2.fromOffset(40, 34),
-		FontFace = F.Title,
-		Text = "x2",
-		TextColor3 = O.Ink,
-		TextSize = 30,
-		ZIndex = 8,
-		Parent = parent,
-	})
-end
-
-local function crownIcon(parent: Instance, color: Color3)
-	create("Frame", {
-		BackgroundColor3 = color,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0.58),
-		Size = UDim2.fromOffset(52, 12),
-		ZIndex = 7,
-		Parent = parent,
-	}, { UIUtil.corner(UDim.new(0, 3)) })
-	for i, x in { -18, 0, 18 } do
-		create("Frame", {
-			BackgroundColor3 = color,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, x, 0.5, if i == 2 then -8 else -2),
-			Size = UDim2.fromOffset(16, 16),
-			Rotation = 45,
-			ZIndex = 7,
-			Parent = parent,
-		})
-		create("Frame", {
-			BackgroundColor3 = Color3.new(1, 1, 1),
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, x, 0.5, if i == 2 then -20 else -14),
-			Size = UDim2.fromOffset(7, 7),
-			ZIndex = 8,
-			Parent = parent,
-		}, { UIUtil.corner(UDim.new(1, 0)) })
-	end
-end
-
-local function loopIcon(parent: Instance, color: Color3)
-	create("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(50, 50),
-		ZIndex = 7,
-		Parent = parent,
-	}, {
-		UIUtil.corner(UDim.new(1, 0)),
-		create("UIStroke", { Color = color, Thickness = 5 }, {
-			create("UIGradient", {
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0),
-					NumberSequenceKeypoint.new(0.8, 0),
-					NumberSequenceKeypoint.new(0.85, 1),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Rotation = 45,
-			}),
-		}),
-	})
-	create("Frame", {
-		BackgroundColor3 = color,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 20, 0.5, -16),
-		Size = UDim2.fromOffset(13, 13),
-		Rotation = 20,
-		ZIndex = 8,
-		Parent = parent,
-	})
-	local s = Ornate.star(parent, 26, Color3.new(1, 1, 1), 0, 8)
-	s.Position = UDim2.fromScale(0.5, 0.5)
-end
-
-local function bagIcon(parent: Instance, color: Color3)
-	create("Frame", {
-		BackgroundColor3 = color:Lerp(O.NightDeep, 0.35),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.5, 6),
-		Size = UDim2.fromOffset(54, 46),
-		ZIndex = 7,
-		Parent = parent,
-	}, { UIUtil.corner(UDim.new(0, 14)), create("UIStroke", { Color = color, Thickness = 2.5 }) })
-	create("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 0.5, -14),
-		Size = UDim2.fromOffset(24, 16),
-		ZIndex = 7,
-		Parent = parent,
-	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = color, Thickness = 3 }) })
-	create("TextLabel", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.5, 8),
-		Size = UDim2.fromOffset(54, 30),
-		FontFace = F.Title,
-		Text = "+50",
-		TextColor3 = O.Ink,
-		TextSize = 22,
-		ZIndex = 8,
-		Parent = parent,
-	})
-end
-
-local ICONS = { DoubleLuck = luckIcon, VIPGolden = crownIcon, AutoRollGacha = loopIcon, ExtraStorage50 = bagIcon }
 
 type PassCard = { key: string, frame: Frame, ownedTag: TextLabel, button: TextButton, stroke: UIStroke }
 local passCards: { PassCard } = {}
@@ -450,7 +340,12 @@ for order, key in PASS_ORDER do
 			UIUtil.corner(UDim.new(1, 0)),
 			create("UIGradient", { Transparency = NumberSequence.new(0.55, 1) }),
 		})
-		ICONS[key](iconHolder, info.accent)
+		Icons.new(iconHolder, info.icon, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(76, 76),
+			ZIndex = 7,
+		})
 		create("TextLabel", {
 			BackgroundTransparency = 1,
 			Position = UDim2.fromOffset(8, 92),
@@ -528,10 +423,16 @@ for order, key in SMALL_ORDER do
 			UIUtil.corner(UDim.new(0, 14)),
 			create("UIStroke", { Color = info.accent, Thickness = 1.5, Transparency = 0.25 }),
 		})
+		Icons.new(card, info.icon, {
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -10, 0, 18),
+			Size = UDim2.fromOffset(44, 44),
+			ZIndex = 6,
+		})
 		create("TextLabel", {
 			BackgroundTransparency = 1,
 			Position = UDim2.fromOffset(10, 8),
-			Size = UDim2.new(1, -20, 0, 28),
+			Size = UDim2.new(1, -68, 0, 28),
 			FontFace = F.Title,
 			Text = info.name,
 			TextColor3 = O.GoldBright,
@@ -543,7 +444,7 @@ for order, key in SMALL_ORDER do
 		create("TextLabel", {
 			BackgroundTransparency = 1,
 			Position = UDim2.fromOffset(10, 40),
-			Size = UDim2.new(1, -20, 0, 34),
+			Size = UDim2.new(1, -68, 0, 34),
 			FontFace = F.Serif,
 			Text = info.line,
 			TextColor3 = O.InkSoft,

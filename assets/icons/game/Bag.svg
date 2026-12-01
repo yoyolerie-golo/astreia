@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 256 256">
+<defs>
+<path id="sp" d="M0,-100C10,-34 34,-10 100,0C34,10 10,34 0,100C-10,34 -34,10 -100,0C-34,-10 -10,-34 0,-100Z"/>
+<linearGradient id="iv" gradientUnits="userSpaceOnUse" x1="0" y1="24" x2="0" y2="236"><stop offset="0" stop-color="#F6E7C8"/><stop offset="0.5" stop-color="#F6E7C8"/><stop offset="1" stop-color="#EBCF9E"/></linearGradient>
+<filter id="glow" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur in="SourceAlpha" stdDeviation="6" result="b"/><feFlood flood-color="#FFF4DC"/><feComposite in2="b" operator="in"/></filter>
+</defs>
+<path fill="none" stroke="#8A4F48" stroke-width="16" stroke-linecap="round" d="M84,96 C84,42 172,42 172,96"/><path fill="#A9675A" d="M34,110 C34,96 44,86 58,86 H198 C212,86 222,96 222,110 V180 C222,210 200,232 170,232 H86 C56,232 34,210 34,180Z"/><path fill="#8A4F48" d="M190,86 H198 C212,86 222,96 222,110 V180 C222,210 200,232 170,232 H160 C184,224 196,204 196,180 V110 C196,100 194,92 190,86Z"/><path fill="#C98A72" d="M40,104 C40,92 48,84 60,84 H196 C208,84 216,92 216,104 V132 C216,160 178,178 128,178 C78,178 40,160 40,132Z"/><use xlink:href="#sp" transform="translate(128 170) scale(0.300)" fill="#F2C879"/><use xlink:href="#sp" transform="translate(212 40) scale(0.140)" fill="#F2C879"/>
+</svg>

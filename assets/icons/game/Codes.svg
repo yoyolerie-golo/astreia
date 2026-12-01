@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<defs><clipPath id="cdclip"><path d="M-84,-58H84A14,14 0 0 1 98,-44V-43A11,11 0 0 0 98,-21V-11A11,11 0 0 0 98,11V21A11,11 0 0 0 98,43V44A14,14 0 0 1 84,58H-84A14,14 0 0 1 -98,44V43A11,11 0 0 0 -98,21V11A11,11 0 0 0 -98,-11V-21A11,11 0 0 0 -98,-43V-44A14,14 0 0 1 -84,-58Z"/></clipPath></defs>
+<g transform="translate(124 142) rotate(-12)">
+<path d="M-84,-58H84A14,14 0 0 1 98,-44V-43A11,11 0 0 0 98,-21V-11A11,11 0 0 0 98,11V21A11,11 0 0 0 98,43V44A14,14 0 0 1 84,58H-84A14,14 0 0 1 -98,44V43A11,11 0 0 0 -98,21V11A11,11 0 0 0 -98,-11V-21A11,11 0 0 0 -98,-43V-44A14,14 0 0 1 -84,-58Z" transform="translate(0 9)" fill="#C9AE7E"/>
+<path d="M-84,-58H84A14,14 0 0 1 98,-44V-43A11,11 0 0 0 98,-21V-11A11,11 0 0 0 98,11V21A11,11 0 0 0 98,43V44A14,14 0 0 1 84,58H-84A14,14 0 0 1 -98,44V43A11,11 0 0 0 -98,21V11A11,11 0 0 0 -98,-11V-21A11,11 0 0 0 -98,-43V-44A14,14 0 0 1 -84,-58Z" fill="#F6E7C8"/>
+<g clip-path="url(#cdclip)">
+<rect x="-100" y="30" width="202" height="30" fill="#E9D3A8"/>
+<rect x="62" y="-60" width="40" height="120" fill="#A9675A"/>
+<rect x="62" y="-60" width="40" height="22" fill="#C98A72"/>
+<rect x="62" y="30" width="40" height="30" fill="#8A4F48"/>
+</g>
+<path d="M-60,-44V48" stroke="#C98A72" stroke-width="7" stroke-linecap="round" stroke-dasharray="10 13"/>
+<path d="M0,-1C.08,-.32 .32,-.08 1,0C.32,.08 .08,.32 0,1C-.08,.32 -.32,.08 -1,0C-.32,-.08 -.08,-.32 0,-1Z" transform="translate(2 -2) scale(42)" fill="#F2C879"/>
+<path d="M0,0L0,-1C.04,-.66 .12,-.43 .275,-.275Z" transform="translate(2 -2) scale(42) rotate(0)" fill="#E0A858"/>
+<path d="M0,0L0,-1C.04,-.66 .12,-.43 .275,-.275Z" transform="translate(2 -2) scale(42) rotate(90)" fill="#E0A858"/>
+<path d="M0,0L0,-1C.04,-.66 .12,-.43 .275,-.275Z" transform="translate(2 -2) scale(42) rotate(180)" fill="#E0A858"/>
+<path d="M0,0L0,-1C.04,-.66 .12,-.43 .275,-.275Z" transform="translate(2 -2) scale(42) rotate(270)" fill="#E0A858"/>
+</g>
+<path d="M0,-1C.08,-.32 .32,-.08 1,0C.32,.08 .08,.32 0,1C-.08,.32 -.32,.08 -1,0C-.32,-.08 -.08,-.32 0,-1Z" transform="translate(212 48) scale(17)" fill="#F6E7C8"/>
+</svg>

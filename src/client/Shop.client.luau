@@ -28,6 +28,7 @@ local Toast = require(Modules:WaitForChild("Toast"))
 local Net = require(Modules:WaitForChild("Net"))
 local Panel = require(Modules:WaitForChild("Panel"))
 local Widgets = require(Modules:WaitForChild("Widgets"))
+local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
@@ -179,137 +180,6 @@ local function equippedId(profile: Types.PlayerProfile?, cat: Category): string
 	return if cat == "Net" then profile.Equipment.EquippedNet else profile.Equipment.EquippedLantern
 end
 
--- Drawn icons ---------------------------------------------------------------
-
-local function drawNet(parent: Instance, color: Color3, z: number)
-	local holder: Frame = create("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(84, 84),
-		ZIndex = z,
-		Parent = parent,
-	})
-	-- Long wooden handle running down-left from the hoop rim
-	create("Frame", {
-		BackgroundColor3 = Color3.fromRGB(176, 132, 92),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromOffset(18, 47),
-		Size = UDim2.fromOffset(66, 5),
-		Rotation = 112.6,
-		ZIndex = z,
-		Parent = holder,
-	}, { UIUtil.corner(UDim.new(1, 0)) })
-	-- Net bag sagging under the hoop: a capsule whose top half (above the rim line) is faded out
-	local belowRim = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 1),
-		NumberSequenceKeypoint.new(0.31, 1),
-		NumberSequenceKeypoint.new(0.32, 0),
-		NumberSequenceKeypoint.new(1, 0),
-	})
-	create("Frame", {
-		BackgroundColor3 = color,
-		BackgroundTransparency = 0.72,
-		Position = UDim2.fromOffset(29, -10),
-		Size = UDim2.fromOffset(50, 80),
-		ZIndex = z,
-		Parent = holder,
-	}, {
-		UIUtil.corner(UDim.new(1, 0)),
-		create("UIGradient", { Rotation = 90, Transparency = belowRim }),
-		create("UIStroke", { Color = color, Thickness = 2, Transparency = 0.15 }, {
-			create("UIGradient", { Rotation = 90, Transparency = belowRim }),
-		}),
-	})
-	-- Mesh: strands down the bag and rings around it
-	for _, strand in { { 54, 50 }, { 41, 46 }, { 67, 46 } } do
-		create("Frame", {
-			BackgroundColor3 = color,
-			BackgroundTransparency = 0.5,
-			BorderSizePixel = 0,
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.fromOffset(strand[1], 18),
-			Size = UDim2.fromOffset(2, strand[2]),
-			ZIndex = z + 1,
-			Parent = holder,
-		})
-	end
-	for _, ring in { { 34, 46 }, { 53, 38 } } do
-		create("Frame", {
-			BackgroundTransparency = 1,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(54, ring[1]),
-			Size = UDim2.fromOffset(ring[2], 10),
-			ZIndex = z + 1,
-			Parent = holder,
-		}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = color, Thickness = 1.5, Transparency = 0.45 }) })
-	end
-	-- Hoop seen from slightly above, so it reads as a rim and not as a lens
-	create("Frame", {
-		BackgroundColor3 = color,
-		BackgroundTransparency = 0.85,
-		Position = UDim2.fromOffset(29, 7),
-		Size = UDim2.fromOffset(50, 16),
-		ZIndex = z + 2,
-		Parent = holder,
-	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = color, Thickness = 3.5 }) })
-end
-
-local function drawLantern(parent: Instance, color: Color3, z: number)
-	local holder: Frame = create("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(60, 84),
-		ZIndex = z,
-		Parent = parent,
-	})
-	-- Ring on top
-	create("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0),
-		Size = UDim2.fromOffset(20, 16),
-		ZIndex = z,
-		Parent = holder,
-	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = Colors.InkSoft, Thickness = 3 }) })
-	-- Cap
-	create("Frame", {
-		BackgroundColor3 = Color3.fromRGB(120, 90, 70),
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 14),
-		Size = UDim2.fromOffset(44, 10),
-		ZIndex = z + 1,
-		Parent = holder,
-	}, { UIUtil.corner(UDim.new(0, 4)) })
-	-- Glass body with a glow
-	create("Frame", {
-		BackgroundColor3 = color,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 24),
-		Size = UDim2.fromOffset(40, 48),
-		ZIndex = z,
-		Parent = holder,
-	}, {
-		UIUtil.corner(UDim.new(0, 10)),
-		create("UIGradient", {
-			Color = ColorSequence.new(Color3.new(1, 1, 1), color),
-			Transparency = NumberSequence.new(0, 0.25),
-			Rotation = 90,
-		}),
-		create("UIStroke", { Color = Color3.fromRGB(120, 90, 70), Thickness = 3 }),
-	})
-	-- Base
-	create("Frame", {
-		BackgroundColor3 = Color3.fromRGB(120, 90, 70),
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 72),
-		Size = UDim2.fromOffset(48, 9),
-		ZIndex = z + 1,
-		Parent = holder,
-	}, { UIUtil.corner(UDim.new(0, 4)) })
-end
-
 -- ============================================================================
 -- Actions
 -- ============================================================================
@@ -441,19 +311,12 @@ local function makeCard(item: Types.EquipmentConfig, current: Types.EquipmentCon
 	local tierChip = Widgets.chip(card, "Rang " .. (TIER_NAMES[item.Tier] or tostring(item.Tier)), item.Color, 0, 7)
 	tierChip.Position = UDim2.fromOffset(10, 10)
 
-	-- Icon
-	local iconBox: Frame = create("Frame", {
-		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, 34),
-		Size = UDim2.new(1, 0, 0, 92),
+	Icons.new(card, item.Category .. string.sub(item.Id, 1, -#item.Category - 1), {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0, 80),
+		Size = UDim2.fromOffset(88, 88),
 		ZIndex = 6,
-		Parent = card,
 	})
-	if item.Category == "Net" then
-		drawNet(iconBox, item.Color, 6)
-	else
-		drawLantern(iconBox, item.Color, 6)
-	end
 
 	UIUtil.label({
 		Text = item.DisplayName,

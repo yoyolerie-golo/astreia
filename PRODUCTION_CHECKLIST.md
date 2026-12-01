@@ -25,6 +25,14 @@ En place locale non publiée, tous les DataStores basculent automatiquement en *
 
 ---
 
+## 1 bis. Icônes illustrées du jeu
+
+42 icônes au style « conte fantastique » (sources `assets/icons/game/<Clé>.svg`, rendu PNG 256x256), envoyées sur Roblox. Les identifiants sont dans `src/client/Modules/Icons.luau` ; toute icône du jeu passe par `Icons.new(parent, "<Clé>")`.
+
+Pour changer une icône : modifier le SVG, le rendre (`rsvg-convert -w 256 -h 256`), envoyer le PNG, remplacer son identifiant dans `Icons.luau`.
+
+Les 9 icônes de la page Roblox (`assets/icons/<Clé>.png`, 512x512) sont redessinées dans le même style mais **pas encore envoyées** sur les passes et produits.
+
 ## 2. IDs à remplir dans `src/shared/Config.luau`
 
 ### A. Gamepasses (`Config.Gamepasses` — 4 IDs renseignés)

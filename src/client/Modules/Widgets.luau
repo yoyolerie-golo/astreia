@@ -4,7 +4,7 @@
 		Widgets.starOrb(parent, star, size, { silhouette = true })
 		Widgets.button({ text, color, size, ... })  -> TextButton (call UIUtil.bindButton)
 		Widgets.chip(parent, text, color)
-		Widgets.stardustTag(parent, amount)      -- gold orb + number, for prices
+		Widgets.stardustTag(parent, amount)      -- Stardust icon + number, for prices
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local Theme = require(script.Parent.Theme)
 local UIUtil = require(script.Parent.UIUtil)
+local Icons = require(script.Parent.Icons)
 
 local create = UIUtil.create
 local Colors = Theme.Colors
@@ -313,17 +314,12 @@ function Widgets.stardustTag(parent: Instance, amount: number, textSize: number?
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
 	})
-	local orbSize = math.floor((textSize or 16) * 0.8)
-	create("Frame", {
+	local iconSize = textSize or 16
+	Icons.new(row, "Stardust", {
 		Name = "Orb",
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		Size = UDim2.fromOffset(orbSize, orbSize),
+		Size = UDim2.fromOffset(iconSize, iconSize),
 		LayoutOrder = 1,
 		ZIndex = zi,
-		Parent = row,
-	}, {
-		UIUtil.corner(UDim.new(1, 0)),
-		create("UIGradient", { Color = ColorSequence.new(Colors.StardustGlow, Colors.Stardust), Rotation = 45 }),
 	})
 	create("TextLabel", {
 		Name = "Amount",

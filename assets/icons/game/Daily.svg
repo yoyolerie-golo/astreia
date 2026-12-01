@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<defs></defs>
+<g transform="translate(4 6)">
+<path d="M158,140L200,128V206L158,218Z" fill="#8A4F48" stroke="#8A4F48" stroke-width="8" stroke-linejoin="round"/>
+<rect x="42" y="136" width="120" height="86" rx="12" fill="#A9675A"/>
+<rect x="42" y="136" width="120" height="12" fill="#8A4F48" opacity="0.5"/>
+<rect x="91" y="136" width="24" height="86" fill="#F2C879"/><rect x="103" y="136" width="12" height="86" fill="#E0A858"/>
+<path d="M172,136.6L188,132V210.4L172,215Z" fill="#B9833F"/>
+<path d="M34,104L76,92H208L166,104Z" fill="#F6E7C8" stroke="#F6E7C8" stroke-width="8" stroke-linejoin="round"/>
+<path d="M166,104L208,92V128L166,140Z" fill="#D9BC8A" stroke="#D9BC8A" stroke-width="8" stroke-linejoin="round"/>
+<rect x="30" y="100" width="140" height="40" rx="10" fill="#E9D3A8"/>
+<rect x="89" y="100" width="28" height="40" fill="#F2C879"/><rect x="103" y="100" width="14" height="40" fill="#E0A858"/>
+<path d="M180,100L196,95.4V131.4L180,136Z" fill="#B9833F"/>
+<path d="M89,104L131,92H159L117,104Z" fill="#E0A858"/>
+<path d="M124,90C100,48 50,40 50,72C50,100 96,102 124,90Z" fill="#F2C879"/>
+<path d="M124,90C102,68 76,64 72,76C68,90 98,94 124,90Z" fill="#E0A858"/>
+<path d="M126,90C150,48 200,40 200,72C200,100 154,102 126,90Z" fill="#E0A858"/>
+<path d="M126,90C148,68 174,64 178,76C182,90 152,94 126,90Z" fill="#B9833F"/>
+<path d="M0,-1C.08,-.32 .32,-.08 1,0C.32,.08 .08,.32 0,1C-.08,.32 -.32,.08 -1,0C-.32,-.08 -.08,-.32 0,-1Z" transform="translate(125 86) scale(36)" fill="#F6E7C8"/>
+<path d="M0,0L0,-1C.04,-.66 .12,-.43 .275,-.275Z" transform="translate(125 86) scale(36) rotate(0)" fill="#EBCF9E"/>
+<path d="M0,0L0,-1C.04,-.66 .12,-.43 .275,-.275Z" transform="translate(125 86) scale(36) rotate(90)" fill="#EBCF9E"/>
+<path d="M0,0L0,-1C.04,-.66 .12,-.43 .275,-.275Z" transform="translate(125 86) scale(36) rotate(180)" fill="#EBCF9E"/>
+<path d="M0,0L0,-1C.04,-.66 .12,-.43 .275,-.275Z" transform="translate(125 86) scale(36) rotate(270)" fill="#EBCF9E"/>
+<path d="M0,-1C.08,-.32 .32,-.08 1,0C.32,.08 .08,.32 0,1C-.08,.32 -.32,.08 -1,0C-.32,-.08 -.08,-.32 0,-1Z" transform="translate(212 46) scale(14)" fill="#F6E7C8"/>
+<path d="M0,-1C.08,-.32 .32,-.08 1,0C.32,.08 .08,.32 0,1C-.08,.32 -.32,.08 -1,0C-.32,-.08 -.08,-.32 0,-1Z" transform="translate(30 50) scale(9)" fill="#F2C879"/>
+</g></svg>

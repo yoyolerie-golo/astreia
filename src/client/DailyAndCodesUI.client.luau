@@ -19,6 +19,7 @@
 	The server stays authoritative; this script only displays and requests.
 ]]
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -38,6 +39,7 @@ local Toast = require(Modules:WaitForChild("Toast"))
 local Net = require(Modules:WaitForChild("Net"))
 local Settings = require(Modules:WaitForChild("Settings"))
 local Ornate = require(Modules:WaitForChild("Ornate"))
+local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local O = Ornate.Colors
@@ -180,6 +182,33 @@ local modal: Frame = create("Frame", {
 })
 local modalScale: UIScale = create("UIScale", { Parent = modal })
 
+local function addHeadingIcon(title: TextLabel, key: string, iconSize: number)
+	local group: Frame = create("Frame", {
+		BackgroundTransparency = 1,
+		AnchorPoint = title.AnchorPoint,
+		Position = title.Position,
+		Size = UDim2.fromOffset(0, title.Size.Y.Offset),
+		AutomaticSize = Enum.AutomaticSize.X,
+		ZIndex = title.ZIndex,
+		Parent = title.Parent,
+	}, {
+		create("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0, 8),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+	Icons.new(group, key, {
+		Size = UDim2.fromOffset(iconSize, iconSize),
+		ZIndex = title.ZIndex,
+	})
+	title.Size = UDim2.fromOffset(0, title.Size.Y.Offset)
+	title.AutomaticSize = Enum.AutomaticSize.X
+	title.LayoutOrder = 1
+	title.Parent = group
+end
+
 -- ============================================================================
 -- Daily frame
 -- ============================================================================
@@ -189,7 +218,7 @@ local daily = Ornate.frame({
 	Size = UDim2.new(1, 0, 0, DAILY_H),
 	Parent = modal,
 })
-Ornate.title(daily, "CONNEXION QUOTIDIENNE", 40, 22)
+addHeadingIcon(Ornate.title(daily, "CONNEXION QUOTIDIENNE", 40, 22), "Daily", 44)
 local closeButton = Ornate.closeButton(daily)
 
 local row: Frame = create("Frame", {
@@ -223,112 +252,12 @@ type Card = {
 	group: Frame,
 	stroke: UIStroke,
 	glow: Frame,
-	check: Frame,
+	check: ImageLabel,
 	status: TextLabel,
 	scale: UIScale,
 	big: boolean,
 }
 local cards: { Card } = {}
-
-local function checkMark(parent: Instance, z: number): Frame
-	local holder: Frame = create("Frame", {
-		Name = "Check",
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Size = UDim2.fromOffset(26, 26),
-		ZIndex = z,
-		Parent = parent,
-	})
-	create("Frame", {
-		BackgroundColor3 = O.GoldBright,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.32, 0.62),
-		Size = UDim2.fromOffset(11, 4),
-		Rotation = 45,
-		ZIndex = z,
-		Parent = holder,
-	}, { UIUtil.corner(UDim.new(1, 0)) })
-	create("Frame", {
-		BackgroundColor3 = O.GoldBright,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.6, 0.48),
-		Size = UDim2.fromOffset(22, 4),
-		Rotation = -55,
-		ZIndex = z,
-		Parent = holder,
-	}, { UIUtil.corner(UDim.new(1, 0)) })
-	return holder
-end
-
--- Star cluster icon (normal days) - more stars for bigger rewards.
-local function starIcon(parent: Instance, center: UDim2, amount: number, z: number)
-	local main = Ornate.star(parent, 46, Color3.fromRGB(236, 226, 255), 0, z)
-	main.Position = center
-	local extra = if amount >= 800 then 3 elseif amount >= 400 then 2 else 1
-	local offsets = { Vector2.new(-20, -14), Vector2.new(20, 12), Vector2.new(18, -16) }
-	for i = 1, extra do
-		local s = Ornate.star(parent, 16, Color3.fromRGB(200, 220, 255), 0, z)
-		s.Position = center + UDim2.fromOffset(offsets[i].X, offsets[i].Y)
-	end
-end
-
--- Day 7: winged crest (halo ring, two wings, crown points, central star).
-local function crestIcon(parent: Instance, center: UDim2, z: number)
-	local holder: Frame = create("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = center,
-		Size = UDim2.fromOffset(96, 72),
-		ZIndex = z,
-		Parent = parent,
-	})
-	create("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.42),
-		Size = UDim2.fromOffset(50, 50),
-		ZIndex = z,
-		Parent = holder,
-	}, {
-		UIUtil.corner(UDim.new(1, 0)),
-		create("UIStroke", { Color = O.GoldBright, Thickness = 2, Transparency = 0.2 }),
-	})
-	for side = -1, 1, 2 do
-		for i = 0, 2 do
-			create("Frame", {
-				BackgroundColor3 = Color3.new(1, 1, 1),
-				AnchorPoint = Vector2.new(if side < 0 then 1 else 0, 0.5),
-				Position = UDim2.new(0.5, side * 6, 0.5, -4 + i * 9),
-				Size = UDim2.fromOffset(40 - i * 8, 13 - i * 2),
-				Rotation = side * (-28 + i * 16),
-				ZIndex = z,
-				Parent = holder,
-			}, {
-				UIUtil.corner(UDim.new(1, 0)),
-				create("UIGradient", {
-					Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(190, 226, 255)),
-					Transparency = NumberSequence.new({
-						NumberSequenceKeypoint.new(0, if side < 0 then 0.7 else 0.05),
-						NumberSequenceKeypoint.new(1, if side < 0 then 0.05 else 0.7),
-					}),
-				}),
-			})
-		end
-	end
-	for i = -1, 1 do
-		create("Frame", {
-			BackgroundColor3 = O.GoldBright,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, i * 9, 0.08, if i == 0 then -3 else 0),
-			Size = UDim2.fromOffset(7, 7),
-			Rotation = 45,
-			ZIndex = z,
-			Parent = holder,
-		})
-	end
-	local star = Ornate.star(holder, 34, Color3.fromRGB(255, 246, 220), 0, z + 1)
-	star.Position = UDim2.fromScale(0.5, 0.45)
-end
 
 local function makeCard(reward: any, index: number, x: number)
 	local day = reward.Day or index
@@ -422,7 +351,21 @@ local function makeCard(reward: any, index: number, x: number)
 	})
 
 	if big then
-		crestIcon(group, UDim2.new(0.5, 0, 0, 74), 6)
+		local crestViewport: Frame = create("Frame", {
+			BackgroundTransparency = 1,
+			ClipsDescendants = true,
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, 34),
+			Size = UDim2.fromOffset(96, 78),
+			ZIndex = 6,
+			Parent = group,
+		})
+		Icons.new(crestViewport, "Crest", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(96, 96),
+			ZIndex = 6,
+		})
 		create("TextLabel", {
 			BackgroundTransparency = 1,
 			Position = UDim2.new(0, 6, 0, 112),
@@ -436,13 +379,20 @@ local function makeCard(reward: any, index: number, x: number)
 			Parent = group,
 		})
 	else
-		starIcon(group, UDim2.new(0.5, 0, 0, 58), reward.RewardStardust or 0, 6)
+		local amount = reward.RewardStardust or 0
+		local size = if amount >= 800 then 52 elseif amount >= 400 then 50 else 48
+		Icons.new(group, "Stardust", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, 0, 0, 58),
+			Size = UDim2.fromOffset(size, size),
+			ZIndex = 6,
+		})
 		create("TextLabel", {
 			BackgroundTransparency = 1,
 			Position = UDim2.fromOffset(0, 84),
 			Size = UDim2.new(1, 0, 0, 20),
 			FontFace = F.SerifBold,
-			Text = UIUtil.formatNumber(reward.RewardStardust or 0),
+			Text = UIUtil.formatNumber(amount),
 			TextColor3 = O.GoldBright,
 			TextSize = 17,
 			ZIndex = 6,
@@ -477,8 +427,13 @@ local function makeCard(reward: any, index: number, x: number)
 	})
 
 	-- Check mark stays bright; claimed cards dim only their background.
-	local check = checkMark(button, 8)
-	check.Position = UDim2.new(1, -16, 0, if big then 46 else 40)
+	local check = Icons.new(button, "Check", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -2, 0, 4),
+		Size = UDim2.fromOffset(26, 26),
+		Visible = false,
+		ZIndex = 8,
+	})
 
 	-- Arch ornament on top of each card
 	create("Frame", {
@@ -538,7 +493,8 @@ local codes = Ornate.frame({
 	Size = UDim2.new(1, 0, 0, CODES_H),
 	Parent = modal,
 })
-Ornate.heading(codes, "CODES PROMO", 26, 14)
+addHeadingIcon(Ornate.heading(codes, "CODES PROMO", 26, 14), "Codes", 36)
+local codesStroke = codes:FindFirstChildOfClass("UIStroke") :: UIStroke
 
 local boxHolder: Frame = create("Frame", {
 	Name = "BoxHolder",
@@ -561,6 +517,7 @@ local codeBox: TextBox = create("TextBox", {
 	Position = UDim2.fromOffset(18, 0),
 	Size = UDim2.new(1, -36, 1, 0),
 	ClearTextOnFocus = false,
+	Selectable = true,
 	FontFace = F.Serif,
 	PlaceholderText = "Entre ton code ici...",
 	PlaceholderColor3 = O.InkMuted,
@@ -729,7 +686,7 @@ local function cardCenter(card: Card): Vector2
 end
 
 -- ============================================================================
--- Day 7 mini-cinematic: wings unfold, golden beam on the player, title banner
+-- Day 7 mini-cinematic: crest reveal, golden beam on the player, title banner
 -- ============================================================================
 
 local close: () -> () -- assigned in Open / close below
@@ -791,26 +748,14 @@ local function playDay7Cinematic(boostText: string)
 	end
 	local raysScale: UIScale = create("UIScale", { Scale = 0, Parent = rays })
 
-	local crestHolder: Frame = create("Frame", {
-		BackgroundTransparency = 1,
+	local crest = Icons.new(stage, "Crest", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.36),
-		Size = UDim2.fromOffset(96, 72),
-		Parent = stage,
+		Size = UDim2.fromOffset(96, 96),
+		ImageTransparency = 1,
+		ZIndex = 3,
 	})
-	local crestScale: UIScale = create("UIScale", { Scale = 0, Parent = crestHolder })
-	crestIcon(crestHolder, UDim2.fromScale(0.5, 0.5), 3)
-	-- Fold the wings, then unfold them
-	local wings = {}
-	for _, d in crestHolder:GetDescendants() do
-		if d:IsA("Frame") and d.Rotation ~= 0 and math.abs(d.Rotation) ~= 45 then
-			table.insert(wings, { frame = d, rotation = d.Rotation, size = d.Size })
-			if not reduced then
-				d.Rotation = 0
-				d.Size = UDim2.fromOffset(4, d.Size.Y.Offset)
-			end
-		end
-	end
+	local crestScale: UIScale = create("UIScale", { Scale = 0, Parent = crest })
 
 	local title = Ornate.title(stage, "GARDIEN DE L'AUBE", 58, 0, 5)
 	title.Position = UDim2.new(0.5, 0, 0.58, 0)
@@ -871,11 +816,7 @@ local function playDay7Cinematic(boostText: string)
 	UIUtil.tween(veil, TweenInfo.new(0.4), { BackgroundTransparency = 0.25 })
 	UIUtil.tween(raysScale, TweenInfo.new(0.8, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Scale = 1 })
 	UIUtil.tween(crestScale, TweenInfo.new(0.7, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 2.8 })
-	task.delay(if reduced then 0 else 0.45, function()
-		for _, w in wings do
-			UIUtil.tween(w.frame, TweenInfo.new(0.7, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Rotation = w.rotation, Size = w.size })
-		end
-	end)
+	UIUtil.tween(crest, TweenInfo.new(0.5), { ImageTransparency = 0 })
 	task.delay(0.6, function()
 		UIUtil.tween(title, TweenInfo.new(0.6), { TextTransparency = 0 })
 		UIUtil.tween(subtitle, TweenInfo.new(0.6), { TextTransparency = 0.1 })
@@ -1048,8 +989,34 @@ local function setBlur(on: boolean)
 end
 
 
-local function open()
-	if isOpen or UIBus.IsFocused() then
+local function focusCodesSection()
+	codesStroke.Color = O.Gold
+	codesStroke.Thickness = 2.5
+	UIUtil.tween(codesStroke, TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, 0, true), {
+		Color = O.GoldBright,
+		Thickness = 3.5,
+	})
+	task.defer(function()
+		if not isOpen or UIBus.IsFocused() then
+			return
+		end
+		local input = UserInputService.PreferredInput
+		if input == Enum.PreferredInput.KeyboardAndMouse and not UserInputService.TouchEnabled then
+			codeBox:CaptureFocus()
+		elseif input == Enum.PreferredInput.Gamepad then
+			GuiService.SelectedObject = codeBox
+		end
+	end)
+end
+
+local function open(focusCodes: boolean?)
+	if UIBus.IsFocused() then
+		return
+	end
+	if isOpen then
+		if focusCodes then
+			focusCodesSection()
+		end
 		return
 	end
 	-- Close the other panels first: our own CloseAllPanels listener ignores it while closed.
@@ -1079,6 +1046,9 @@ local function open()
 				UIUtil.tween(card.scale, Theme.Motion.Pop, { Scale = 1 })
 			end)
 		end
+	end
+	if focusCodes then
+		focusCodesSection()
 	end
 	task.spawn(fetchState)
 end
@@ -1143,9 +1113,9 @@ row.ChildAdded:Connect(function()
 	task.defer(wireCards)
 end)
 
-UIBus.OpenPanel:Connect(function(name)
+UIBus.OpenPanel:Connect(function(name, intent: "Codes"?)
 	if name == PANEL_NAME then
-		open()
+		open(intent == "Codes")
 	end
 end)
 UIBus.TogglePanel:Connect(function(name)
