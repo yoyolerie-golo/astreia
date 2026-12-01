@@ -154,12 +154,12 @@ Autres rendus notés : icônes du menu latéral (Sac en bourse, Atelier en lante
 
 ### Nouveaux constats
 
-- **Mini-jeu de capture** : fonctionne (invite `E`, barre, vies). Note 8 : fenêtre restée dans l'ancien style plat. « LéGENDAIRE » (accent en minuscule) est corrigé. Capture : [`catch_minigame_native.jpg`](shots/v2/catch_minigame_native.jpg).
+- **Mini-jeu de capture** : fonctionne (invite `E`, barre, vies). Fenêtre passée au style orné, zone et comète mises en valeur, « LéGENDAIRE » (accent en minuscule) corrigé. Note 9. Captures : [`catch_minigame_native.jpg`](shots/v2/catch_minigame_native.jpg) (avant), [`catch_minigame_final.jpg`](shots/v2/catch_minigame_final.jpg) (après).
 - **Vœux x10** : fonctionne de bout en bout (débit 900, remboursement des doublons, grille).
 - **Téléphone** (735 x 413) : les fenêtres débordaient en bas de l'écran et passaient sous le menu latéral ; les étiquettes 3D étaient géantes. Corrigé : fenêtres 9, HUD 8 (les étiquettes du monde passent encore derrière la carte météo quand on regarde le Puits). Captures : [`phone_v1_sheet.jpg`](shots/v2/phone_v1_sheet.jpg) (avant), [`phone_v2_sheet.jpg`](shots/v2/phone_v2_sheet.jpg) (après).
 - **Téléphone, menu latéral** : ses 7 boutons couvrent une partie du bouton de saut de Roblox. Non corrigé : demande une autre disposition du menu.
 - **Annonce serveur pendant un tirage** : la bannière « MUTATION CÉLESTE » et les toasts s'affichaient pendant la révélation et dévoilaient le résultat. Corrigé côté client : ils attendent la fin de la révélation.
-- **Illustration des étoiles communes** sur la carte de résultat : trois disques blancs sans détail (Luciole du Crépuscule, Éclat d'Aube). Non corrigé.
+- **Illustration des étoiles communes** : trois disques blancs sans détail sur la carte de résultat (parties Neon pâles surexposées dans le `ViewportFrame`). Corrigé dans `Widgets.starPortrait`. Note 9. Capture : [`portraits_final.jpg`](shots/v2/portraits_final.jpg).
 - **Texte du serveur sans accent** : « Puits a Etoiles » sur l'étiquette du Puits (`WishingWell.server.luau`). Non corrigé : fichier serveur.
 
 ### Non couvert

@@ -32,9 +32,11 @@ local Theme = require(script.Parent.Theme)
 local UIUtil = require(script.Parent.UIUtil)
 local Audio = require(script.Parent.Audio)
 local Settings = require(script.Parent.Settings)
+local Ornate = require(script.Parent.Ornate)
 
 local create = UIUtil.create
 local Colors = Theme.Colors
+local O = Ornate.Colors
 
 local STRIKE_ACTION = "AstreiaCatchStrike"
 local CANCEL_ACTION = "AstreiaCatchCancel"
@@ -46,8 +48,8 @@ local SEAL_SAFETY = 0.12 -- extra margin over minDuration
 local MISS_ACCURACY_PENALTY = 0.12
 local PERFECT_CORE_RATIO = 0.35
 
-local PANEL_SIZE = Vector2.new(580, 168)
-local TRACK_SIZE = Vector2.new(520, 36)
+local PANEL_SIZE = Vector2.new(600, 186)
+local TRACK_SIZE = Vector2.new(532, 40)
 local TRAIL_LENGTH = 5
 
 export type Outcome = "Success" | "Fail" | "Timeout" | "Cancelled"
@@ -191,43 +193,53 @@ function CatchBar._build(self: CatchBar)
 		}),
 	})
 
-	local wrapper, face = UIUtil.glassPanel({
+	-- Ornate chrome (same kit as Modules/Panel): night-blue glass, double gold border, corner stars.
+	local wrapper: Frame = create("Frame", {
 		Name = "Panel",
+		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -110),
 		Size = UDim2.fromOffset(PANEL_SIZE.X, PANEL_SIZE.Y),
 		ZIndex = 41,
 		Parent = root,
 	})
+	local face = Ornate.frame({ Name = "Face", Size = UDim2.fromScale(1, 1), ZIndex = 41, Parent = wrapper })
 	ui.wrapper = wrapper
 	ui.face = face
 	ui.panelScale = create("UIScale", { Scale = 0.85, Parent = wrapper })
-	local stroke = face:FindFirstChildOfClass("UIStroke")
-	if stroke then
-		stroke.Color = p.rarityColor
-		stroke.Transparency = 0.15
-	end
-	ui.panelStroke = stroke
+	ui.panelStroke = face:FindFirstChildOfClass("UIStroke")
 
-	-- Header: star name + rarity chip
+	-- Header: star name (serif, rarity colour) + rarity chip
 	ui.title = UIUtil.label({
 		Name = "StarName",
 		Text = p.starName,
-		FontFace = Theme.Fonts.Title,
-		TextSize = 24,
-		TextColor3 = Colors.Ink,
-		Position = UDim2.fromOffset(20, 10),
-		Size = UDim2.fromOffset(330, 30),
+		FontFace = Ornate.Fonts.Title,
+		TextSize = 27,
+		TextColor3 = Color3.new(1, 1, 1),
+		Position = UDim2.fromOffset(40, 14),
+		Size = UDim2.fromOffset(330, 32),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		ZIndex = 43,
 		Parent = face,
+	})
+	create("UIGradient", {
+		Color = ColorSequence.new(p.rarityColor:Lerp(Color3.new(1, 1, 1), 0.5), p.rarityColor),
+		Rotation = 90,
+		Parent = ui.title,
+	})
+	create("UIStroke", {
+		Color = O.NightDeep,
+		Thickness = 1.5,
+		Transparency = 0.4,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
+		Parent = ui.title,
 	})
 	create("TextLabel", {
 		Name = "RarityChip",
 		BackgroundColor3 = p.rarityColor,
 		BackgroundTransparency = 0.78,
 		AutomaticSize = Enum.AutomaticSize.X,
-		Position = UDim2.fromOffset(20, 42),
+		Position = UDim2.fromOffset(40, 48),
 		Size = UDim2.fromOffset(0, 20),
 		FontFace = Theme.Fonts.BodyBold,
 		Text = UIUtil.upperFrench(p.rarityName),
@@ -242,7 +254,7 @@ function CatchBar._build(self: CatchBar)
 		Name = "Lives",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -54, 0, 18),
+		Position = UDim2.new(1, -50, 0, 16),
 		Size = UDim2.fromOffset(120, 18),
 		ZIndex = 43,
 		Parent = face,
@@ -266,7 +278,7 @@ function CatchBar._build(self: CatchBar)
 		}, { UIUtil.corner(UDim.new(1, 0)) })
 		-- crescent bite
 		create("Frame", {
-			BackgroundColor3 = Colors.PanelTop,
+			BackgroundColor3 = O.NightSoft:Lerp(O.Night, 0.25), -- matches the Ornate face behind the moons
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.75, 0.35),
 			Size = UDim2.fromScale(0.7, 0.7),
@@ -276,22 +288,11 @@ function CatchBar._build(self: CatchBar)
 		table.insert(ui.lives, moon)
 	end
 
-	-- Close button (also: Q / Backspace)
-	local close: TextButton = create("TextButton", {
-		Name = "Close",
-		BackgroundColor3 = Colors.Panel,
-		BackgroundTransparency = 0.2,
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -12, 0, 12),
-		Size = UDim2.fromOffset(30, 30),
-		FontFace = Theme.Fonts.BodyBold,
-		Text = "X",
-		TextColor3 = Colors.InkSoft,
-		TextSize = 16,
-		AutoButtonColor = false,
-		ZIndex = 46,
-		Parent = face,
-	}, { UIUtil.corner(UDim.new(1, 0)), UIUtil.stroke(Colors.StrokeSoft, 0.3) })
+	-- Close button (also: Q / Backspace): the round gold Ornate one, sized for this compact window
+	local close: TextButton = Ornate.closeButton(face, 46)
+	close.Size = UDim2.fromOffset(34, 34)
+	close.Position = UDim2.new(1, -24, 0, 24)
+	close.TextSize = 18
 	UIUtil.bindButton(close, function()
 		self:Cancel()
 	end)
@@ -299,15 +300,15 @@ function CatchBar._build(self: CatchBar)
 	-- Track
 	local track: Frame = create("Frame", {
 		Name = "Track",
-		BackgroundColor3 = Colors.Shadow,
-		BackgroundTransparency = 0.25,
+		BackgroundColor3 = O.NightDeep,
+		BackgroundTransparency = 0.1,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 72),
+		Position = UDim2.new(0.5, 0, 0, 76),
 		Size = UDim2.fromOffset(TRACK_SIZE.X, TRACK_SIZE.Y),
 		ClipsDescendants = true,
 		ZIndex = 42,
 		Parent = face,
-	}, { UIUtil.corner(UDim.new(0, 12)), UIUtil.stroke(Colors.StrokeSoft, 0.4) })
+	}, { UIUtil.corner(UDim.new(0, 12)), create("UIStroke", { Color = O.GoldDeep, Thickness = 1, Transparency = 0.3 }) })
 	ui.track = track
 	ui.trackBase = track.Position
 
@@ -324,10 +325,10 @@ function CatchBar._build(self: CatchBar)
 		}, { UIUtil.corner(UDim.new(1, 0)) })
 	end
 
-	-- Target window
+	-- Target window ("la lueur"): glows in the rarity colour with a bright rim
 	local zone: Frame = create("Frame", {
 		Name = "Zone",
-		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundColor3 = p.rarityColor,
 		BackgroundTransparency = 0.15,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
@@ -337,20 +338,25 @@ function CatchBar._build(self: CatchBar)
 	}, {
 		UIUtil.corner(UDim.new(0, 10)),
 		create("UIGradient", {
-			Color = ColorSequence.new(p.starColor, p.starSecondaryColor),
 			Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0.75),
-				NumberSequenceKeypoint.new(0.5, 0.35),
-				NumberSequenceKeypoint.new(1, 0.75),
+				NumberSequenceKeypoint.new(0, 0.55),
+				NumberSequenceKeypoint.new(0.5, 0.05),
+				NumberSequenceKeypoint.new(1, 0.55),
 			}),
 		}),
 	})
 	ui.zone = zone
+	ui.zoneRim = create("UIStroke", {
+		Color = p.rarityColor:Lerp(Color3.new(1, 1, 1), 0.35),
+		Thickness = Theme.STROKE,
+		Transparency = 0.05,
+		Parent = zone,
+	})
 
 	ui.core = create("Frame", {
 		Name = "PerfectCore",
 		BackgroundColor3 = Color3.new(1, 1, 1),
-		BackgroundTransparency = 0.25,
+		BackgroundTransparency = 0.2,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromScale(PERFECT_CORE_RATIO, 0.7),
@@ -359,12 +365,12 @@ function CatchBar._build(self: CatchBar)
 	}, {
 		UIUtil.corner(UDim.new(0, 8)),
 		create("UIGradient", {
-			Color = ColorSequence.new(Color3.new(1, 1, 1), p.starSecondaryColor),
+			Color = ColorSequence.new(Color3.new(1, 1, 1), p.rarityColor:Lerp(Color3.new(1, 1, 1), 0.45)),
 			Rotation = 90,
 		}),
 	})
 
-	-- Comet trail + head
+	-- Comet: stardust wake, then a soft glow + short streak that point behind the head
 	ui.trail = {}
 	for i = 1, TRAIL_LENGTH do
 		table.insert(
@@ -372,21 +378,54 @@ function CatchBar._build(self: CatchBar)
 			create("Frame", {
 				Name = "Trail" .. i,
 				BackgroundColor3 = p.starSecondaryColor,
-				BackgroundTransparency = 0.45 + i * 0.1,
+				BackgroundTransparency = 0.3 + i * 0.12,
 				AnchorPoint = Vector2.new(0.5, 0.5),
 				Position = UDim2.fromScale(0, 0.5),
-				Size = UDim2.new(0, 6 - i * 0.6, 0.7 - i * 0.08, 0),
+				Size = UDim2.fromOffset(5 - i * 0.6, 5 - i * 0.6),
 				ZIndex = 45,
 				Parent = track,
 			}, { UIUtil.corner(UDim.new(1, 0)) })
 		)
 	end
+	ui.cometTail = create("Frame", {
+		Name = "CometTail",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0, 0.5),
+		Size = UDim2.fromOffset(84, 30),
+		ZIndex = 45,
+		Parent = track,
+	}, {
+		create("Frame", {
+			Name = "Glow",
+			BackgroundColor3 = p.starColor,
+			BackgroundTransparency = 0.6,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(30, 30),
+			ZIndex = 45,
+		}, { UIUtil.corner(UDim.new(1, 0)) }),
+		create("Frame", {
+			Name = "Streak",
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(42, 8),
+			ZIndex = 45,
+		}, {
+			UIUtil.corner(UDim.new(1, 0)),
+			create("UIGradient", {
+				Color = ColorSequence.new(p.starColor, Color3.new(1, 1, 1)),
+				Transparency = NumberSequence.new(1, 0.1),
+			}),
+		}),
+	})
 	ui.cursor = create("Frame", {
 		Name = "Comet",
 		BackgroundColor3 = Color3.new(1, 1, 1),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0, 0.5),
-		Size = UDim2.new(0, 6, 1, -6),
+		Size = UDim2.fromOffset(14, 14),
 		ZIndex = 46,
 		Parent = track,
 	}, {
@@ -398,7 +437,7 @@ function CatchBar._build(self: CatchBar)
 	ui.feedback = UIUtil.label({
 		Name = "Feedback",
 		Text = "",
-		FontFace = Theme.Fonts.Title,
+		FontFace = Ornate.Fonts.Title,
 		TextSize = 26,
 		TextColor3 = Colors.Ink,
 		TextStrokeColor3 = Colors.Shadow,
@@ -418,7 +457,7 @@ function CatchBar._build(self: CatchBar)
 		Name = "Pips",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 118),
+		Position = UDim2.new(0.5, 0, 0, 130),
 		Size = UDim2.fromOffset(TRACK_SIZE.X, 18),
 		ZIndex = 43,
 		Parent = face,
@@ -434,33 +473,36 @@ function CatchBar._build(self: CatchBar)
 	for i = 1, t.requiredHits do
 		local pip = create("Frame", {
 			Name = "Pip" .. i,
-			BackgroundColor3 = Colors.InkMuted,
-			BackgroundTransparency = 0.5,
+			BackgroundColor3 = O.NightSoft,
+			BackgroundTransparency = 0.1,
 			Size = UDim2.fromOffset(14, 14),
 			Rotation = 45,
 			LayoutOrder = i,
 			ZIndex = 44,
 			Parent = pips,
-		}, { UIUtil.corner(UDim.new(0, 3)) })
+		}, { UIUtil.corner(UDim.new(0, 3)), create("UIStroke", { Color = O.GoldDeep, Thickness = 1, Transparency = 0.2 }) })
 		create("UIScale", { Parent = pip })
 		table.insert(ui.pips, pip)
 	end
 
-	-- Hint
+	-- Hint ("lueur" tinted like the glowing window)
 	local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 	local gamepad = UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled
+	local lueur = string.format('<font color="#%s">lueur</font>', p.rarityColor:Lerp(Color3.new(1, 1, 1), 0.2):ToHex())
 	ui.hint = UIUtil.label({
 		Name = "Hint",
 		Text = if touch
-			then "Touche l'écran quand la comète traverse la lueur"
-			elseif gamepad then "Appuie sur A quand la comète traverse la lueur"
-			else "Espace ou clic quand la comète traverse la lueur",
-		TextSize = 14,
-		TextColor3 = Colors.InkMuted,
+			then "Touche l'écran quand la comète traverse la " .. lueur
+			elseif gamepad then "Appuie sur A quand la comète traverse la " .. lueur
+			else "Espace ou clic quand la comète traverse la " .. lueur,
+		RichText = true,
+		FontFace = Theme.Fonts.Body,
+		TextSize = 16,
+		TextColor3 = O.Ink,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -8),
-		Size = UDim2.new(1, -40, 0, 16),
+		Position = UDim2.new(0.5, 0, 1, -14),
+		Size = UDim2.new(1, -120, 0, 20),
 		ZIndex = 43,
 		Parent = face,
 	})
@@ -474,36 +516,46 @@ function CatchBar._build(self: CatchBar)
 			TextColor3 = Colors.Luck,
 			TextXAlignment = Enum.TextXAlignment.Right,
 			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -16, 0, 44),
+			Position = UDim2.new(1, -26, 0, 48),
 			Size = UDim2.fromOffset(330, 16),
 			ZIndex = 43,
 			Parent = face,
 		})
 	end
 
-	-- Time remaining strip along the panel bottom edge
+	-- Time remaining: thin rail under the track (shrinks from both ends)
+	local timerRail = create("Frame", {
+		Name = "TimerRail",
+		BackgroundColor3 = O.NightDeep,
+		BackgroundTransparency = 0.2,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 76 + TRACK_SIZE.Y + 5),
+		Size = UDim2.fromOffset(TRACK_SIZE.X - 24, 3),
+		ZIndex = 43,
+		Parent = face,
+	}, { UIUtil.corner(UDim.new(1, 0)) })
 	ui.timer = create("Frame", {
 		Name = "Timer",
 		BackgroundColor3 = p.rarityColor,
-		BackgroundTransparency = 0.2,
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -1),
-		Size = UDim2.new(1, -28, 0, 3),
+		BackgroundTransparency = 0.1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1, 1),
 		ZIndex = 44,
-		Parent = face,
+		Parent = timerRail,
 	}, { UIUtil.corner(UDim.new(1, 0)) })
 
 	-- Sealing overlay (shown after the last hit)
 	ui.seal = UIUtil.label({
 		Name = "Seal",
-		Text = "La constellation se referme…",
-		FontFace = Theme.Fonts.Title,
+		Text = "La constellation se referme...",
+		FontFace = Ornate.Fonts.Title,
 		TextSize = 22,
 		TextColor3 = p.starSecondaryColor,
 		TextTransparency = 1,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 72),
+		Position = UDim2.new(0.5, 0, 0, 76),
 		Size = UDim2.fromOffset(TRACK_SIZE.X, TRACK_SIZE.Y),
 		ZIndex = 47,
 		Parent = face,
@@ -633,7 +685,7 @@ function CatchBar._strike(self: CatchBar)
 
 		if perfect then
 			self:_flashFeedback(
-				if s.perfectStreak >= 2 then string.format("Parfait ×%d !", s.perfectStreak) else "Parfait !",
+				if s.perfectStreak >= 2 then string.format("Parfait x%d !", s.perfectStreak) else "Parfait !",
 				Colors.StardustGlow
 			)
 			Audio.PlayUI("CatchPerfect", 1.25 + s.hits * 0.06 + math.min(s.perfectStreak, 4) * 0.04)
@@ -673,7 +725,7 @@ function CatchBar._strike(self: CatchBar)
 		Audio.PlayUI("CatchMiss")
 		if ui.panelStroke then
 			ui.panelStroke.Color = Colors.Danger
-			UIUtil.tween(ui.panelStroke, TweenInfo.new(0.5), { Color = self._params.rarityColor })
+			UIUtil.tween(ui.panelStroke, TweenInfo.new(0.5), { Color = O.Gold })
 		end
 
 		if s.lives <= 0 then
@@ -694,8 +746,14 @@ function CatchBar._beginSeal(self: CatchBar)
 
 	Audio.PlayUI("CatchSeal")
 	UIUtil.tween(ui.zone, TweenInfo.new(0.4), { BackgroundTransparency = 1 })
+	UIUtil.tween(ui.zoneRim, TweenInfo.new(0.4), { Transparency = 1 })
 	UIUtil.tween(ui.core, TweenInfo.new(0.4), { BackgroundTransparency = 1 })
 	UIUtil.tween(ui.cursor, TweenInfo.new(0.3), { BackgroundTransparency = 1 })
+	local headStroke = ui.cursor:FindFirstChildOfClass("UIStroke")
+	if headStroke then
+		UIUtil.tween(headStroke, TweenInfo.new(0.3), { Transparency = 1 })
+	end
+	ui.cometTail.Visible = false
 	for _, ghost in ui.trail do
 		ghost.Visible = false
 	end
@@ -787,6 +845,9 @@ function CatchBar._step(self: CatchBar, dt: number)
 		ui.zone.Position = UDim2.fromScale(s.zoneCenter, 0.5)
 		ui.zone.Size = UDim2.fromScale(s.zoneWidth, 1)
 		ui.cursor.Position = UDim2.fromScale(s.cursor, 0.5)
+		-- Tail streak points away from the direction of travel.
+		ui.cometTail.Position = ui.cursor.Position
+		ui.cometTail.Rotation = if s.cursorPhase < 1 then 0 else 180
 
 		-- Trail follows previous comet positions.
 		table.insert(s.trail, 1, s.cursor)
@@ -802,14 +863,15 @@ function CatchBar._step(self: CatchBar, dt: number)
 
 		-- The comet glows when inside the window.
 		local inside = math.abs(s.cursor - s.zoneCenter) <= half
-		ui.cursor.Size = UDim2.new(0, if inside then 9 else 6, 1, -6)
+		local headSize = if inside then 18 else 14
+		ui.cursor.Size = UDim2.fromOffset(headSize, headSize)
 	end
 
 	-- Time limit, measured on the server clock.
 	local deadline = p.serverStartTime + p.maxDuration - TIMEOUT_MARGIN
 	local remaining = deadline - p.now()
 	local total = math.max(0.1, p.maxDuration - TIMEOUT_MARGIN)
-	ui.timer.Size = UDim2.new(math.clamp(remaining / total, 0, 1), -28, 0, 3)
+	ui.timer.Size = UDim2.fromScale(math.clamp(remaining / total, 0, 1), 1)
 	if remaining <= 3 then
 		ui.timer.BackgroundColor3 = Colors.Danger
 	end
