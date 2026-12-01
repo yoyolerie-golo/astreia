@@ -3,6 +3,7 @@ local AssetService = game:GetService("AssetService")
 local AuraKit = require(script.Parent.Parent.AuraKit)
 local AuraMeshes = require(script.Parent.Parent.AuraMeshes)
 local Textures = require(script.Parent.Parent.AuraTextures)
+local Baked = require(script.Parent.Parent.AuroraWhaleClips)
 
 local ID = "AuroraWhale"
 local V, rgb = Vector3.new, Color3.fromRGB
@@ -20,14 +21,12 @@ local UNDERWATER = 1.11
 local SPLASH = 1.45
 local BODY_LENGTH = 16
 local CYCLE = TAU / 16
-local SUBMERGED = -14.6
 local STROKE = TAU / 4
-local FIN_STROKE = TAU / 6.8
 local RAD = math.pi / 180
 local GOLD = rgb(255, 244, 205)
 local STARLIGHT = rgb(255, 240, 196)
 -- The dive (show time 0 to UNDERWATER) is played over this many real seconds: time to rear, arch and salute.
-local PLUNGE = 2.3
+local PLUNGE = 3
 local GLIDE = TAU / 12
 local WAKE_TEXTURE = (Textures :: any).AuroraWhaleCurtain :: string?
 local VEIL_TEXTURE = (Textures :: any).AuroraWhaleVeil :: string?
@@ -221,9 +220,51 @@ local function waterPoint(plate: CFrame, heading: CFrame, x: number, z: number):
 	return plate.Position + delta - UP * (delta:Dot(normal) / normal.Y)
 end
 
+-- Her animation is authored in Blender (assets/blender/auras/aurora_whale_anim.py) and baked as poses.
+-- A frame: [1] the chest pivot (body lengths), then one rotation per bone, in the order of ANATOMY.
+type Clip = { { CFrame } }
+
+local function load(rows: { { number } }): Clip
+	local clip: Clip = table.create(#rows)
+	for i, row in rows do
+		local frame: { CFrame } = table.create(#ANATOMY)
+		frame[1] = CFrame.new(row[1], row[2], row[3], row[4], row[5], row[6], row[7])
+		for j = 2, #ANATOMY do
+			local k = 4 * j
+			frame[j] = CFrame.new(0, 0, 0, row[k], row[k + 1], row[k + 2], row[k + 3])
+		end
+		clip[i] = frame
+	end
+	return clip
+end
+
+local SWIM, DIVING, LEAPING = load(Baked.Swim), load(Baked.Dive), load(Baked.Leap)
+local CHEST_AT = ANATOMY[1].offset * BODY_LENGTH
+
+-- Writes the bones' rotations at `time` into `into` and returns the chest pivot.
+local function play(clip: Clip, time: number, loop: boolean, into: { CFrame }): CFrame
+	local at = math.max(time, 0) * Baked.rate
+	local i = math.floor(at)
+	local u = at - i
+	local count = #clip
+	local a = clip[if loop then i % count + 1 else math.min(i + 1, count)]
+	local b = clip[if loop then (i + 1) % count + 1 else math.min(i + 2, count)]
+	for j = 2, #a do
+		into[j] = a[j]:Lerp(b[j], u)
+	end
+	return a[1]:Lerp(b[1], u)
+end
+
+-- A chest pivot of a clip, placed in the world frame it was authored in; gives the pose of the middle of the body.
+local function staged(frame: CFrame, chest: CFrame): CFrame
+	return frame * (chest.Rotation + chest.Position * BODY_LENGTH) * CFrame.new(-CHEST_AT)
+end
+
 type Motion = {
 	time: number, pose: CFrame, floor: CFrame?, event: AuraKit.Signature, flare: number,
 	dive: CFrame, breach: CFrame, opacity: number, swimming: boolean,
+	real: number, -- seconds into the Grand Saut, -1 outside it
+	angles: { CFrame }, -- her bones during the Grand Saut
 }
 
 local function grandSaut(scene: AuraKit.Scene, ground: AuraKit.Ground, clock: AuraKit.Signature): Motion
@@ -231,10 +272,12 @@ local function grandSaut(scene: AuraKit.Scene, ground: AuraKit.Ground, clock: Au
 	local motion: Motion = {
 		time = 0, pose = CFrame.identity, floor = nil, event = event, flare = 0,
 		dive = CFrame.identity, breach = CFrame.identity, opacity = 1, swimming = true,
+		real = -1, angles = table.create(#ANATOMY, CFrame.identity),
 	}
 	local plate = ground.anchor.Parent :: Part
 	local lastTime, lastAge, side = 0, -1, 1
 	local start = CFrame.identity
+	local entry, aim = Vector3.zero, CFrame.identity
 	local eligible = false
 	local recoverAt = -math.huge
 	table.insert(scene.layers, function(frame)
@@ -252,6 +295,11 @@ local function grandSaut(scene: AuraKit.Scene, ground: AuraKit.Ground, clock: Au
 			eligible = ground.visible and RIG.id ~= nil and RIG.id ~= ""
 			start = lap
 			side = if lap.Position.X < 0 then -1 else 1
+			-- She dives across the circle, in front of the player: the clip starts where she is and ends in the sea.
+			local chest = (lap * CFrame.new(CHEST_AT)).Position
+			local toward = V(-side * 3 - chest.X, 0, -9 - chest.Z).Unit
+			entry = V(chest.X, 0, chest.Z) + toward * (DIVING[1][1].Position.Z * BODY_LENGTH)
+			aim = CFrame.lookAlong(Vector3.zero, toward)
 		end
 		eligible = eligible and ground.visible
 		if event.age >= 0 and (not eligible or (age < 0 and event.age < 4.40)) then
@@ -260,6 +308,7 @@ local function grandSaut(scene: AuraKit.Scene, ground: AuraKit.Ground, clock: Au
 		lastAge = age
 		age = if eligible then age else -1
 		event.age = age
+		motion.real = if age >= 0 then clock.age else -1
 		motion.floor = if age >= 0 then floor else nil
 		motion.flare = if frame.calm then .26 * envelope(frame.time % 16 - 12, .9, 1.75, 4)
 			else envelope(age - 2.05, .55, .91, 2.45)
@@ -270,35 +319,20 @@ local function grandSaut(scene: AuraKit.Scene, ground: AuraKit.Ground, clock: Au
 			return
 		end
 
-		local dive = waterPoint(floor, heading, side * 7.1, -6.8)
-		local breach = waterPoint(floor, heading, -side * 5.2, -10.6)
+		local dive = waterPoint(floor, heading, entry.X, entry.Z)
+		local breach = waterPoint(floor, heading, side * 6, -9.5)
 		motion.dive = floor.Rotation + dive
 		motion.breach = floor.Rotation + breach
-		local diveLocal = heading:PointToObjectSpace(dive)
-		local launch = heading:PointToObjectSpace(breach)
-		local depth = SUBMERGED / floor.LookVector.Y
-		if age < UNDERWATER then
-			-- She rises a little, tips over the water nose first, and her flukes are the last thing to go under.
-			local sink = .53 * ramp(age, .28, .7) + .2 * ramp(age, .7, .95) + .27 * ramp(age, .95, UNDERWATER)
-			local p = start.Position:Lerp(diveLocal, ramp(age, 0, .8))
-			p = V(p.X, start.Y + 1.6 * envelope(age, .2, .28, .55) + (diveLocal.Y + depth - start.Y) * sink, p.Z)
-			local toward = V(diveLocal.X - start.X, 0, diveLocal.Z - start.Z)
-			local aim = if toward.Magnitude > .1 then CFrame.lookAlong(Vector3.zero, toward).Rotation else start.Rotation
-			local pitch = .3 * envelope(age, .18, .22, .42) - 1.3 * ramp(age, .26, .7)
-			motion.pose = heading * (start.Rotation:Lerp(aim, ramp(age, 0, .5)) * CFrame.Angles(pitch, 0, .09 * side * ramp(age, 0, .6)) + p)
+		local real = clock.age
+		if real < PLUNGE then
+			local pose = staged(aim + heading:PointToObjectSpace(dive), play(DIVING, real, false, motion.angles))
+			motion.pose = heading * start:Lerp(pose, ramp(real, 0, .8))
 		else
-			local travel = math.clamp((age - UNDERWATER) / (BREACH - UNDERWATER), 0, 1)
-			local lift = travel * travel * (2.76 - 1.76 * travel)
-			-- Match vertical velocity at the join from surge to hang.
-			local hang = math.clamp((age - BREACH) / (CREST - BREACH), 0, 1)
-			local settle = hang * (2.19 - hang * (1.38 - .19 * hang))
-			local slopeDepth = (depth - SUBMERGED) * (1 - ramp(age, UNDERWATER, 1.52))
-			local y = SUBMERGED + 30.7 * lift + 3.9 * settle - 6.1 * ramp(age, CREST, 4.14) + slopeDepth
-			local p = launch + V(-side * (2.8 * ramp(age, UNDERWATER, CREST) + 2.8 * ramp(age, CREST, 4.17)),
-				y, -1.7 * ramp(age, SPLASH, CREST) + 3.3 * ramp(age, CREST, 4.17))
-			local pitch = 1.04 - .46 * ramp(age, 1.37, 1.87) - .50 * ramp(age, BREACH, 2.56) - .54 * ramp(age, CREST, FALL)
-			local jump = CFrame.lookAlong(p, V(-side * .89, 0, -.46)) * CFrame.Angles(pitch, 0, -.22 * side)
-			motion.pose = heading * jump:Lerp(lap, ramp(age, 3.30, FINISH))
+			-- She bursts out on the side she came from and leaps over the player.
+			local leap = real - PLUNGE
+			local frame = CFrame.lookAlong(heading:PointToObjectSpace(breach), V(-side * .89, 0, -.46))
+			local pose = staged(frame, play(LEAPING, leap, false, motion.angles))
+			motion.pose = heading * pose:Lerp(lap, ramp(leap, 1.7, FINISH - UNDERWATER))
 		end
 	end)
 	return motion
@@ -498,13 +532,7 @@ local function whale(scene: AuraKit.Scene, motion: Motion, calf: number): Part?
 		lastLOD = lod
 		local t = motion.time
 		local wave = t * STROKE + calf * 1.37
-		local finWave = t * FIN_STROKE + calf * 1.37 + 1.4
 		local age = if mother then motion.event.age else -1
-		local dive = envelope(age, .42, .70, 1.33)
-		local surge = envelope(age - 1.22, .42, .74, 1.65)
-		local mouth = envelope(age - 1.27, .48, 1.08, 2.13)
-		local snap = envelope(age - CREST + .24, .18, .23, .55)
-		local recoil = envelope(age - CREST, .14, .20, .63)
 		local opacity = if mother then motion.opacity else if lod < 2 then 1 else 0
 		local plane = if mother then motion.floor else nil
 
@@ -533,8 +561,9 @@ local function whale(scene: AuraKit.Scene, motion: Motion, calf: number): Part?
 				* CFrame.Angles(.70 * hop, 0, 0) * CFrame.Angles(0, 0, spin + 1.35 * side)
 			if plane then
 				local p = frame.heading:PointToObjectSpace(pose.Position)
-				local clear = math.max(ramp(V(p.X, 0, p.Z).Magnitude, 3.6, 6.3), ramp(p.Y, 4.1, 7.7))
-				opacity *= .22 + .78 * clear
+				-- Only when she would pass through the player does she thin out.
+				local clear = math.max(ramp(V(p.X, 0, p.Z).Magnitude, 1.5, 4.5), ramp(p.Y, 4.1, 7.7))
+				opacity *= .45 + .55 * clear
 			end
 			local blowAge = t % 11
 			blow.age = if free > .5 and blowAge < 2 then blowAge else -1
@@ -551,55 +580,36 @@ local function whale(scene: AuraKit.Scene, motion: Motion, calf: number): Part?
 				* CFrame.Angles(0, 0, w + math.pi * .5)
 		end
 
-		-- Positive X pitches the nose up, positive Y turns it left.
-		local headPitch = math.clamp(-3 * math.sin(wave + .24) - 10 * dive + 7 * surge - 6 * hop, -14, 14)
-		local headYaw = math.clamp(-4 - math.sin(t * CYCLE * 2) - 9 * hop, -14, 14)
-		local jaw = 3 + math.sin(t * TAU / 6.4 + calf) + 9 * song
-		jaw += (20 - jaw) * mouth
-		local bend = 10 * dive - 8 * surge + 14 * lift - 28 * strike
-		local sway = 3.5 * math.sin(wave * .5 + 1)
-		for _, link in SPINE do
-			local pitch = math.clamp(link.swing * amp * math.sin(wave - link.lag) + bend * link.share, -16, 16)
-			angles[link.joint] = CFrame.Angles(0, sway * link.share * RAD, 0) * CFrame.Angles(pitch * RAD, 0, 0)
+		-- The swimming loop; its beat fades into a glide, and the calves beat faster.
+		local signature = mother and motion.real >= 0
+		local chest = play(SWIM, t * (if mother then 1 else 1.5) + calf * 1.37, true, angles)
+		for joint = 4, 11 do
+			angles[joint] = CFrame.identity:Lerp(angles[joint], amp)
 		end
-		local flukePitch = math.clamp(12.5 * amp * math.sin(wave - 1.9) + bend * .5, -18, 18)
-		flukePitch += (14 - flukePitch) * snap
-		flukePitch += (-12 - flukePitch) * recoil
-		-- The blades trail behind the stock.
-		local curl = CFrame.Angles((5 * amp * math.sin(wave - 2.6) - 6 * strike) * RAD, 0, 0)
-		local rollRight = (16 + 12 * math.sin(finWave)) * (1 - surge) - 12 * surge
-		local rollLeft = (16 + 12 * math.sin(finWave + .35)) * (1 - surge) - 12 * surge
-		-- Fins spread wide through the barrel roll; on the side pass the upper fin stands up and waves.
-		rollRight += (-6 - rollRight) * spread
-		rollLeft += (-6 - rollLeft) * spread
-		rollRight += (-20 + 8 * math.sin(t * 1.6) - rollRight) * side
-		local pitchRight = 10 * math.sin(finWave + .55) + 8 * surge
-		local pitchLeft = 10 * math.sin(finWave + .90) + 8 * surge
-		-- The dive: she rears, arches her back over the water, then stands her flukes up before they slip under.
-		local rear = envelope(age + .05, .2, .24, .46)
-		local arch = envelope(age - .16, .3, .56, .92)
-		local salute = envelope(age - .5, .18, .3, .45)
-		if rear > 0 or arch > 0 or salute > 0 then
-			headPitch += 8 * rear - 6 * arch
-			flukePitch += 12 * arch - 34 * salute
-			curl *= CFrame.Angles(-12 * salute * RAD, 0, 0)
-			rollRight += (-12 - rollRight) * rear
-			rollLeft += (-12 - rollLeft) * rear
-			rollRight += (48 - rollRight) * arch
-			rollLeft += (48 - rollLeft) * arch
+		if not signature then
+			local pivot = CFrame.new(ANATOMY[1].offset * size)
+			pose *= pivot * (chest.Rotation + chest.Position * size) * pivot:Inverse()
+		end
+		-- Her moves, layered on the loop. Positive X pitches the nose up, positive Y turns it left.
+		angles[2] *= CFrame.Angles(0, -9 * hop * RAD, 0) * CFrame.Angles(-6 * hop * RAD, 0, 0)
+		angles[3] *= CFrame.Angles(-9 * song * RAD, 0, 0)
+		local bend = (14 * lift - 28 * strike) * RAD
+		if bend ~= 0 then
 			for _, link in SPINE do
-				angles[link.joint] *= CFrame.Angles((30 * arch - 26 * salute) * link.share * RAD, 0, 0)
+				angles[link.joint] *= CFrame.Angles(bend * link.share, 0, 0)
+			end
+			angles[9] *= CFrame.Angles(bend * .5, 0, 0)
+		end
+		-- Fins spread wide through the barrel roll; on the side pass the upper fin stands up and waves.
+		angles[12] *= CFrame.Angles(0, 0, (22 * spread + (36 - 8 * math.sin(t * 1.6)) * side) * RAD)
+		angles[14] *= CFrame.Angles(0, 0, -22 * spread * RAD)
+		if signature then
+			-- The Grand Saut takes the whole body, and gives it back as she swims off.
+			local weight = ramp(motion.real, 0, .5) * (1 - ramp(motion.real - PLUNGE, 2.2, FINISH - UNDERWATER))
+			for joint = 2, #angles do
+				angles[joint] = angles[joint]:Lerp(motion.angles[joint], weight)
 			end
 		end
-		angles[2] = CFrame.Angles(0, headYaw * RAD, 0) * CFrame.Angles(headPitch * RAD, 0, 0)
-		angles[3] = CFrame.Angles(-jaw * RAD, 0, 0)
-		angles[9] = CFrame.Angles(flukePitch * RAD, 0, 0)
-		angles[10], angles[11] = curl, curl
-		-- The sculpt's rest pose already droops the fins by 22 degrees; the tips follow late.
-		angles[12] = CFrame.Angles(0, 0, (22 - rollRight) * RAD) * CFrame.Angles(pitchRight * RAD, 0, 0)
-		angles[13] = CFrame.Angles(0, 0, -9 * math.sin(finWave - .9) * RAD)
-		angles[14] = CFrame.Angles(0, 0, (rollLeft - 22) * RAD) * CFrame.Angles(pitchLeft * RAD, 0, 0)
-		angles[15] = CFrame.Angles(0, 0, 9 * math.sin(finWave - .55) * RAD)
 		poseWhale(joints, skins, pose, size, angles, opacity, plane)
 
 		for i, joint in joints do
