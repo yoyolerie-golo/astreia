@@ -16,7 +16,7 @@ ReplicatedStorage
 │   ├── Config                     # ModuleScript (--!strict, table.freeze profond)
 │   └── Remotes                    # ModuleScript (--!strict, registre + getters typés)
 ├── AstreiaWorld                   # -> src/world/ (optionnel : Rojo 7.4+ "$path": { "optional": "src/world" })
-└── Remotes                        # Folder (32 RemoteFunctions + 21 RemoteEvents = 53 Remotes)
+└── Remotes                        # Folder (33 RemoteFunctions + 21 RemoteEvents = 54 Remotes)
     ├── [RemoteFunction] GetPlayerProfile
     ├── [RemoteFunction] GetWorldState
     ├── [RemoteFunction] RequestCatchStart
@@ -49,6 +49,7 @@ ReplicatedStorage
     ├── [RemoteFunction] GetForgeCatalog
     ├── [RemoteFunction] RequestForgeCraft
     ├── [RemoteFunction] GetRitualState
+    ├── [RemoteFunction] RequestAfkTeleport
     ├── [RemoteEvent]    ProfileUpdated
     ├── [RemoteEvent]    StarSpawned
     ├── [RemoteEvent]    StarDespawned
@@ -1267,6 +1268,8 @@ La **Zone AFK** (`AfkZoneManager.server.luau`) détecte les joueurs assis sur le
       CombinedLuckMultiplier: number,
       CombinedMutationBonus: number,
       CombinedSpeedMultiplier: number,
+      PityThreshold: number?,                    -- seuil de pity mutation sur les Ascensions (optionnel, rétrocompatible)
+      ForgesUntilGuaranteedMutation: number?,    -- nombre de forges restantes avant la prochaine mutation garantie (optionnel, rétrocompatible)
   }
   ```
 
@@ -1292,6 +1295,7 @@ La **Zone AFK** (`AfkZoneManager.server.luau`) détecte les joueurs assis sur le
       isNewDiscovery: boolean,
       grantedBoost: Types.ActiveBoostEntry?,     -- présent si category == "Elixir"
       totalForges: number,
+      triggeredMutationPity: boolean?,           -- true si la pity mutation de la Forge a garanti la mutation (optionnel, rétrocompatible)
   }
   ```
 - **Validation serveur & Anti-duplication :**
@@ -1311,6 +1315,7 @@ La **Zone AFK** (`AfkZoneManager.server.luau`) détecte les joueurs assis sur le
       isNewDiscovery: boolean,
       grantedBoost: Types.ActiveBoostEntry?,
       totalForges: number,
+      triggeredMutationPity: boolean?,           -- true si la pity mutation de la Forge s'est déclenchée (optionnel, rétrocompatible)
   }
   ```
 - **Notes :** Émis au joueur immédiatement après une forge réussie pour déclencher les VFX/sons de célébration.
@@ -1320,7 +1325,7 @@ La **Zone AFK** (`AfkZoneManager.server.luau`) détecte les joueurs assis sur le
 - **Payload :** `Types.AfkRewardTickPayload`
   ```luau
   {
-      stardustEarned: number,        -- Stardust créditée sur ce tick (12 base / 18 assis, x1.0..x1.50)
+      stardustEarned: number,        -- Stardust créditée sur ce tick (12 base / 18 assis, x1.0..x1.50, bonus VIP applicable)
       newStardustTotal: number,
       minutesPresent: number,        -- temps continu passé au Feu du Crépuscule
       multiplier: number,            -- multiplicateur actuel (1.00 .. 1.50, +0.10 toutes les 10 min)
@@ -1329,8 +1334,38 @@ La **Zone AFK** (`AfkZoneManager.server.luau`) détecte les joueurs assis sur le
       sessionStardustEarned: number, -- cumul de la session AFK courante
       sessionStardustCap: number,    -- plafond de session (2 500 Stardust)
       sessionCapReached: boolean,    -- true si le plafond est atteint (réinitialisé dès qu'une étoile est capturée)
+      vipBonusApplied: boolean?,     -- true si le bonus VIP Golden a été appliqué sur ce tick AFK (optionnel, rétrocompatible)
   }
   ```
+
+#### L5. `RequestAfkTeleport`
+- **Type :** `RemoteFunction` (`Client -> Server -> Client`)
+- **Paramètres :** `Types.AfkTeleportPayload`
+  ```luau
+  {
+      action: Types.AfkTeleportAction, -- "Enter" pour se téléporter vers le Feu du Crépuscule (Zone AFK), "Leave" pour revenir au sanctuaire / point de sortie
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.AfkTeleportResultData>`
+  ```luau
+  {
+      action: Types.AfkTeleportAction, -- "Enter" | "Leave"
+      teleported: boolean,             -- true si le personnage a bien été repositionné côté serveur
+  }
+  ```
+- **Validation serveur & Anti-triche :**
+  - Vérifie `action == "Enter" or action == "Leave"` (`ERR_INVALID_PAYLOAD`), le rate-limit (`ERR_RATE_LIMITED`) et le cooldown (`ERR_COOLDOWN_ACTIVE`).
+  - Vérifie que le joueur n'est pas engagé dans une capture active (`ERR_ALREADY_CATCHING`) ou une session de trade (`ERR_TRADE_BUSY`) et possède un `HumanoidRootPart` valide.
+  - Repositionne le personnage de façon autoritaire côté serveur autour du Feu du Crépuscule (`"Enter"`) ou vers sa position de retour / point de spawn (`"Leave"`).
+- **Exemple client :**
+```luau
+local tpRes = Remotes.GetFunction("RequestAfkTeleport"):InvokeServer({
+	action = "Enter",
+}) :: Types.ApiResponse<Types.AfkTeleportResultData>
+if tpRes.ok and tpRes.data and tpRes.data.teleported then
+	print("Téléportation Zone AFK effectuée :", tpRes.data.action)
+end
+```
 
 ---
 
@@ -1481,7 +1516,7 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
   - *(Trading & Groupe Roblox — V3 Phase 8)* `GroupLuckMultiplier: number` — multiplicateur de chance Groupe (`1.10` si membre, `1.0` sinon)
   - *(Tutoriel d'Onboarding — V4 Phase 10)* `TutorialCompleted: boolean` — `true` lorsque le tutoriel 3 étapes est terminé ou passé
   - *(Tutoriel d'Onboarding — V4 Phase 10)* `TutorialCurrentStep: number` — étape courante du tutoriel (`1..3`, ou `4` si terminé/passé)
-  - *(Zone AFK Feu du Crépuscule — V5 Phase 12)* `AfkZoneActive: boolean`, `AfkZoneSeated: boolean`, `AfkZoneMinutes: number`, `AfkZoneMultiplier: number`, `AfkZoneNextTickAt: number`, `AfkZoneSessionEarned: number`, `AfkZoneCapReached: boolean`
+  - *(Zone AFK Feu du Crépuscule — V5 Phase 12)* `AfkZoneActive: boolean`, `AfkZoneSeated: boolean`, `AfkZoneMinutes: number`, `AfkZoneMultiplier: number`, `AfkZoneNextTickAt: number`, `AfkZoneSessionEarned: number`, `AfkZoneCapReached: boolean`, `AfkZoneVipBonus: boolean`
 - Sur `Workspace` *(météo live, file d'attente & Semaine de Lancement)* :
   - `CurrentWeather: Types.WeatherId`, `WeatherStartedAt: number`, `WeatherEndsAt: number`
   - `WeatherLuckMultiplier: number`, `WeatherSpawnRateMultiplier: number`, `WeatherMutationMultiplier: number`

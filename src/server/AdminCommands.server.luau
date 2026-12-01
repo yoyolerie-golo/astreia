@@ -18,6 +18,7 @@
 	  /adminritual [amount|trigger]
 	  /admingoldenhour [durationSeconds=900]
 	  /testv3 [all|trade|mythic|daily|tutorial] (Studio uniquement : test rapide V3/V4)
+	  /testv5 [all|forge|afk|ritual|badge] (Studio uniquement : test rapide V5)
 	ServerScriptService.Server.AdminCommands
 ]]
 
@@ -104,6 +105,7 @@ local ADMIN_COMMAND_NAMES: { [string]: boolean } = {
 	adminritual = true,
 	admingoldenhour = true,
 	testv3 = true,
+	testv5 = true,
 }
 
 local hookedUsers: { [number]: boolean } = {}
@@ -676,6 +678,127 @@ local function handleTestV3(player: Player, rawMode: string?)
 	end)
 end
 
+local function handleTestV5(player: Player, rawMode: string?)
+	if not RunService:IsStudio() then
+		warn("[ASTREIA.AdminCommands] /testv5 est réservé exclusivement à Roblox Studio.")
+		return
+	end
+
+	local mode = if rawMode and #rawMode > 0 then string.lower(rawMode) else "all"
+	if mode ~= "all" and mode ~= "forge" and mode ~= "afk" and mode ~= "ritual" and mode ~= "badge" then
+		warn(string.format(
+			"[ASTREIA.AdminCommands] Sous-commande /testv5 inconnue '%s'. Usage : /testv5 [all|forge|afk|ritual|badge]",
+			mode
+		))
+		return
+	end
+
+	local starForge = Services.GetOptional("StarForgeManager") :: ServerTypes.StarForgeManagerApi?
+	local afkZone = Services.GetOptional("AfkZoneManager") :: ServerTypes.AfkZoneManagerApi?
+	local ritualManager = Services.GetOptional("RitualEventManager") :: ServerTypes.RitualEventManagerApi?
+	local badgeManager = Services.GetOptional("BadgeManager") :: ServerTypes.BadgeManagerApi?
+
+	if mode == "forge" then
+		if starForge then
+			local ok = starForge.GrantTestSuppliesForStudio(player)
+			print(string.format("[ASTREIA.TestV5] Kit Forge Stellaire pour %s : %s", player.Name, tostring(ok)))
+		else
+			warn("[ASTREIA.TestV5] Service StarForgeManager indisponible.")
+		end
+		return
+	end
+
+	if mode == "afk" then
+		if afkZone then
+			local ok = afkZone.SimulateTickForStudio(player)
+			print(string.format("[ASTREIA.TestV5] Simulation tick AFK (Feu du Crépuscule) pour %s : %s", player.Name, tostring(ok)))
+		else
+			warn("[ASTREIA.TestV5] Service AfkZoneManager indisponible.")
+		end
+		return
+	end
+
+	if mode == "ritual" then
+		if ritualManager then
+			local state = ritualManager.TriggerBlessingForAdmin(player)
+			print(string.format(
+				"[ASTREIA.TestV5] Bénédiction Cosmique déclenchée pour %s (x%.0f Luck, actif=%s).",
+				player.Name,
+				state.LuckMultiplier,
+				tostring(state.IsActive)
+			))
+		else
+			warn("[ASTREIA.TestV5] Service RitualEventManager indisponible.")
+		end
+		return
+	end
+
+	if mode == "badge" then
+		if badgeManager then
+			local ok = badgeManager.EmitTestBadgeForStudio(player, "ForgeMaster")
+			print(string.format("[ASTREIA.TestV5] Badge démo 'ForgeMaster' émis pour %s : %s", player.Name, tostring(ok)))
+		else
+			warn("[ASTREIA.TestV5] Service BadgeManager indisponible.")
+		end
+		return
+	end
+
+	-- Mode "all" : t=0s forge + badge, t=1.5s ritual, t=3.0s afk
+	local forgeOk = false
+	if starForge then
+		forgeOk = starForge.GrantTestSuppliesForStudio(player)
+	else
+		warn("[ASTREIA.TestV5] Service StarForgeManager indisponible.")
+	end
+
+	local badgeOk = false
+	if badgeManager then
+		badgeOk = badgeManager.EmitTestBadgeForStudio(player, "ForgeMaster")
+	else
+		warn("[ASTREIA.TestV5] Service BadgeManager indisponible.")
+	end
+
+	print(string.format(
+		"[ASTREIA.TestV5] Suite V5 lancée pour %s (t=0s) | ForgeSupplies=%s | BadgeDemo=%s | Rituel dans 1.5s | Tick AFK dans 3.0s...",
+		player.Name,
+		tostring(forgeOk),
+		tostring(badgeOk)
+	))
+
+	task.delay(1.5, function()
+		if player.Parent ~= Players then
+			return
+		end
+		if ritualManager then
+			local state = ritualManager.TriggerBlessingForAdmin(player)
+			print(string.format(
+				"[ASTREIA.TestV5] (t=1.5s) Rituel Coopératif activé pour %s (x%.0f Luck, actif=%s).",
+				player.Name,
+				state.LuckMultiplier,
+				tostring(state.IsActive)
+			))
+		else
+			warn("[ASTREIA.TestV5] (t=1.5s) Service RitualEventManager indisponible.")
+		end
+	end)
+
+	task.delay(3.0, function()
+		if player.Parent ~= Players then
+			return
+		end
+		if afkZone then
+			local afkOk = afkZone.SimulateTickForStudio(player)
+			print(string.format(
+				"[ASTREIA.TestV5] (t=3.0s) Tick AFK simulé au Feu du Crépuscule pour %s : %s.",
+				player.Name,
+				tostring(afkOk)
+			))
+		else
+			warn("[ASTREIA.TestV5] (t=3.0s) Service AfkZoneManager indisponible.")
+		end
+	end)
+end
+
 -- ============================================================================
 -- Message Router & Deduplication
 -- ============================================================================
@@ -743,6 +866,8 @@ local function onAdminMessage(player: Player, message: string)
 		handleAdminGoldenHour(player, tokens[2])
 	elseif lowerCmd == "testv3" then
 		handleTestV3(player, tokens[2])
+	elseif lowerCmd == "testv5" then
+		handleTestV5(player, tokens[2])
 	end
 end
 
@@ -768,6 +893,7 @@ local function registerTextChatCommands()
 		{ name = "AstreiaAdminRitual", primary = "/adminritual", secondary = "!adminritual" },
 		{ name = "AstreiaAdminGoldenHour", primary = "/admingoldenhour", secondary = "!admingoldenhour" },
 		{ name = "AstreiaAdminTestV3", primary = "/testv3", secondary = "!testv3" },
+		{ name = "AstreiaAdminTestV5", primary = "/testv5", secondary = "!testv5" },
 	}
 
 	for _, def in ipairs(defs) do
@@ -818,4 +944,4 @@ for _, existingPlayer in ipairs(Players:GetPlayers()) do
 	hookPlayer(existingPlayer)
 end
 
-print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /adminritual | /admingoldenhour | /testv3")
+print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /adminritual | /admingoldenhour | /testv3 | /testv5")

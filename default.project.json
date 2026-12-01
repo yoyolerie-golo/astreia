@@ -112,6 +112,9 @@
         "GetRitualState": {
           "$className": "RemoteFunction"
         },
+        "RequestAfkTeleport": {
+          "$className": "RemoteFunction"
+        },
         "ProfileUpdated": {
           "$className": "RemoteEvent"
         },

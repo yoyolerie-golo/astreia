@@ -46,7 +46,9 @@ local FORGE_COOLDOWN_SECONDS = 1.0
 local RATE_LIMIT_GET_CATALOG = 12
 local RATE_LIMIT_CRAFT = 10
 local MAX_MUTATION_CHANCE = 0.75
+local FORGE_MUTATION_PITY = 5
 local IMMEDIATE_SAVE_MIN_RARITY_ORDER = 4 -- Epic, Legendary, Mythic
+local STUDIO_TEST_STARDUST_GRANT = 1000
 
 local rng = Random.new()
 local cooldowns = ServerUtils.CreateCooldownTracker()
@@ -127,6 +129,28 @@ local function rollForgeMutation(player: Player, profile: Types.PlayerProfile, r
 	end
 
 	return nil
+end
+
+local function rollGuaranteedPityMutation(): Types.MutationId
+	local totalWeight = 0
+	for _, mutCfg in ipairs(Config.Mutations) do
+		totalWeight += math.max(0.001, mutCfg.Chance)
+	end
+
+	if totalWeight <= 0 or #Config.Mutations == 0 then
+		return "Lunar"
+	end
+
+	local roll = rng:NextNumber(0, totalWeight)
+	local acc = 0
+	for _, mutCfg in ipairs(Config.Mutations) do
+		acc += math.max(0.001, mutCfg.Chance)
+		if roll <= acc then
+			return mutCfg.Id
+		end
+	end
+
+	return Config.Mutations[#Config.Mutations].Id
 end
 
 local function upsertBoostEntry(
@@ -342,13 +366,16 @@ GetForgeCatalogRemote.OnServerInvoke = function(player: Player): Types.ApiRespon
 			ActiveBoosts = {},
 		}
 
+	local totalForges = profile.Stats.TotalForges or 0
 	local data: Types.ForgeCatalogData = {
 		Recipes = Config.ForgeRecipes,
-		TotalForges = profile.Stats.TotalForges or 0,
+		TotalForges = totalForges,
 		ActiveBoosts = summary.ActiveBoosts,
 		CombinedLuckMultiplier = summary.LuckMultiplier,
 		CombinedMutationBonus = summary.MutationBonus,
 		CombinedSpeedMultiplier = summary.SpeedMultiplier,
+		PityThreshold = FORGE_MUTATION_PITY,
+		ForgesUntilGuaranteedMutation = FORGE_MUTATION_PITY - (totalForges % FORGE_MUTATION_PITY),
 	}
 
 	return ServerUtils.Ok(data)
@@ -406,11 +433,14 @@ RequestForgeCraftRemote.OnServerInvoke = function(
 	local grantedBoost: Types.ActiveBoostEntry? = nil
 	local forgedRarityOrder = 0
 	local forgedStarCfg: Types.StarConfig? = nil
+	local triggeredMutationPity = false
 
 	local ok, errCode, errMsg = DataStoreManager.MutateProfile(
 		player,
 		"ForgeCraft",
 		function(profile: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
+			triggeredMutationPity = false
+
 			if profile.Stardust < recipe.StardustCost then
 				return false,
 					"ERR_INSUFFICIENT_STARDUST",
@@ -446,7 +476,12 @@ RequestForgeCraftRemote.OnServerInvoke = function(
 				if not rolledStar then
 					return false, "ERR_INTERNAL", "Aucune étoile configurée pour cette rareté."
 				end
+				local nextTotalForges = (profile.Stats.TotalForges or 0) + 1
 				rolledMutation = rollForgeMutation(player, profile, recipe.MutationRollBonus or 0)
+				if rolledMutation == nil and (nextTotalForges % FORGE_MUTATION_PITY == 0) then
+					rolledMutation = rollGuaranteedPityMutation()
+					triggeredMutationPity = true
+				end
 			elseif recipe.Category == "Elixir" then
 				if not recipe.BoostId or not recipe.BoostLabel or not recipe.BoostDurationSeconds then
 					return false, "ERR_INTERNAL", "Configuration d'élixir incomplète."
@@ -583,17 +618,19 @@ RequestForgeCraftRemote.OnServerInvoke = function(
 		isNewDiscovery = isNewDiscovery,
 		grantedBoost = grantedBoost,
 		totalForges = totalForges,
+		triggeredMutationPity = triggeredMutationPity,
 	}
 	ForgeCompletedEvent:FireClient(player, completedPayload)
 
 	if RunService:IsStudio() then
 		print(string.format(
-			"[ASTREIA.StarForgeManager] %s a forgé '%s' (sacrifiées=%d, -%d Stardust, TotalForges=%d).",
+			"[ASTREIA.StarForgeManager] %s a forgé '%s' (sacrifiées=%d, -%d Stardust, TotalForges=%d, pityMut=%s).",
 			player.Name,
 			recipe.Id,
 			sacrificedCount,
 			recipe.StardustCost,
-			totalForges
+			totalForges,
+			tostring(triggeredMutationPity)
 		))
 	end
 
@@ -607,6 +644,7 @@ RequestForgeCraftRemote.OnServerInvoke = function(
 		isNewDiscovery = isNewDiscovery,
 		grantedBoost = grantedBoost,
 		totalForges = totalForges,
+		triggeredMutationPity = triggeredMutationPity,
 	}
 
 	return ServerUtils.Ok(result)
@@ -628,8 +666,86 @@ local function getTotalForges(player: Player): number
 	return profile.Stats.TotalForges or 0
 end
 
+local function grantTestSuppliesForStudio(player: Player): boolean
+	if not RunService:IsStudio() then
+		return false
+	end
+
+	if player.Parent ~= Players then
+		return false
+	end
+
+	local profile = DataStoreManager.WaitForProfile(player, 5)
+	if not profile then
+		return false
+	end
+
+	local addedStars = 0
+	local newStardust = 0
+
+	local ok = DataStoreManager.MutateProfile(
+		player,
+		"StudioForgeSupplies",
+		function(mutableProfile: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
+			mutableProfile.Stardust += STUDIO_TEST_STARDUST_GRANT
+			mutableProfile.Stats.TotalStardustEarned += STUDIO_TEST_STARDUST_GRANT
+			newStardust = mutableProfile.Stardust
+
+			local maxSlots = getEffectiveMaxInventory(player)
+			local now = os.time()
+			local supplies: { { starId: Types.StarId, count: number } } = {
+				{ starId = "DawnSpark", count = 5 },
+				{ starId = "VesperaTear", count = 5 },
+			}
+
+			addedStars = 0
+			for _, batch in ipairs(supplies) do
+				local starCfg = Config.StarsById[batch.starId]
+				if starCfg then
+					local rarityCfg = Config.RaritiesById[starCfg.Rarity]
+					local stardustValue = Config.CalculateStarStardustValue(starCfg.Id, nil, false)
+					for _ = 1, batch.count do
+						if #mutableProfile.StarInventory >= maxSlots then
+							break
+						end
+						local entry: Types.CaughtStarEntry = {
+							EntryId = ServerUtils.GenerateId(),
+							StarId = starCfg.Id,
+							MutationId = nil,
+							StardustValue = stardustValue,
+							CaughtAt = now,
+							Locked = false,
+						}
+						table.insert(mutableProfile.StarInventory, entry)
+						mutableProfile.UnlockedAuras[starCfg.Id] = (mutableProfile.UnlockedAuras[starCfg.Id] or 0) + 1
+						if rarityCfg and rarityCfg.Order > mutableProfile.Stats.BestRarityOrder then
+							mutableProfile.Stats.BestRarityOrder = rarityCfg.Order
+						end
+						addedStars += 1
+					end
+				end
+			end
+
+			return true, nil, nil
+		end
+	)
+
+	if ok then
+		print(string.format(
+			"[ASTREIA.StarForgeManager] Kit Studio accordé à %s : +%d Stardust (total=%d) + %d étoiles déverrouillées (5x DawnSpark, 5x VesperaTear max).",
+			player.Name,
+			STUDIO_TEST_STARDUST_GRANT,
+			newStardust,
+			addedStars
+		))
+	end
+
+	return ok
+end
+
 local api: ServerTypes.StarForgeManagerApi = {
 	GetTotalForges = getTotalForges,
+	GrantTestSuppliesForStudio = grantTestSuppliesForStudio,
 }
 
 Services.Register("StarForgeManager", api)

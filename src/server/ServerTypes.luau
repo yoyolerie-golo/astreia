@@ -165,6 +165,7 @@ export type TutorialManagerApi = {
 
 export type StarForgeManagerApi = {
 	GetTotalForges: (player: Player) -> number,
+	GrantTestSuppliesForStudio: (player: Player) -> boolean,
 }
 
 export type AfkZoneState = {
@@ -180,10 +181,12 @@ export type AfkZoneState = {
 export type AfkZoneManagerApi = {
 	GetPlayerState: (player: Player) -> AfkZoneState,
 	ResetSessionCapOnActivePlay: (player: Player) -> (),
+	SimulateTickForStudio: (player: Player) -> boolean,
 }
 
 export type BadgeManagerApi = {
 	EvaluatePlayer: (player: Player, reason: string?) -> (),
+	EmitTestBadgeForStudio: (player: Player, badgeKey: Types.BadgeKey?) -> boolean,
 }
 
 export type RitualEventManagerApi = {

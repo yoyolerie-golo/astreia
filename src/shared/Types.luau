@@ -948,6 +948,8 @@ export type ForgeCatalogData = {
 	CombinedLuckMultiplier: number,
 	CombinedMutationBonus: number,
 	CombinedSpeedMultiplier: number,
+	PityThreshold: number?,
+	ForgesUntilGuaranteedMutation: number?,
 }
 
 export type ForgeCraftPayload = {
@@ -966,6 +968,7 @@ export type ForgeCraftResultData = {
 	isNewDiscovery: boolean,
 	grantedBoost: ActiveBoostEntry?,
 	totalForges: number,
+	triggeredMutationPity: boolean?,
 }
 
 export type ForgeCompletedPayload = {
@@ -976,6 +979,7 @@ export type ForgeCompletedPayload = {
 	isNewDiscovery: boolean,
 	grantedBoost: ActiveBoostEntry?,
 	totalForges: number,
+	triggeredMutationPity: boolean?,
 }
 
 export type AfkRewardTickPayload = {
@@ -988,6 +992,18 @@ export type AfkRewardTickPayload = {
 	sessionStardustEarned: number,
 	sessionStardustCap: number,
 	sessionCapReached: boolean,
+	vipBonusApplied: boolean?,
+}
+
+export type AfkTeleportAction = "Enter" | "Leave"
+
+export type AfkTeleportPayload = {
+	action: AfkTeleportAction,
+}
+
+export type AfkTeleportResultData = {
+	action: AfkTeleportAction,
+	teleported: boolean,
 }
 
 -- ============================================================================

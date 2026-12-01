@@ -15,7 +15,7 @@
 	Reads everything from ClientState; buttons and hotkeys only fire UIBus
 	intents, so Inventory/Index panels (Phase 3) can plug in later.
 
-	Hotkeys: I = Inventaire, C = Constellations (Index), G = Vœux (Gacha), B = Atelier, M = musique on/off.
+	Hotkeys: I = Inventaire, C = Constellations (Index), G = Vœux (Gacha), B = Atelier, F = Forge, M = musique on/off.
 ]]
 
 local Players = game:GetService("Players")
@@ -771,15 +771,15 @@ end)
 -- 4. Side menu buttons (right-centre, clear of the mobile jump button)
 -- ============================================================================
 
-local SIDE_BUTTON = 62
-local SIDE_GAP = 8
+local SIDE_BUTTON = 56
+local SIDE_GAP = 6
 
 local sideMenu: Frame = create("Frame", {
 	Name = "SideMenu",
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(1, 0.5),
 	Position = UDim2.new(1, -Theme.EDGE_MARGIN, 0.5, 0),
-	Size = UDim2.fromOffset(SIDE_BUTTON, SIDE_BUTTON * 7 + SIDE_GAP * 6),
+	Size = UDim2.fromOffset(SIDE_BUTTON, SIDE_BUTTON * 8 + SIDE_GAP * 7),
 	Parent = canvas,
 }, {
 	create("UIListLayout", {
@@ -819,24 +819,24 @@ local function makeSideButton(name: string, caption: string, order: number, key:
 		Name = "Icon",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 5),
+		Position = UDim2.new(0.5, 0, 0, 3),
 		Size = UDim2.fromOffset(40, 36),
 		ZIndex = 3,
 		Parent = face,
 	}, {
-		create("UIScale", { Scale = 0.82 }),
+		create("UIScale", { Scale = 0.76 }),
 	})
 
 	UIUtil.label({
 		Name = "Caption",
 		Text = caption,
 		FontFace = Theme.Fonts.BodyBold,
-		TextSize = 11,
+		TextSize = 10,
 		TextColor3 = Colors.InkSoft,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -4),
-		Size = UDim2.new(1, -4, 0, 14),
+		Position = UDim2.new(0.5, 0, 1, -3),
+		Size = UDim2.new(1, -4, 0, 13),
 		ZIndex = 3,
 		Parent = face,
 	})
@@ -932,8 +932,48 @@ do
 	sparkle(icon, Vector2.new(17, 13), 10, Colors.StardustGlow, 5)
 end
 
+-- Star Forge (V5): glowing crucible / anvil + ascending star
+local forgeButton = makeSideButton("ForgeButton", "Forge", 5, "F")
+do
+	local icon = forgeButton.icon
+	-- Anvil base & pedestal
+	create("Frame", {
+		Name = "Base",
+		BackgroundColor3 = Color3.fromRGB(162, 184, 224),
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.fromOffset(20, 34),
+		Size = UDim2.fromOffset(24, 5),
+		ZIndex = 4,
+		Parent = icon,
+	}, { UIUtil.corner(UDim.new(0, 2)) })
+	create("Frame", {
+		Name = "Stem",
+		BackgroundColor3 = Color3.fromRGB(132, 154, 198),
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.fromOffset(20, 29),
+		Size = UDim2.fromOffset(12, 6),
+		ZIndex = 3,
+		Parent = icon,
+	})
+	create("Frame", {
+		Name = "AnvilTop",
+		BackgroundColor3 = Colors.Stardust,
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.fromOffset(20, 24),
+		Size = UDim2.fromOffset(30, 8),
+		ZIndex = 4,
+		Parent = icon,
+	}, {
+		UIUtil.corner(UDim.new(0, 4)),
+		create("UIGradient", { Color = ColorSequence.new(Colors.StardustGlow, Colors.Stardust), Rotation = 90 }),
+	})
+	-- Forged star rising from the anvil
+	sparkle(icon, Vector2.new(20, 10), 18, Colors.Luck, 5)
+	dot(icon, Vector2.new(20, 10), 5, Color3.new(1, 1, 1), 6)
+end
+
 -- Leaderboards: a little trophy
-local rankButton = makeSideButton("RankButton", "Rangs", 5, "L")
+local rankButton = makeSideButton("RankButton", "Rangs", 6, "L")
 do
 	local icon = rankButton.icon
 	create("Frame", {
@@ -969,7 +1009,7 @@ do
 end
 
 -- Music toggle: an eighth note
-local musicButton = makeSideButton("MusicButton", "Musique", 6, "M")
+local musicButton = makeSideButton("MusicButton", "Musique", 7, "M")
 local musicSlash: Frame
 do
 	local icon = musicButton.icon
@@ -1022,6 +1062,9 @@ end)
 UIUtil.bindButton(shopButton.button, function()
 	UIBus.TogglePanel:Fire("Shop")
 end)
+UIUtil.bindButton(forgeButton.button, function()
+	UIBus.TogglePanel:Fire("Forge")
+end)
 UIUtil.bindButton(rankButton.button, function()
 	UIBus.TogglePanel:Fire("Leaderboards")
 end)
@@ -1046,6 +1089,8 @@ UIBus.PanelStateChanged:Connect(function(panel: UIBus.PanelName, isOpen: boolean
 		setButtonActive(gachaButton, isOpen)
 	elseif panel == "Shop" then
 		setButtonActive(shopButton, isOpen)
+	elseif panel == "Forge" then
+		setButtonActive(forgeButton, isOpen)
 	elseif panel == "Leaderboards" then
 		setButtonActive(rankButton, isOpen)
 	elseif panel == "RobuxShop" then
@@ -1070,6 +1115,9 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 	elseif input.KeyCode == Enum.KeyCode.B then
 		Audio.PlayUI("Click")
 		UIBus.TogglePanel:Fire("Shop")
+	elseif input.KeyCode == Enum.KeyCode.F then
+		Audio.PlayUI("Click")
+		UIBus.TogglePanel:Fire("Forge")
 	elseif input.KeyCode == Enum.KeyCode.M then
 		Audio.ToggleMusicMuted()
 	end
