@@ -8,20 +8,24 @@
 	Sending: walk up to another player -> ProximityPrompt "Échanger" [T]
 	         -> RequestTradeInvite.
 	Receiving: a small ornate card slides in at the top right
-	         "<Nom> souhaite échanger avec toi" + 30 s bar + Accepter / Refuser
+	         "<Name> wants to trade with you" + 30 s bar + Accept / Decline
 	         -> RequestTradeRespond.
-	Window ("ÉCHANGE CÉLESTE", like the reference art):
-	  - two columns, TON OFFRE / SON OFFRE: avatar + name, 6 slots (3 x 2)
-	    with star portraits, rarity and mutation, empty slots show a faint
-	    constellation, a gold padlock on every item once that side is "Prêt";
-	  - a Stardust line per side (yours is editable);
-	  - VS medallion with wings between the columns;
-	  - bottom: [Prêt] toggle, big CONFIRMER pill with the 2 s anti-scam
-	    countdown (from confirmUnlockAt), [Refuser] = cancel.
-	  Clicking one of your slots opens your bag inside your column to pick a
-	  star; clicking an offered star removes it.
+	Window "CELESTIAL TRADE" (Theme.DS via Ornate, like the reference art):
+	  - two symmetric columns YOUR OFFER / THEIR OFFER: round gold-rimmed
+	    avatar + name, a 3 x 3 grid of dark square cells (the first
+	    Config.Trading.MaxItemsPerSide are usable). Items: border in their
+	    mutation colour (Astral cyan, Celestial gold...) or rarity colour
+	    (Mythic violet...), name at the bottom, gold padlock top-right once
+	    that side has accepted. Empty cells show a faint constellation;
+	  - a Stardust bar under each grid (yours is editable);
+	  - round gold VS badge between the columns;
+	  - bottom centre: glowing pill ACCEPT OFFER -> WAITING... ->
+	    CONFIRM (2s) -> CONFIRM (1s) -> CONFIRM -> CONFIRMED (anti-scam delay
+	    from confirmUnlockAt), discreet Decline next to it (= cancel).
+	  Clicking one of your empty cells opens your bag inside your column;
+	  clicking an offered star removes it.
 	Any change re-sends the whole offer (RequestTradeUpdateOffer); the server
-	then resets both "Prêt" flags, which the UI shows immediately.
+	then resets both "accepted" flags, which the UI shows immediately.
 ]]
 
 local Players = game:GetService("Players")
@@ -56,11 +60,7 @@ ClientState.Start()
 local TRADING = Config.Trading or {}
 local MAX_ITEMS: number = TRADING.MaxItemsPerSide or 6
 local MAX_STARDUST: number = TRADING.MaxStardustOffer or 50000
-local WIN_W, WIN_H = 880, 500
-local COL_W = 360
-local SLOT = 100
-local SLOT_GAP = 12
-local CYAN = Color3.fromRGB(110, 226, 255)
+local SLOT = 92 -- grid cell size (same as CELL below), used by the constellation art
 
 -- ============================================================================
 -- Helpers
@@ -187,8 +187,17 @@ local function isActive(snap: any): boolean
 end
 
 -- ============================================================================
--- Window
+-- Window ("CELESTIAL TRADE", Theme.DS via Ornate)
 -- ============================================================================
+
+local D = Theme.DS.Colors
+local DSF = Theme.DS.Fonts
+
+local WIN_W, WIN_H = 920, 616
+local COL_W, COL_H = 368, 452
+local COL_Y = 104
+local CELL, CELL_GAP = 92, 8
+local GRID_SLOTS = 9 -- 3 x 3 (slots beyond MAX_ITEMS stay empty and inactive)
 
 local screenGui: ScreenGui = create("ScreenGui", {
 	Name = "AstreiaTrade",
@@ -198,41 +207,40 @@ local screenGui: ScreenGui = create("ScreenGui", {
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	Parent = playerGui,
 })
-local canvas: Frame = create("Frame", { Name = "Canvas", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = screenGui })
-UIUtil.attachAutoScale(canvas)
-
 local dim: Frame = create("Frame", {
 	Name = "Dim",
 	BackgroundColor3 = Color3.fromRGB(4, 4, 16),
 	BackgroundTransparency = 1,
 	Size = UDim2.fromScale(1, 1),
 	Visible = false,
+	ZIndex = 0,
 	Parent = screenGui,
 })
-dim.ZIndex = 0
+local canvas: Frame = create("Frame", { Name = "Canvas", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = screenGui })
+UIUtil.attachAutoScale(canvas)
 
 local root: Frame = create("Frame", {
 	Name = "TradeRoot",
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.47),
-	Size = UDim2.fromOffset(WIN_W, WIN_H + 80),
+	Position = UDim2.fromScale(0.5, 0.49),
+	Size = UDim2.fromOffset(WIN_W, WIN_H),
 	Visible = false,
 	Parent = canvas,
 })
 local rootScale: UIScale = create("UIScale", { Parent = root })
 
-local window = Ornate.frame({ Name = "Window", Size = UDim2.fromOffset(WIN_W, WIN_H), Parent = root })
-Ornate.title(window, "ÉCHANGE CÉLESTE", 38, 18)
+local window = Ornate.frame({ Name = "Window", Size = UDim2.fromScale(1, 1), Parent = root })
+Ornate.title(window, "CELESTIAL TRADE", 34, 18)
 local statusLine: TextLabel = create("TextLabel", {
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0, 78),
+	Position = UDim2.new(0.5, 0, 0, 76),
 	Size = UDim2.new(1, -120, 0, 18),
-	FontFace = F.Serif,
+	FontFace = DSF.Body,
 	Text = "",
-	TextColor3 = O.InkSoft,
-	TextSize = 14,
+	TextColor3 = D.Secondary,
+	TextSize = 13,
 	ZIndex = 5,
 	Parent = window,
 })
@@ -243,203 +251,164 @@ type Column = {
 	avatar: ImageLabel,
 	name: TextLabel,
 	readyMark: TextLabel,
-	grid: Frame,
 	slots: { TextButton },
-	picker: ScrollingFrame?,
 	stardustText: TextLabel?,
 	stardustBox: TextBox?,
 }
 
 local function makeColumn(isMine: boolean): Column
-	local frame: Frame = create("Frame", {
-		Name = if isMine then "Mine" else "Theirs",
-		BackgroundColor3 = O.NightDeep,
-		BackgroundTransparency = 0.35,
+	local frame = Ornate.card({
+		Name = if isMine then "YourOffer" else "TheirOffer",
 		AnchorPoint = Vector2.new(if isMine then 0 else 1, 0),
-		Position = UDim2.new(if isMine then 0 else 1, if isMine then 34 else -34, 0, 108),
-		Size = UDim2.fromOffset(COL_W, WIN_H - 136),
+		Position = UDim2.new(if isMine then 0 else 1, if isMine then 30 else -30, 0, COL_Y),
+		Size = UDim2.fromOffset(COL_W, COL_H),
 		ZIndex = 3,
 		Parent = window,
-	}, {
-		UIUtil.corner(UDim.new(0, 14)),
-		create("UIStroke", { Color = O.GoldDeep, Thickness = 1.5, Transparency = 0.2 }),
-	})
-	-- Header strip with avatar medallion overlapping the corner
-	local header: Frame = create("Frame", {
-		BackgroundColor3 = O.NightSoft,
-		BackgroundTransparency = 0.2,
-		Position = UDim2.fromOffset(if isMine then 40 else 10, 10),
-		Size = UDim2.new(1, -50, 0, 36),
-		ZIndex = 4,
+	}, false)
+
+	-- Header: round gold-rimmed avatar + name
+	local avatar: ImageLabel = create("ImageLabel", {
+		Name = "Avatar",
+		BackgroundColor3 = D.WindowBottom,
+		AnchorPoint = Vector2.new(if isMine then 0 else 1, 0),
+		Position = UDim2.new(if isMine then 0 else 1, if isMine then 14 else -14, 0, 10),
+		Size = UDim2.fromOffset(54, 54),
+		Image = "",
+		ZIndex = 6,
 		Parent = frame,
 	}, {
-		UIUtil.corner(UDim.new(0, 10)),
-		create("UIStroke", { Color = O.Gold, Thickness = 1.2, Transparency = 0.3 }),
+		create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+		create("UIStroke", { Color = D.Gold, Thickness = 2 }),
 	})
 	local name: TextLabel = create("TextLabel", {
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(if isMine then 36 else 12, 0),
-		Size = UDim2.new(1, -60, 1, 0),
-		FontFace = F.Title,
+		Position = UDim2.fromOffset(if isMine then 78 else 14, 12),
+		Size = UDim2.new(1, -92, 0, 26),
+		FontFace = DSF.Title,
 		Text = "",
-		TextColor3 = O.Ink,
-		TextSize = 20,
+		TextColor3 = D.Title,
+		TextSize = 19,
+		TextStrokeTransparency = 0.7,
 		TextXAlignment = if isMine then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		ZIndex = 5,
-		Parent = header,
+		ZIndex = 6,
+		Parent = frame,
 	})
-	if not isMine then
-		name.Position = UDim2.fromOffset(12, 0)
-		name.Size = UDim2.new(1, -52, 1, 0)
-	end
 	local readyMark: TextLabel = create("TextLabel", {
-		BackgroundColor3 = O.Success,
-		AnchorPoint = Vector2.new(if isMine then 1 else 0, 0.5),
-		Position = UDim2.new(if isMine then 1 else 0, if isMine then -6 else 6, 0.5, 0),
-		Size = UDim2.fromOffset(58, 22),
-		FontFace = F.SerifBold,
-		Text = "PRÊT",
-		TextColor3 = Color3.fromRGB(20, 50, 30),
-		TextSize = 12,
+		BackgroundColor3 = D.Claimed,
+		Position = UDim2.fromOffset(if isMine then 78 else COL_W - 14 - 92, 40),
+		Size = UDim2.fromOffset(92, 18),
+		FontFace = DSF.BodyBold,
+		Text = "ACCEPTED",
+		TextColor3 = D.WindowBg,
+		TextSize = 11,
 		Visible = false,
 		ZIndex = 6,
-		Parent = header,
-	}, { UIUtil.corner(UDim.new(1, 0)) })
-	if not isMine then
-		readyMark.AnchorPoint = Vector2.new(0, 0.5)
-		readyMark.Position = UDim2.new(0, 6, 0.5, 0)
-		name.TextXAlignment = Enum.TextXAlignment.Right
-		name.Position = UDim2.fromOffset(70, 0)
-		name.Size = UDim2.new(1, -112, 1, 0)
-	end
-	local avatar: ImageLabel = create("ImageLabel", {
-		Name = "Avatar",
-		BackgroundColor3 = O.NightDeep,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(if isMine then 0 else 1, if isMine then 30 else -30, 0, 28),
-		Size = UDim2.fromOffset(60, 60),
-		Image = "",
-		ZIndex = 7,
 		Parent = frame,
-	}, {
-		UIUtil.corner(UDim.new(1, 0)),
-		create("UIStroke", { Color = O.GoldBright, Thickness = 2.5 }),
-	})
+	}, { create("UICorner", { CornerRadius = UDim.new(1, 0) }), create("UIStroke", { Color = D.Gold, Thickness = 1 }) })
+
 	create("TextLabel", {
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 52),
-		Size = UDim2.new(1, 0, 0, 24),
-		FontFace = F.Title,
-		Text = if isMine then "TON OFFRE" else "SON OFFRE",
-		TextColor3 = O.GoldBright,
-		TextSize = 20,
-		ZIndex = 4,
+		Position = UDim2.new(0.5, 0, 0, 70),
+		Size = UDim2.new(1, 0, 0, 22),
+		FontFace = DSF.Title,
+		Text = if isMine then "YOUR OFFER" else "THEIR OFFER",
+		TextColor3 = D.Title,
+		TextSize = 17,
+		TextStrokeTransparency = 0.7,
+		ZIndex = 5,
 		Parent = frame,
 	})
 
-	local gridW = 3 * SLOT + 2 * SLOT_GAP
+	local gridW = 3 * CELL + 2 * CELL_GAP
 	local grid: Frame = create("Frame", {
 		Name = "Grid",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 82),
-		Size = UDim2.fromOffset(gridW, 2 * SLOT + SLOT_GAP),
+		Position = UDim2.new(0.5, 0, 0, 98),
+		Size = UDim2.fromOffset(gridW, gridW),
 		ZIndex = 4,
 		Parent = frame,
 	}, {
 		create("UIGridLayout", {
-			CellSize = UDim2.fromOffset(SLOT, SLOT),
-			CellPadding = UDim2.fromOffset(SLOT_GAP, SLOT_GAP),
+			CellSize = UDim2.fromOffset(CELL, CELL),
+			CellPadding = UDim2.fromOffset(CELL_GAP, CELL_GAP),
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
 	})
 	local slots = {}
-	for i = 1, MAX_ITEMS do
-		local slot: TextButton = create("TextButton", {
+	for i = 1, GRID_SLOTS do
+		local slot = Ornate.card({
+			ClassName = "TextButton",
 			Name = "Slot" .. i,
 			AutoButtonColor = false,
 			Text = "",
-			BackgroundColor3 = Color3.fromRGB(46, 38, 34),
-			BackgroundTransparency = 0.25,
+			BackgroundColor3 = D.WindowBottom,
+			BackgroundTransparency = if i <= MAX_ITEMS then 0.2 else 0.55,
 			LayoutOrder = i,
 			ZIndex = 5,
 			Parent = grid,
-		}, {
-			UIUtil.corner(UDim.new(0, 12)),
-			create("UIStroke", { Name = "Edge", Color = O.GoldDeep, Thickness = 1.5, Transparency = 0.15 }),
-		})
+		}, false) :: TextButton
+		local stroke = slot:FindFirstChild("CardStroke") :: UIStroke
+		stroke.Name = "Edge"
+		stroke.Thickness = 1
+		if isMine and i <= MAX_ITEMS then
+			Ornate.hover(slot)
+		end
 		slots[i] = slot
 	end
 
-	-- Stardust line
-	local pill: Frame = create("Frame", {
-		Name = "StardustLine",
-		BackgroundColor3 = O.NightSoft,
-		BackgroundTransparency = 0.25,
+	-- Stardust bar under the grid
+	local bar: Frame = create("Frame", {
+		Name = "StardustBar",
+		BackgroundColor3 = D.WindowBottom,
+		BackgroundTransparency = 0.2,
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -12),
 		Size = UDim2.new(1, -28, 0, 40),
 		ZIndex = 4,
 		Parent = frame,
 	}, {
-		UIUtil.corner(UDim.new(1, 0)),
-		create("UIStroke", { Color = O.Gold, Thickness = 1.2, Transparency = 0.3 }),
+		create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+		create("UIStroke", { Color = D.CardStroke, Thickness = 1.5 }),
 	})
 	create("TextLabel", {
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(18, 0),
 		Size = UDim2.new(0.5, 0, 1, 0),
-		FontFace = F.Title,
+		FontFace = DSF.Title,
 		Text = "STARDUST",
-		TextColor3 = O.Ink,
-		TextSize = 18,
+		TextColor3 = D.Title,
+		TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		ZIndex = 5,
-		Parent = pill,
+		Parent = bar,
 	})
-	local icon = Ornate.star(pill, 26, Color3.fromRGB(236, 226, 255), 0, 6)
+	local icon = Ornate.star(bar, 26, Color3.fromRGB(236, 226, 255), 0, 6)
 	icon.Position = UDim2.new(1, -118, 0.5, 0)
-	local column: Column = {
-		frame = frame,
-		avatar = avatar,
-		name = name,
-		readyMark = readyMark,
-		grid = grid,
-		slots = slots,
+	local column: Column = { frame = frame, avatar = avatar, name = name, readyMark = readyMark, slots = slots }
+	local valueProps = {
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -18, 0.5, 0),
+		Size = UDim2.fromOffset(90, 30),
+		FontFace = DSF.BodyBold,
+		Text = "0",
+		TextColor3 = D.GoldBright,
+		TextSize = 19,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		ZIndex = 6,
+		Parent = bar,
 	}
 	if isMine then
-		column.stardustBox = create("TextBox", {
-			BackgroundTransparency = 1,
-			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -18, 0.5, 0),
-			Size = UDim2.fromOffset(90, 30),
-			ClearTextOnFocus = false,
-			FontFace = F.SerifBold,
-			PlaceholderText = "0",
-			PlaceholderColor3 = O.InkMuted,
-			Text = "",
-			TextColor3 = O.GoldBright,
-			TextSize = 20,
-			TextXAlignment = Enum.TextXAlignment.Right,
-			ZIndex = 6,
-			Parent = pill,
-		})
+		valueProps.Text = ""
+		valueProps.ClearTextOnFocus = false
+		valueProps.PlaceholderText = "0"
+		valueProps.PlaceholderColor3 = D.Muted
+		column.stardustBox = create("TextBox", valueProps)
 	else
-		column.stardustText = create("TextLabel", {
-			BackgroundTransparency = 1,
-			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -18, 0.5, 0),
-			Size = UDim2.fromOffset(90, 30),
-			FontFace = F.SerifBold,
-			Text = "0",
-			TextColor3 = O.GoldBright,
-			TextSize = 20,
-			TextXAlignment = Enum.TextXAlignment.Right,
-			ZIndex = 6,
-			Parent = pill,
-		})
+		column.stardustText = create("TextLabel", valueProps)
 	end
 	return column
 end
@@ -450,21 +419,21 @@ local theirs = makeColumn(false)
 -- Bag picker (inside my column, over the grid)
 local picker: ScrollingFrame = create("ScrollingFrame", {
 	Name = "Picker",
-	BackgroundColor3 = O.NightDeep,
-	BackgroundTransparency = 0.05,
+	BackgroundColor3 = D.WindowBottom,
+	BackgroundTransparency = 0.04,
 	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0, 52),
-	Size = UDim2.new(1, -20, 0, 2 * SLOT + SLOT_GAP + 30),
+	Position = UDim2.new(0.5, 0, 0, 66),
+	Size = UDim2.new(1, -20, 0, 3 * CELL + 2 * CELL_GAP + 34),
 	CanvasSize = UDim2.new(),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 	ScrollBarThickness = 5,
-	ScrollBarImageColor3 = O.Gold,
+	ScrollBarImageColor3 = D.Gold,
 	Visible = false,
 	ZIndex = 20,
 	Parent = mine.frame,
 }, {
-	UIUtil.corner(UDim.new(0, 12)),
-	create("UIStroke", { Color = O.Gold, Thickness = 1.5 }),
+	create("UICorner", { CornerRadius = Theme.DS.CardCorner }),
+	create("UIStroke", { Color = D.Gold, Thickness = 1.5 }),
 	UIUtil.padding(8),
 	create("UIGridLayout", {
 		CellSize = UDim2.fromOffset(74, 92),
@@ -473,12 +442,12 @@ local picker: ScrollingFrame = create("ScrollingFrame", {
 	}),
 })
 
--- VS medallion with wings
+-- Round gold VS badge between the columns
 local vs: Frame = create("Frame", {
 	Name = "VS",
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.new(0.5, 0, 0, 108 + (WIN_H - 136) / 2),
+	Position = UDim2.new(0.5, 0, 0, COL_Y + COL_H / 2 - 20),
 	Size = UDim2.fromOffset(150, 80),
 	ZIndex = 8,
 	Parent = window,
@@ -486,10 +455,10 @@ local vs: Frame = create("Frame", {
 for side = -1, 1, 2 do
 	for i = 0, 2 do
 		create("Frame", {
-			BackgroundColor3 = O.GoldBright,
+			BackgroundColor3 = D.GoldBright,
 			AnchorPoint = Vector2.new(if side < 0 then 1 else 0, 0.5),
 			Position = UDim2.new(0.5, side * 22, 0.5, -10 + i * 10),
-			Size = UDim2.fromOffset(46 - i * 10, 11),
+			Size = UDim2.fromOffset(34 - i * 8, 9),
 			Rotation = side * (-22 + i * 18),
 			ZIndex = 8,
 			Parent = vs,
@@ -497,103 +466,96 @@ for side = -1, 1, 2 do
 			UIUtil.corner(UDim.new(1, 0)),
 			create("UIGradient", {
 				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, if side < 0 then 0.6 else 0),
-					NumberSequenceKeypoint.new(1, if side < 0 then 0 else 0.6),
+					NumberSequenceKeypoint.new(0, if side < 0 then 0.7 else 0),
+					NumberSequenceKeypoint.new(1, if side < 0 then 0 else 0.7),
 				}),
 			}),
 		})
 	end
 end
 create("TextLabel", {
-	BackgroundColor3 = O.Night,
+	BackgroundColor3 = D.CloseBg,
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.5),
 	Size = UDim2.fromOffset(62, 62),
-	FontFace = F.Title,
+	FontFace = DSF.TitleBold,
 	Text = "VS",
-	TextColor3 = O.GoldBright,
-	TextSize = 26,
+	TextColor3 = D.GoldBright,
+	TextSize = 24,
 	ZIndex = 9,
 	Parent = vs,
-}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = O.GoldBright, Thickness = 3 }) })
+}, {
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+	create("UIStroke", { Color = D.Gold, Thickness = 2.5 }),
+})
 
--- Bottom row: [Prêt] [CONFIRMER] [Refuser]
-local bottom: Frame = create("Frame", {
-	BackgroundTransparency = 1,
-	AnchorPoint = Vector2.new(0.5, 1),
-	Position = UDim2.fromScale(0.5, 1),
-	Size = UDim2.fromOffset(WIN_W, 74),
+-- Footer: glowing CONFIRM pill straddling the bottom edge + discreet Decline
+local confirmGlow: Frame = create("Frame", {
+	Name = "ConfirmGlow",
+	BackgroundColor3 = D.GoldBright,
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.5, 0, 1, 0),
+	Size = UDim2.fromOffset(350, 88),
 	ZIndex = 10,
 	Parent = root,
+}, {
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+	create("UIGradient", {
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.5, 0.45),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	}),
 })
 local confirmButton: TextButton = create("TextButton", {
 	Name = "Confirm",
 	AutoButtonColor = false,
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.45),
-	Size = UDim2.fromOffset(320, 62),
+	Position = UDim2.new(0.5, 0, 1, 0),
+	Size = UDim2.fromOffset(300, 60),
 	BackgroundColor3 = Color3.new(1, 1, 1),
-	FontFace = F.Title,
-	Text = "CONFIRMER",
-	TextColor3 = Color3.fromRGB(50, 34, 16),
-	TextSize = 30,
+	FontFace = DSF.TitleBold,
+	Text = "ACCEPT OFFER",
+	TextColor3 = D.ButtonText,
+	TextSize = 26,
 	ZIndex = 11,
-	Parent = bottom,
+	Parent = root,
 }, {
-	UIUtil.corner(UDim.new(1, 0)),
-	create("UIStroke", { Color = Color3.fromRGB(255, 246, 210), Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }),
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+	create("UIStroke", { Color = D.GoldLight, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }),
 })
 local confirmGradient: UIGradient = create("UIGradient", {
 	Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 214, 120)),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 240, 190)),
-		ColorSequenceKeypoint.new(1, CYAN),
+		ColorSequenceKeypoint.new(0, D.ButtonTop),
+		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(255, 244, 205)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(120, 226, 240)),
 	}),
 	Parent = confirmButton,
 })
-
-local function checkButton(text: string, x: number): (TextButton, Frame)
-	local button: TextButton = create("TextButton", {
-		AutoButtonColor = false,
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0.5, x, 0.45, 0),
-		Size = UDim2.fromOffset(130, 40),
-		Text = "",
-		ZIndex = 11,
-		Parent = bottom,
-	})
-	local box: Frame = create("Frame", {
-		BackgroundColor3 = O.NightDeep,
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.fromScale(0, 0.5),
-		Size = UDim2.fromOffset(30, 30),
-		ZIndex = 12,
-		Parent = button,
-	}, { UIUtil.corner(UDim.new(0, 6)), create("UIStroke", { Color = O.GoldBright, Thickness = 2 }) })
-	local tick: Frame = create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 13, Parent = box })
-	create("Frame", { BackgroundColor3 = O.GoldBright, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.34, 0.6), Size = UDim2.fromOffset(10, 4), Rotation = 45, ZIndex = 13, Parent = tick }, { UIUtil.corner(UDim.new(1, 0)) })
-	create("Frame", { BackgroundColor3 = O.GoldBright, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.6, 0.46), Size = UDim2.fromOffset(20, 4), Rotation = -55, ZIndex = 13, Parent = tick }, { UIUtil.corner(UDim.new(1, 0)) })
-	create("TextLabel", {
-		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(40, 0),
-		Size = UDim2.new(1, -40, 1, 0),
-		FontFace = F.Title,
-		Text = text,
-		TextColor3 = O.Ink,
-		TextSize = 22,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		ZIndex = 12,
-		Parent = button,
-	})
-	return button, tick
-end
-local readyButton, readyTick = checkButton("Prêt", 180)
-local declineButton, declineTick = checkButton("Refuser", 310)
-declineTick.Visible = false
+Ornate.hover(confirmButton)
+local declineButton: TextButton = create("TextButton", {
+	Name = "Decline",
+	AutoButtonColor = false,
+	AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0.5, 176, 1, 0),
+	Size = UDim2.fromOffset(110, 38),
+	BackgroundColor3 = D.CloseBg,
+	BackgroundTransparency = 0.1,
+	FontFace = DSF.Body,
+	Text = "Decline",
+	TextColor3 = D.Secondary,
+	TextSize = 16,
+	ZIndex = 11,
+	Parent = root,
+}, {
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+	create("UIStroke", { Color = D.CardStroke, Thickness = 1.5 }),
+})
+Ornate.hover(declineButton)
 
 -- ============================================================================
--- Invite popup
+-- Invite popup (small ornate card, top right)
 -- ============================================================================
 
 local invite = Ornate.frame({
@@ -605,20 +567,20 @@ local invite = Ornate.frame({
 	Parent = canvas,
 }, { corners = false })
 local inviteAvatar: ImageLabel = create("ImageLabel", {
-	BackgroundColor3 = O.NightDeep,
+	BackgroundColor3 = D.WindowBottom,
 	Position = UDim2.fromOffset(18, 18),
 	Size = UDim2.fromOffset(54, 54),
 	ZIndex = 5,
 	Parent = invite,
-}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = O.GoldBright, Thickness = 2 }) })
+}, { create("UICorner", { CornerRadius = UDim.new(1, 0) }), create("UIStroke", { Color = D.Gold, Thickness = 2 }) })
 local inviteText: TextLabel = create("TextLabel", {
 	BackgroundTransparency = 1,
 	Position = UDim2.fromOffset(84, 16),
 	Size = UDim2.new(1, -100, 0, 58),
-	FontFace = F.Serif,
+	FontFace = DSF.Body,
 	RichText = true,
 	Text = "",
-	TextColor3 = O.Ink,
+	TextColor3 = D.Secondary,
 	TextSize = 16,
 	TextWrapped = true,
 	TextXAlignment = Enum.TextXAlignment.Left,
@@ -626,27 +588,27 @@ local inviteText: TextLabel = create("TextLabel", {
 	Parent = invite,
 })
 local inviteBar: Frame = create("Frame", {
-	BackgroundColor3 = O.Gold,
+	BackgroundColor3 = D.Gold,
 	BorderSizePixel = 0,
 	Position = UDim2.new(0, 18, 0, 78),
 	Size = UDim2.new(1, -36, 0, 3),
 	ZIndex = 5,
 	Parent = invite,
 })
-local acceptInvite = Ornate.goldButton({ text = "Accepter", size = Vector2.new(160, 34), position = UDim2.fromOffset(18, 88), parent = invite, textSize = 18 })
+local acceptInvite = Ornate.goldButton({ text = "Accept", size = Vector2.new(160, 34), position = UDim2.fromOffset(18, 88), parent = invite, textSize = 17 })
 local refuseInvite: TextButton = create("TextButton", {
 	AutoButtonColor = false,
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -18, 0, 88),
 	Size = UDim2.fromOffset(160, 34),
-	BackgroundColor3 = O.NightDeep,
-	FontFace = F.Title,
-	Text = "Refuser",
-	TextColor3 = O.InkSoft,
-	TextSize = 18,
+	BackgroundColor3 = D.CloseBg,
+	FontFace = DSF.Body,
+	Text = "Decline",
+	TextColor3 = D.Secondary,
+	TextSize = 16,
 	ZIndex = 5,
 	Parent = invite,
-}, { UIUtil.corner(UDim.new(0, 12)), create("UIStroke", { Color = O.GoldDeep, Thickness = 1.5 }) })
+}, { create("UICorner", { CornerRadius = UDim.new(0, 12) }), create("UIStroke", { Color = D.CardStroke, Thickness = 1.5 }) })
 
 -- ============================================================================
 -- Rendering
@@ -660,54 +622,69 @@ local function clearSlot(slot: TextButton)
 	end
 end
 
-local function fillSlot(slot: TextButton, entry: any, locked: boolean)
+-- Border colour: mutation colour when mutated (Astral cyan, Celestial gold...),
+-- else the rarity colour (Mythic violet...).
+local function itemColor(entry: any): Color3
+	local mutation = entry.MutationId and Config.MutationsById[entry.MutationId]
+	if mutation then
+		return mutation.Color
+	end
+	local rarity = rarityOf(starCfg(entry.StarId))
+	return if rarity then rarity.Color else D.Gold
+end
+
+local function fillSlot(slot: TextButton, entry: any, locked: boolean, active: boolean)
 	clearSlot(slot)
 	local edge = slot:FindFirstChild("Edge") :: UIStroke?
 	if not entry then
-		slot.BackgroundColor3 = Color3.fromRGB(46, 38, 34)
+		slot.BackgroundColor3 = D.WindowBottom
 		if edge then
-			edge.Color = O.GoldDeep
-			edge.Thickness = 1.5
+			edge.Color = D.CardStroke
+			edge.Thickness = 1
+			edge.Transparency = if active then 0 else 0.5
 		end
-		constellation(slot, slot.LayoutOrder, 6)
+		if active then
+			constellation(slot, slot.LayoutOrder, 6)
+		end
 		return
 	end
 	local star = starCfg(entry.StarId)
 	local rarity = rarityOf(star)
-	local rarityColor: Color3 = if rarity then rarity.Color else O.Ink
-	slot.BackgroundColor3 = O.NightSoft:Lerp(rarityColor, 0.12)
+	local color = itemColor(entry)
+	slot.BackgroundColor3 = D.CardBg:Lerp(color, 0.14)
 	if edge then
-		edge.Color = rarityColor
-		edge.Thickness = 2.5
+		edge.Color = color
+		edge.Thickness = 2
+		edge.Transparency = 0
 	end
 	if star then
-		local portrait = Widgets.starPortrait(slot, star, 58, { z = 6, mutationId = entry.MutationId })
+		local portrait = Widgets.starPortrait(slot, star, 52, { z = 6, mutationId = entry.MutationId })
 		portrait.AnchorPoint = Vector2.new(0.5, 0)
 		portrait.Position = UDim2.new(0.5, 0, 0, 4)
 	end
 	local mutation = entry.MutationId and Config.MutationsById[entry.MutationId]
 	create("TextLabel", {
 		BackgroundTransparency = 1,
-		Position = UDim2.new(0, 2, 1, -38),
-		Size = UDim2.new(1, -4, 0, 16),
-		FontFace = F.SerifBold,
+		Position = UDim2.new(0, 2, 1, -36),
+		Size = UDim2.new(1, -4, 0, 14),
+		FontFace = DSF.BodyBold,
 		Text = if mutation then mutation.DisplayName else (if rarity then rarity.DisplayName else ""),
-		TextColor3 = if mutation then mutation.Color else rarityColor,
-		TextSize = 12,
-		TextStrokeTransparency = 0.5,
+		TextColor3 = color,
+		TextSize = 11,
+		TextStrokeTransparency = 0.6,
 		ZIndex = 7,
 		Parent = slot,
 	})
 	create("TextLabel", {
 		BackgroundTransparency = 1,
-		Position = UDim2.new(0, 2, 1, -22),
+		Position = UDim2.new(0, 2, 1, -21),
 		Size = UDim2.new(1, -4, 0, 18),
-		FontFace = F.Serif,
+		FontFace = DSF.Body,
 		Text = if star then star.DisplayName else tostring(entry.StarId),
-		TextColor3 = O.Ink,
-		TextSize = 12,
+		TextColor3 = D.Title,
+		TextSize = 11,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		TextStrokeTransparency = 0.5,
+		TextStrokeTransparency = 0.6,
 		ZIndex = 7,
 		Parent = slot,
 	})
@@ -770,28 +747,29 @@ local function renderPicker()
 		end
 		return (a.StardustValue or 0) > (b.StardustValue or 0)
 	end)
-	create("TextButton", {
+	local back: TextButton = create("TextButton", {
 		Name = "Back",
 		AutoButtonColor = false,
-		BackgroundColor3 = O.NightSoft,
-		FontFace = F.Title,
-		Text = "Retour",
-		TextColor3 = O.GoldBright,
+		BackgroundColor3 = D.CloseBg,
+		FontFace = DSF.TitleBold,
+		Text = "Back",
+		TextColor3 = D.Gold,
 		TextSize = 16,
 		LayoutOrder = 0,
 		ZIndex = 21,
 		Parent = picker,
-	}, { UIUtil.corner(UDim.new(0, 10)), create("UIStroke", { Color = O.Gold, Thickness = 1 }) }).Activated:Connect(function()
+	}, { create("UICorner", { CornerRadius = Theme.DS.CardCorner }), create("UIStroke", { Color = D.Gold, Thickness = 1 }) })
+	back.Activated:Connect(function()
 		picking = false
 		render()
 	end)
 	if #list == 0 then
 		create("TextLabel", {
 			BackgroundTransparency = 1,
-			FontFace = F.Serif,
-			Text = "Sac vide",
-			TextColor3 = O.InkMuted,
-			TextSize = 13,
+			FontFace = DSF.Body,
+			Text = "Empty bag",
+			TextColor3 = D.Muted,
+			TextSize = 12,
 			LayoutOrder = 1,
 			ZIndex = 21,
 			Parent = picker,
@@ -799,20 +777,18 @@ local function renderPicker()
 	end
 	for i, entry in list do
 		local star = starCfg(entry.StarId)
-		local rarity = rarityOf(star)
-		local cell: TextButton = create("TextButton", {
+		local cell = Ornate.card({
+			ClassName = "TextButton",
 			AutoButtonColor = false,
 			Text = "",
-			BackgroundColor3 = O.NightSoft,
 			LayoutOrder = i + 1,
 			ZIndex = 21,
 			Parent = picker,
-		}, {
-			UIUtil.corner(UDim.new(0, 10)),
-			create("UIStroke", { Color = if rarity then rarity.Color else O.Gold, Thickness = 1.5 }),
-		})
+		}, false) :: TextButton
+		local stroke = cell:FindFirstChild("CardStroke") :: UIStroke
+		stroke.Color = itemColor(entry)
 		if star then
-			local portrait = Widgets.starOrb(cell, star, 46, { z = 22 })
+			local portrait = Widgets.starOrb(cell, star, 44, { z = 22 })
 			portrait.AnchorPoint = Vector2.new(0.5, 0)
 			portrait.Position = UDim2.new(0.5, 0, 0, 6)
 		end
@@ -820,16 +796,16 @@ local function renderPicker()
 			BackgroundTransparency = 1,
 			Position = UDim2.new(0, 2, 1, -36),
 			Size = UDim2.new(1, -4, 0, 32),
-			FontFace = F.Serif,
-			Text = (if star then star.DisplayName else tostring(entry.StarId)),
-			TextColor3 = O.Ink,
+			FontFace = DSF.Body,
+			Text = if star then star.DisplayName else tostring(entry.StarId),
+			TextColor3 = D.Title,
 			TextSize = 10,
 			TextWrapped = true,
 			ZIndex = 22,
 			Parent = cell,
 		})
 		if entry.Locked then
-			cell.BackgroundTransparency = 0.5
+			cell.BackgroundTransparency = 0.55
 			padlock(cell, 23)
 		end
 		cell.Activated:Connect(function()
@@ -855,11 +831,10 @@ local function renderColumn(col: Column, side: any, isMine: boolean)
 	col.name.Text = if side then tostring(side.displayName) else ""
 	col.avatar.Image = if side then headshot(side.userId) else ""
 	col.readyMark.Visible = side ~= nil and side.isReady
-	col.readyMark.Text = if side and side.isConfirmed then "CONFIRMÉ" else "PRÊT"
-	col.readyMark.Size = UDim2.fromOffset(if side and side.isConfirmed then 84 else 58, 22)
+	col.readyMark.Text = if side and side.isConfirmed then "CONFIRMED" else "ACCEPTED"
 	local offered = if side then side.offeredStars else {}
 	for i, slot in col.slots do
-		fillSlot(slot, offered[i], side ~= nil and side.isReady)
+		fillSlot(slot, offered[i], side ~= nil and side.isReady, i <= MAX_ITEMS)
 	end
 	if isMine then
 		local box = col.stardustBox
@@ -869,6 +844,7 @@ local function renderColumn(col: Column, side: any, isMine: boolean)
 	elseif col.stardustText then
 		col.stardustText.Text = UIUtil.formatNumber(if side then side.stardustOffer else 0)
 	end
+	Ornate.setHighlight(col.frame:FindFirstChild("CardStroke") :: UIStroke, side ~= nil and side.isReady)
 end
 
 render = function()
@@ -883,47 +859,49 @@ render = function()
 	if picker.Visible then
 		renderPicker()
 	end
-	readyTick.Visible = me ~= nil and me.isReady
 	renderConfirm()
 end
 
+local function setPill(text: string, enabled: boolean)
+	confirmButton.Text = text
+	confirmButton.Active = enabled
+	confirmButton:SetAttribute("Disabled", not enabled)
+	confirmGradient.Enabled = enabled
+	confirmButton.BackgroundColor3 = if enabled then Color3.new(1, 1, 1) else D.CloseBg
+	confirmButton.TextColor3 = if enabled then D.ButtonText else D.Secondary
+	confirmGlow.Visible = enabled
+end
+
+-- Primary action pill:
+--   Negotiating, not accepted -> "ACCEPT OFFER" (RequestTradeSetReady true)
+--   Negotiating, accepted     -> "WAITING..."   (click = edit, ready false)
+--   Confirming                -> "CONFIRM (2s)" -> "CONFIRM (1s)" -> "CONFIRM"
+--   Confirmed by me           -> "CONFIRMED"
 renderConfirm = function()
 	local snap = snapshot
 	if not isActive(snap) then
 		return
 	end
 	local me, other = mySide(snap)
-	local now = ClientState.Now()
-	local canConfirm = false
+	local otherName = tostring(other and other.displayName or "the other player")
 	if snap.status == "Confirming" then
-		local remaining = snap.confirmUnlockAt - now
+		local remaining = snap.confirmUnlockAt - ClientState.Now()
 		if me and me.isConfirmed then
-			confirmButton.Text = "EN ATTENTE..."
-			statusLine.Text = "Tu as confirmé. En attente de " .. tostring(other and other.displayName or "l'autre joueur") .. "..."
+			setPill("CONFIRMED", false)
+			statusLine.Text = "Confirmed. Waiting for " .. otherName .. "..."
 		elseif remaining > 0 then
-			confirmButton.Text = string.format("CONFIRMER (%ds)", math.ceil(remaining))
-			statusLine.Text = "Offres verrouillées. Vérifie bien avant de confirmer."
+			setPill(string.format("CONFIRM (%ds)", math.ceil(remaining)), false)
+			statusLine.Text = "Both offers are locked. Check them carefully."
 		else
-			confirmButton.Text = "CONFIRMER"
-			statusLine.Text = "Offres verrouillées. Tu peux confirmer l'échange."
-			canConfirm = true
+			setPill("CONFIRM", not busy)
+			statusLine.Text = "Both offers are locked. You can confirm the trade."
 		end
+	elseif me and me.isReady then
+		setPill("WAITING...", not busy)
+		statusLine.Text = "Offer accepted. Waiting for " .. otherName .. "  (click WAITING to edit)"
 	else
-		confirmButton.Text = "CONFIRMER"
-		if me and me.isReady then
-			statusLine.Text = "Tu es prêt. En attente de " .. tostring(other and other.displayName or "l'autre joueur") .. "..."
-		else
-			statusLine.Text = "Ajoute des étoiles ou des Stardust, puis coche « Prêt »."
-		end
-	end
-	Widgets.setEnabled(confirmButton, canConfirm and not busy)
-	confirmGradient.Enabled = canConfirm
-	if not canConfirm then
-		confirmButton.BackgroundColor3 = O.NightSoft
-		confirmButton.TextColor3 = O.InkMuted
-	else
-		confirmButton.BackgroundColor3 = Color3.new(1, 1, 1)
-		confirmButton.TextColor3 = Color3.fromRGB(50, 34, 16)
+		setPill("ACCEPT OFFER", not busy)
+		statusLine.Text = "Add stars or Stardust, then accept the offer."
 	end
 end
 
@@ -1001,9 +979,7 @@ local function cancelTrade()
 		closeWindow()
 		return
 	end
-	declineTick.Visible = true
 	local response = Net.invoke("RequestTradeCancel", { tradeId = snapshot.tradeId })
-	declineTick.Visible = false
 	if not response.ok then
 		Toast.fromError(response)
 		closeWindow()
@@ -1052,7 +1028,7 @@ local historyWindow = Ornate.frame({
 	Parent = historyCanvas,
 })
 local historyScale: UIScale = create("UIScale", { Parent = historyWindow })
-Ornate.title(historyWindow, "DERNIERS ÉCHANGES", 32, 18)
+Ornate.title(historyWindow, "RECENT TRADES", 32, 18)
 local historyClose = Ornate.closeButton(historyWindow)
 local historyList: ScrollingFrame = create("ScrollingFrame", {
 	BackgroundTransparency = 1,
@@ -1073,7 +1049,7 @@ create("TextLabel", {
 	Position = UDim2.new(0.5, 0, 1, -14),
 	Size = UDim2.new(1, -60, 0, 18),
 	FontFace = F.Serif,
-	Text = "Historique de cette session de jeu.",
+	Text = "Trades from this play session.",
 	TextColor3 = O.InkMuted,
 	TextSize = 12,
 	ZIndex = 5,
@@ -1091,7 +1067,7 @@ local function describe(stars: { any }, dust: number): string
 	if dust > 0 then
 		table.insert(parts, string.format('<font color="#FFE296">%s Stardust</font>', UIUtil.formatNumber(dust)))
 	end
-	return if #parts > 0 then table.concat(parts, ", ") else "rien"
+	return if #parts > 0 then table.concat(parts, ", ") else "nothing"
 end
 
 local function ago(t: number): string
@@ -1155,7 +1131,7 @@ local function renderHistory()
 			ZIndex = 7,
 			Parent = row,
 		})
-		for line, data in { { "Donné", describe(h.gave, h.gaveDust) }, { "Reçu", describe(h.got, h.gotDust) } } do
+		for line, data in { { "Gave", describe(h.gave, h.gaveDust) }, { "Received", describe(h.got, h.gotDust) } } do
 			create("TextLabel", {
 				BackgroundTransparency = 1,
 				Position = UDim2.fromOffset(70, 30 + (line - 1) * 24),
@@ -1332,7 +1308,7 @@ end
 Remotes.GetEvent("TradeInviteReceived").OnClientEvent:Connect(function(payload: any)
 	pendingInvite = payload
 	inviteAvatar.Image = headshot(payload.fromUserId)
-	inviteText.Text = string.format('<font color="#FFE296"><b>%s</b></font> souhaite échanger avec toi.', tostring(payload.fromDisplayName))
+	inviteText.Text = string.format('<font color="#FFE296"><b>%s</b></font> wants to trade with you.', tostring(payload.fromDisplayName))
 	invite.Visible = true
 	invite.Position = UDim2.new(1, 420, 0, 110)
 	UIUtil.tween(invite, Theme.Motion.Pop, { Position = UDim2.new(1, -20, 0, 110) })
@@ -1368,11 +1344,11 @@ end)
 for i, slot in mine.slots do
 	slot.Activated:Connect(function()
 		local me = mySide(snapshot)
-		if not me or not isActive(snapshot) then
+		if not me or not isActive(snapshot) or i > MAX_ITEMS then
 			return
 		end
 		if me.isReady then
-			Toast.show("Décoche « Prêt » pour modifier ton offre.", "Info", 2)
+			Toast.show("Clique sur « WAITING... » pour modifier ton offre.", "Info", 2)
 			return
 		end
 		local entry = me.offeredStars[i]
@@ -1406,25 +1382,19 @@ stardustBox.FocusLost:Connect(function()
 	render()
 end)
 
-UIUtil.bindButton(readyButton, function()
-	local me = mySide(snapshot)
-	if not me or not isActive(snapshot) or busy then
-		return
-	end
-	busy = true
-	local response = Net.invoke("RequestTradeSetReady", { tradeId = snapshot.tradeId, ready = not me.isReady })
-	busy = false
-	if not response.ok then
-		Toast.fromError(response)
-	end
-end)
-
 UIUtil.bindButton(confirmButton, function()
-	if busy or confirmButton:GetAttribute("Disabled") or not snapshot then
+	local snap = snapshot
+	local me = mySide(snap)
+	if busy or not me or not isActive(snap) or confirmButton:GetAttribute("Disabled") then
 		return
 	end
 	busy = true
-	local response = Net.invoke("RequestTradeConfirm", { tradeId = snapshot.tradeId })
+	local response
+	if snap.status == "Confirming" then
+		response = Net.invoke("RequestTradeConfirm", { tradeId = snap.tradeId })
+	else
+		response = Net.invoke("RequestTradeSetReady", { tradeId = snap.tradeId, ready = not me.isReady })
+	end
 	busy = false
 	if not response.ok then
 		if response.errorCode == "ERR_TRADE_SAFETY_DELAY" then
@@ -1433,7 +1403,7 @@ UIUtil.bindButton(confirmButton, function()
 			Toast.fromError(response)
 		end
 	end
-	render()
+	renderConfirm()
 end)
 
 UIUtil.bindButton(declineButton, cancelTrade)

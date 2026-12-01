@@ -1,22 +1,23 @@
 --!strict
 --[[
-	ASTREIA - Robux shop (V4 Phase 3)
-	Ornate "BOUTIQUE CÉLESTE" window opened by the gold "Boutique" (R$) side
-	button of the HUD (UIBus "RobuxShop").
+	ASTREIA - Robux shop "CELESTIAL SHOP" (V4, Theme.DS art direction)
+	Opened by the gold "Boutique" (R$) side button of the HUD (UIBus "RobuxShop").
 
-	  - Hero banner: "DÉCLENCHER UNE PLUIE DE MÉTÉORES" for the whole server,
-	    animated falling meteors, server weather queue count, price button.
-	  - PASSES PERMANENTS: four clear cards (Chance x2, VIP Gardien Doré,
-	    Auto-Roll, Sac +50) with drawn icons, owned state ("Possédé").
-	  - BOOSTS & STARDUST: compact cards for the other server weathers and the
-	    Stardust pouches.
+	Layout:
+	  - 2 x 2 grid of large cards for the four Gamepasses
+	    (2X LUCK, VIP, AUTO-ROLL, +50 STORAGE): title on top, big glowing
+	    icon in the middle, rounded emerald/gold price button at the bottom
+	    ("249 Robux") or "Owned".
+	  - Featured banner at the bottom (full width, bright gold border):
+	    SUMMON METEOR SHOWER (SERVER EVENT), text on the left, Robux button on
+	    the right, server weather queue count, animated meteors.
 
 	Prices come from MarketplaceService:GetProductInfo when the AssetId /
-	ProductId is set; while they are still 0 (before publishing) the
-	Config.PriceRobux values are shown and a purchase attempt explains that the
-	item opens at launch (server answers ERR_PRODUCT_NOT_CONFIGURED).
-	Purchases always go through RequestPromptPurchase (server opens the
-	Roblox prompt and grants rewards via ProcessReceipt).
+	ProductId is set (fetched in the background); while they are still 0
+	(before publishing) Config.PriceRobux is shown, and a purchase attempt
+	explains that the item opens at launch (ERR_PRODUCT_NOT_CONFIGURED).
+	Purchases always go through RequestPromptPurchase (server prompts and
+	grants via ProcessReceipt).
 ]]
 
 local MarketplaceService = game:GetService("MarketplaceService")
@@ -41,8 +42,8 @@ local Settings = require(Modules:WaitForChild("Settings"))
 local Ornate = require(Modules:WaitForChild("Ornate"))
 
 local create = UIUtil.create
-local O = Ornate.Colors
-local F = Ornate.Fonts
+local D = Theme.DS.Colors
+local DSF = Theme.DS.Fonts
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -50,58 +51,57 @@ local playerGui = player:WaitForChild("PlayerGui")
 ClientState.Start()
 
 local PANEL_NAME: UIBus.PanelName = "RobuxShop"
-local WIN_W, WIN_H = 920, 650
-local PASS_ORDER = { "DoubleLuck", "VIPGolden", "AutoRollGacha", "ExtraStorage50" }
-local SMALL_ORDER = { "ServerAuroraBorealis", "ServerBloodMoon", "StardustPouchSmall", "StardustPouchLarge" }
+local WIN_W, WIN_H = 780, 676
+local CARD_W, CARD_H = 345, 222
+local CARD_GAP = 16
+local GRID_Y = 86
+local BANNER_Y = GRID_Y + 2 * CARD_H + CARD_GAP + 18
+local BANNER_H = 104
 local HERO_KEY = "ServerMeteorShower"
 
-local SHORT: { [string]: { name: string, line: string, accent: Color3 } } = {
-	DoubleLuck = { name = "Chance ×2", line = "Double ta chance à chaque capture et chaque vœu.", accent = Color3.fromRGB(140, 236, 170) },
-	VIPGolden = { name = "VIP Gardien Doré", line = "Titre doré, chance ×1,25 et +25 places dans le sac.", accent = Color3.fromRGB(255, 210, 120) },
-	AutoRollGacha = { name = "Auto-Roll", line = "Les vœux s'enchaînent tout seuls à l'Observatoire.", accent = Color3.fromRGB(170, 150, 255) },
-	ExtraStorage50 = { name = "Sac +50", line = "50 places en plus pour garder tes plus belles étoiles.", accent = Color3.fromRGB(110, 226, 255) },
-	ServerAuroraBorealis = { name = "Aurore Boréale", line = "Serveur · mutations ↑ · 1 vœu offert", accent = Color3.fromRGB(110, 236, 210) },
-	ServerBloodMoon = { name = "Lune de Sang", line = "Serveur · chance ×2,5 · 2 vœux offerts", accent = Color3.fromRGB(255, 90, 110) },
-	StardustPouchSmall = { name = "Bourse 1 500", line = "+1 500 Stardust", accent = Color3.fromRGB(255, 214, 128) },
-	StardustPouchLarge = { name = "Coffre 5 000", line = "+5 000 Stardust", accent = Color3.fromRGB(255, 190, 90) },
+local PASSES = {
+	{ key = "DoubleLuck", title = "2X LUCK", line = "Double your luck on every catch and wish.", accent = Color3.fromRGB(140, 236, 170) },
+	{ key = "VIPGolden", title = "VIP", line = "Golden title, x1.25 luck, +25 bag slots.", accent = Color3.fromRGB(255, 210, 120) },
+	{ key = "AutoRollGacha", title = "AUTO-ROLL", line = "Wishes roll on their own at the Observatory.", accent = Color3.fromRGB(176, 150, 255) },
+	{ key = "ExtraStorage50", title = "+50 STORAGE", line = "50 more slots for your finest stars.", accent = Color3.fromRGB(110, 226, 255) },
 }
 
 -- ============================================================================
 -- Catalog + prices
 -- ============================================================================
 
-local function passCfg(key: string): any
-	return Config.GamepassesByKey and Config.GamepassesByKey[key]
-end
-local function productCfg(key: string): any
+local function cfgOf(kind: string, key: string): any
+	if kind == "Gamepass" then
+		return Config.GamepassesByKey and Config.GamepassesByKey[key]
+	end
 	return Config.DevProductsByKey and Config.DevProductsByKey[key]
 end
 
 local priceCache: { [string]: number } = {}
 
--- Returns the live Robux price, or the Config fallback while IDs are 0.
-local function priceOf(kind: string, key: string, fetch: boolean?): (number, boolean)
-	local cfg = if kind == "Gamepass" then passCfg(key) else productCfg(key)
+-- Live Robux price when the id is configured, else the Config fallback.
+local function priceOf(kind: string, key: string, fetch: boolean?): number
+	local cfg = cfgOf(kind, key)
 	local fallback = if cfg then (cfg.PriceRobux or 0) else 0
 	local id = if cfg then (if kind == "Gamepass" then cfg.AssetId else cfg.ProductId) else 0
 	if not id or id <= 0 then
-		return fallback, false
+		return fallback
 	end
 	local cacheKey = kind .. ":" .. key
 	if priceCache[cacheKey] then
-		return priceCache[cacheKey], true
+		return priceCache[cacheKey]
 	end
 	if not fetch then
-		return fallback, false
+		return fallback
 	end
 	local ok, info = pcall(function()
 		return MarketplaceService:GetProductInfo(id, if kind == "Gamepass" then Enum.InfoType.GamePass else Enum.InfoType.Product)
 	end)
 	if ok and type(info) == "table" and type(info.PriceInRobux) == "number" then
 		priceCache[cacheKey] = info.PriceInRobux
-		return info.PriceInRobux, true
+		return info.PriceInRobux
 	end
-	return fallback, false
+	return fallback
 end
 
 local function owned(key: string): boolean
@@ -136,158 +136,86 @@ UIUtil.attachAutoScale(canvas)
 local window = Ornate.frame({
 	Name = "Window",
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.52),
+	Position = UDim2.fromScale(0.5, 0.5),
 	Size = UDim2.fromOffset(WIN_W, WIN_H),
 	Parent = canvas,
 })
 local windowScale: UIScale = create("UIScale", { Parent = window })
-Ornate.title(window, "BOUTIQUE CÉLESTE", 40, 16)
+Ornate.title(window, "CELESTIAL SHOP", 34, 18)
 local closeButton = Ornate.closeButton(window)
 
 -- ============================================================================
--- Price buttons
+-- Price buttons (rounded, emerald body with a gold rim)
 -- ============================================================================
 
 type Buy = { kind: string, key: string, button: TextButton, card: GuiObject }
 local buys: { Buy } = {}
 local purchasing = false
 
-local function priceButton(parent: Instance, kind: string, key: string, size: Vector2, position: UDim2, anchor: Vector2, card: GuiObject): TextButton
-	local button = Ornate.goldButton({
-		text = "R$ ...",
-		size = size,
-		position = position,
-		anchor = anchor,
-		parent = parent,
-		textSize = math.floor(size.Y * 0.5),
-		z = 8,
+local function priceButton(parent: Instance, kind: string, key: string, size: Vector2, position: UDim2, anchor: Vector2, card: GuiObject, z: number): TextButton
+	local button: TextButton = create("TextButton", {
+		Name = "Price",
+		AutoButtonColor = false,
+		AnchorPoint = anchor,
+		Position = position,
+		Size = UDim2.fromOffset(size.X, size.Y),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		FontFace = DSF.TitleBold,
+		Text = "...",
+		TextColor3 = Color3.new(1, 1, 1),
+		TextSize = math.floor(size.Y * 0.44),
+		TextStrokeColor3 = Color3.fromRGB(12, 50, 36),
+		TextStrokeTransparency = 0.6,
+		ZIndex = z,
+		Parent = parent,
+	}, {
+		create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+		create("UIGradient", {
+			Color = ColorSequence.new(Color3.fromRGB(86, 214, 156), Color3.fromRGB(36, 140, 98)),
+			Rotation = 90,
+		}),
+		create("UIStroke", { Color = D.Gold, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }),
 	})
+	Ornate.hover(button)
 	table.insert(buys, { kind = kind, key = key, button = button, card = card })
 	return button
 end
 
 -- ============================================================================
--- Hero banner: meteor shower
+-- 2 x 2 pass grid
 -- ============================================================================
 
-local hero: CanvasGroup = create("CanvasGroup", {
-	Name = "Hero",
-	BackgroundColor3 = Color3.new(1, 1, 1),
-	Position = UDim2.fromOffset(30, 92),
-	Size = UDim2.new(1, -60, 0, 140),
+local grid: Frame = create("Frame", {
+	Name = "Passes",
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, GRID_Y),
+	Size = UDim2.fromOffset(2 * CARD_W + CARD_GAP, 2 * CARD_H + CARD_GAP),
 	ZIndex = 4,
 	Parent = window,
 }, {
-	UIUtil.corner(UDim.new(0, 16)),
-	create("UIGradient", {
-		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(60, 24, 70)),
-			ColorSequenceKeypoint.new(0.55, Color3.fromRGB(110, 40, 70)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 90, 60)),
-		}),
-		Rotation = 0,
-	}),
-})
-create("UIStroke", { Color = Color3.fromRGB(255, 170, 110), Thickness = 2, Parent = hero })
-
-local meteors: { { frame: Frame, speed: number, phase: number, y: number } } = {}
-for i = 1, 9 do
-	local m: Frame = create("Frame", {
-		BackgroundColor3 = Color3.fromRGB(255, 200, 140),
-		AnchorPoint = Vector2.new(1, 0.5),
-		Size = UDim2.fromOffset(math.random(60, 120), 3),
-		Rotation = 28,
-		ZIndex = 5,
-		Parent = hero,
-	}, {
-		UIUtil.corner(UDim.new(1, 0)),
-		create("UIGradient", {
-			Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 1),
-				NumberSequenceKeypoint.new(0.85, 0.2),
-				NumberSequenceKeypoint.new(1, 0),
-			}),
-		}),
-	})
-	table.insert(meteors, { frame = m, speed = 0.18 + math.random() * 0.22, phase = math.random(), y = math.random() * 0.4 - 0.25 })
-	local _ = i
-end
-
-create("TextLabel", {
-	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(28, 18),
-	Size = UDim2.new(0.68, 0, 0, 36),
-	FontFace = F.Title,
-	Text = "DÉCLENCHER UNE PLUIE DE MÉTÉORES",
-	TextColor3 = Color3.fromRGB(255, 236, 200),
-	TextSize = 30,
-	TextXAlignment = Enum.TextXAlignment.Left,
-	ZIndex = 6,
-	Parent = hero,
-}, { create("UIStroke", { Color = Color3.fromRGB(60, 20, 30), Thickness = 1.5, Transparency = 0.3, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual }) })
-create("TextLabel", {
-	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(28, 58),
-	Size = UDim2.new(0.62, 0, 0, 42),
-	FontFace = F.Serif,
-	Text = "Une pluie d'étoiles pour TOUT le serveur : plus d'apparitions, plus de chance. Et un vœu offert pour toi.",
-	TextColor3 = O.Ink,
-	TextSize = 15,
-	TextWrapped = true,
-	TextXAlignment = Enum.TextXAlignment.Left,
-	TextYAlignment = Enum.TextYAlignment.Top,
-	ZIndex = 6,
-	Parent = hero,
-})
-local queueLabel: TextLabel = create("TextLabel", {
-	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(28, 104),
-	Size = UDim2.new(0.6, 0, 0, 20),
-	FontFace = F.SerifBold,
-	Text = "",
-	TextColor3 = Color3.fromRGB(255, 200, 150),
-	TextSize = 13,
-	TextXAlignment = Enum.TextXAlignment.Left,
-	ZIndex = 6,
-	Parent = hero,
-})
-priceButton(hero, "Product", HERO_KEY, Vector2.new(190, 58), UDim2.new(1, -28, 0.5, 0), Vector2.new(1, 0.5), hero)
-
--- ============================================================================
--- Pass cards
--- ============================================================================
-
-Ornate.heading(window, "PASSES PERMANENTS", 22, 246)
-
-local passRow: Frame = create("Frame", {
-	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(30, 282),
-	Size = UDim2.new(1, -60, 0, 222),
-	ZIndex = 4,
-	Parent = window,
-}, {
-	create("UIListLayout", {
-		FillDirection = Enum.FillDirection.Horizontal,
-		HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		Padding = UDim.new(0, 16),
+	create("UIGridLayout", {
+		CellSize = UDim2.fromOffset(CARD_W, CARD_H),
+		CellPadding = UDim2.fromOffset(CARD_GAP, CARD_GAP),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}),
 })
 
--- Drawn icons -------------------------------------------------------------
+-- Big glowing icons ---------------------------------------------------------
 
 local function luckIcon(parent: Instance, color: Color3)
-	local s = Ornate.star(parent, 54, color, 0, 7)
-	s.Position = UDim2.fromScale(0.36, 0.5)
+	local s = Ornate.star(parent, 64, color, 0, 7)
+	s.Position = UDim2.fromScale(0.34, 0.5)
 	create("TextLabel", {
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.fromScale(0.52, 0.55),
-		Size = UDim2.fromOffset(40, 34),
-		FontFace = F.Title,
-		Text = "×2",
-		TextColor3 = O.Ink,
-		TextSize = 30,
+		Position = UDim2.fromScale(0.5, 0.54),
+		Size = UDim2.fromOffset(50, 40),
+		FontFace = DSF.TitleBold,
+		Text = "x2",
+		TextColor3 = D.Title,
+		TextSize = 34,
+		TextStrokeTransparency = 0.6,
 		ZIndex = 8,
 		Parent = parent,
 	})
@@ -297,17 +225,17 @@ local function crownIcon(parent: Instance, color: Color3)
 	create("Frame", {
 		BackgroundColor3 = color,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0.58),
-		Size = UDim2.fromOffset(52, 12),
+		Position = UDim2.fromScale(0.5, 0.6),
+		Size = UDim2.fromOffset(60, 13),
 		ZIndex = 7,
 		Parent = parent,
 	}, { UIUtil.corner(UDim.new(0, 3)) })
-	for i, x in { -18, 0, 18 } do
+	for i, x in { -21, 0, 21 } do
 		create("Frame", {
 			BackgroundColor3 = color,
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, x, 0.5, if i == 2 then -8 else -2),
-			Size = UDim2.fromOffset(16, 16),
+			Position = UDim2.new(0.5, x, 0.5, if i == 2 then -9 else -2),
+			Size = UDim2.fromOffset(19, 19),
 			Rotation = 45,
 			ZIndex = 7,
 			Parent = parent,
@@ -315,8 +243,8 @@ local function crownIcon(parent: Instance, color: Color3)
 		create("Frame", {
 			BackgroundColor3 = Color3.new(1, 1, 1),
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, x, 0.5, if i == 2 then -20 else -14),
-			Size = UDim2.fromOffset(7, 7),
+			Position = UDim2.new(0.5, x, 0.5, if i == 2 then -23 else -16),
+			Size = UDim2.fromOffset(8, 8),
 			ZIndex = 8,
 			Parent = parent,
 		}, { UIUtil.corner(UDim.new(1, 0)) })
@@ -328,12 +256,12 @@ local function loopIcon(parent: Instance, color: Color3)
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(50, 50),
+		Size = UDim2.fromOffset(58, 58),
 		ZIndex = 7,
 		Parent = parent,
 	}, {
 		UIUtil.corner(UDim.new(1, 0)),
-		create("UIStroke", { Color = color, Thickness = 5 }, {
+		create("UIStroke", { Color = color, Thickness = 6 }, {
 			create("UIGradient", {
 				Transparency = NumberSequence.new({
 					NumberSequenceKeypoint.new(0, 0),
@@ -348,42 +276,42 @@ local function loopIcon(parent: Instance, color: Color3)
 	create("Frame", {
 		BackgroundColor3 = color,
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 20, 0.5, -16),
-		Size = UDim2.fromOffset(13, 13),
+		Position = UDim2.new(0.5, 23, 0.5, -19),
+		Size = UDim2.fromOffset(15, 15),
 		Rotation = 20,
 		ZIndex = 8,
 		Parent = parent,
 	})
-	local s = Ornate.star(parent, 26, Color3.new(1, 1, 1), 0, 8)
+	local s = Ornate.star(parent, 30, Color3.new(1, 1, 1), 0, 8)
 	s.Position = UDim2.fromScale(0.5, 0.5)
 end
 
 local function bagIcon(parent: Instance, color: Color3)
 	create("Frame", {
-		BackgroundColor3 = color:Lerp(O.NightDeep, 0.35),
+		BackgroundColor3 = color:Lerp(D.WindowBottom, 0.4),
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.5, 6),
-		Size = UDim2.fromOffset(54, 46),
+		Position = UDim2.new(0.5, 0, 0.5, 7),
+		Size = UDim2.fromOffset(62, 52),
 		ZIndex = 7,
 		Parent = parent,
-	}, { UIUtil.corner(UDim.new(0, 14)), create("UIStroke", { Color = color, Thickness = 2.5 }) })
+	}, { UIUtil.corner(UDim.new(0, 16)), create("UIStroke", { Color = color, Thickness = 3 }) })
 	create("Frame", {
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 0.5, -14),
-		Size = UDim2.fromOffset(24, 16),
+		Position = UDim2.new(0.5, 0, 0.5, -16),
+		Size = UDim2.fromOffset(28, 18),
 		ZIndex = 7,
 		Parent = parent,
 	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = color, Thickness = 3 }) })
 	create("TextLabel", {
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.5, 8),
-		Size = UDim2.fromOffset(54, 30),
-		FontFace = F.Title,
+		Position = UDim2.new(0.5, 0, 0.5, 9),
+		Size = UDim2.fromOffset(60, 30),
+		FontFace = DSF.TitleBold,
 		Text = "+50",
-		TextColor3 = O.Ink,
-		TextSize = 22,
+		TextColor3 = D.Title,
+		TextSize = 24,
 		ZIndex = 8,
 		Parent = parent,
 	})
@@ -391,158 +319,174 @@ end
 
 local ICONS = { DoubleLuck = luckIcon, VIPGolden = crownIcon, AutoRollGacha = loopIcon, ExtraStorage50 = bagIcon }
 
-type PassCard = { key: string, frame: Frame, ownedTag: TextLabel, button: TextButton, stroke: UIStroke }
+type PassCard = { key: string, frame: Frame, stroke: UIStroke, ownedTag: TextLabel, button: TextButton, accent: Color3 }
 local passCards: { PassCard } = {}
 
-for order, key in PASS_ORDER do
-	local info = SHORT[key]
-	local cfg = passCfg(key)
-	if cfg and info then
-		local card: Frame = create("Frame", {
-			Name = key,
-			BackgroundColor3 = O.NightSoft,
-			BackgroundTransparency = 0.15,
-			Size = UDim2.fromOffset(196, 222),
-			LayoutOrder = order,
-			ZIndex = 5,
-			Parent = passRow,
-		}, {
-			UIUtil.corner(UDim.new(0, 16)),
-			create("UIGradient", {
-				Color = ColorSequence.new(info.accent:Lerp(O.NightSoft, 0.7), O.NightDeep),
-				Rotation = 90,
-			}),
+for order, pass in PASSES do
+	if cfgOf("Gamepass", pass.key) then
+		local card, stroke = Ornate.card({ Name = pass.key, LayoutOrder = order, ZIndex = 5, Parent = grid }, false)
+		Ornate.hover(card)
+		create("UIGradient", {
+			Color = ColorSequence.new(Color3.new(1, 1, 1):Lerp(pass.accent, 0.25), Color3.new(1, 1, 1)),
+			Rotation = 90,
+			Parent = card,
 		})
-		local stroke: UIStroke = create("UIStroke", { Color = info.accent, Thickness = 2, Transparency = 0.2, Parent = card })
-		local iconHolder: Frame = create("Frame", {
+		create("TextLabel", {
 			BackgroundTransparency = 1,
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0, 12),
-			Size = UDim2.fromOffset(90, 76),
+			Position = UDim2.fromOffset(0, 12),
+			Size = UDim2.new(1, 0, 0, 28),
+			FontFace = DSF.Title,
+			Text = pass.title,
+			TextColor3 = D.Title,
+			TextSize = 22,
+			TextStrokeTransparency = 0.7,
 			ZIndex = 6,
 			Parent = card,
 		})
-		-- soft glow
+		-- Icon with a soft halo behind it
+		local iconHolder: Frame = create("Frame", {
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, 0, 0, 92),
+			Size = UDim2.fromOffset(110, 84),
+			ZIndex = 6,
+			Parent = card,
+		})
 		create("Frame", {
-			BackgroundColor3 = info.accent,
+			BackgroundColor3 = pass.accent,
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromOffset(84, 84),
+			Size = UDim2.fromOffset(104, 104),
 			ZIndex = 6,
 			Parent = iconHolder,
 		}, {
 			UIUtil.corner(UDim.new(1, 0)),
-			create("UIGradient", { Transparency = NumberSequence.new(0.55, 1) }),
+			create("UIGradient", {
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(0.5, 0.55),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+			}),
 		})
-		ICONS[key](iconHolder, info.accent)
+		ICONS[pass.key](iconHolder, pass.accent)
 		create("TextLabel", {
 			BackgroundTransparency = 1,
-			Position = UDim2.fromOffset(8, 92),
-			Size = UDim2.new(1, -16, 0, 24),
-			FontFace = F.Title,
-			Text = info.name,
-			TextColor3 = O.Ink,
-			TextSize = 20,
-			ZIndex = 6,
-			Parent = card,
-		})
-		create("TextLabel", {
-			BackgroundTransparency = 1,
-			Position = UDim2.fromOffset(12, 118),
-			Size = UDim2.new(1, -24, 0, 44),
-			FontFace = F.Serif,
-			Text = info.line,
-			TextColor3 = O.InkSoft,
+			Position = UDim2.fromOffset(16, 136),
+			Size = UDim2.new(1, -32, 0, 20),
+			FontFace = DSF.Body,
+			Text = pass.line,
+			TextColor3 = D.Secondary,
 			TextSize = 13,
 			TextWrapped = true,
 			ZIndex = 6,
 			Parent = card,
 		})
-		local button = priceButton(card, "Gamepass", key, Vector2.new(150, 42), UDim2.new(0.5, 0, 1, -12), Vector2.new(0.5, 1), card)
+		local button = priceButton(card, "Gamepass", pass.key, Vector2.new(170, 42), UDim2.new(0.5, 0, 1, -12), Vector2.new(0.5, 1), card, 7)
 		local ownedTag: TextLabel = create("TextLabel", {
-			BackgroundColor3 = O.Success,
+			BackgroundColor3 = D.CloseBg,
 			AnchorPoint = Vector2.new(0.5, 1),
-			Position = UDim2.new(0.5, 0, 1, -16),
-			Size = UDim2.fromOffset(130, 34),
-			FontFace = F.Title,
-			Text = "Possédé",
-			TextColor3 = Color3.fromRGB(20, 60, 36),
-			TextSize = 18,
+			Position = UDim2.new(0.5, 0, 1, -12),
+			Size = UDim2.fromOffset(170, 42),
+			FontFace = DSF.TitleBold,
+			Text = "Owned",
+			TextColor3 = D.Claimed,
+			TextSize = 19,
 			Visible = false,
-			ZIndex = 8,
+			ZIndex = 7,
 			Parent = card,
-		}, { UIUtil.corner(UDim.new(1, 0)) })
-		table.insert(passCards, { key = key, frame = card, ownedTag = ownedTag, button = button, stroke = stroke })
-	end
-end
-
--- ============================================================================
--- Small cards: other weathers + Stardust
--- ============================================================================
-
-Ornate.heading(window, "BOOSTS DU SERVEUR & STARDUST", 20, 516)
-
-local smallRow: Frame = create("Frame", {
-	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(30, 552),
-	Size = UDim2.new(1, -60, 0, 72),
-	ZIndex = 4,
-	Parent = window,
-}, {
-	create("UIListLayout", {
-		FillDirection = Enum.FillDirection.Horizontal,
-		HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		Padding = UDim.new(0, 12),
-		SortOrder = Enum.SortOrder.LayoutOrder,
-	}),
-})
-for order, key in SMALL_ORDER do
-	local info = SHORT[key]
-	if productCfg(key) and info then
-		local card: Frame = create("Frame", {
-			Name = key,
-			BackgroundColor3 = O.NightSoft,
-			BackgroundTransparency = 0.15,
-			Size = UDim2.fromOffset(202, 72),
-			LayoutOrder = order,
-			ZIndex = 5,
-			Parent = smallRow,
 		}, {
-			UIUtil.corner(UDim.new(0, 14)),
-			create("UIStroke", { Color = info.accent, Thickness = 1.5, Transparency = 0.25 }),
+			create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+			create("UIStroke", { Color = D.Claimed, Thickness = 1.5 }),
 		})
-		local dot = Ornate.star(card, 30, info.accent, 0, 6)
-		dot.Position = UDim2.fromOffset(24, 36)
-		create("TextLabel", {
-			BackgroundTransparency = 1,
-			Position = UDim2.fromOffset(44, 10),
-			Size = UDim2.new(1, -126, 0, 22),
-			FontFace = F.Title,
-			Text = info.name,
-			TextColor3 = O.Ink,
-			TextSize = 16,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			ZIndex = 6,
-			Parent = card,
-		})
-		create("TextLabel", {
-			BackgroundTransparency = 1,
-			Position = UDim2.fromOffset(44, 32),
-			Size = UDim2.new(1, -126, 0, 30),
-			FontFace = F.Serif,
-			Text = info.line,
-			TextColor3 = O.InkSoft,
-			TextSize = 11,
-			TextWrapped = true,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			TextYAlignment = Enum.TextYAlignment.Top,
-			ZIndex = 6,
-			Parent = card,
-		})
-		priceButton(card, "Product", key, Vector2.new(74, 34), UDim2.new(1, -10, 0.5, 0), Vector2.new(1, 0.5), card)
+		table.insert(passCards, { key = pass.key, frame = card, stroke = stroke, ownedTag = ownedTag, button = button, accent = pass.accent })
 	end
 end
+
+-- ============================================================================
+-- Featured banner: SUMMON METEOR SHOWER (full width, bright gold border)
+-- ============================================================================
+
+local banner, bannerStroke = Ornate.card({
+	Name = "MeteorBanner",
+	Position = UDim2.fromOffset(28, BANNER_Y),
+	Size = UDim2.new(1, -56, 0, BANNER_H),
+	BackgroundColor3 = Color3.new(1, 1, 1),
+	BackgroundTransparency = 0.05,
+	ClipsDescendants = true,
+	ZIndex = 5,
+	Parent = window,
+}, true)
+bannerStroke.Thickness = 2.5
+create("UIGradient", {
+	Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, D.WindowTop),
+		ColorSequenceKeypoint.new(0.6, Color3.fromRGB(58, 30, 70)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(120, 60, 50)),
+	}),
+	Parent = banner,
+})
+
+local meteors: { { frame: Frame, speed: number, phase: number, y: number } } = {}
+for _ = 1, 7 do
+	local m: Frame = create("Frame", {
+		BackgroundColor3 = Color3.fromRGB(255, 210, 150),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Size = UDim2.fromOffset(math.random(50, 100), 2),
+		Rotation = 28,
+		ZIndex = 6,
+		Parent = banner,
+	}, {
+		UIUtil.corner(UDim.new(1, 0)),
+		create("UIGradient", {
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.85, 0.3),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+		}),
+	})
+	table.insert(meteors, { frame = m, speed = 0.15 + math.random() * 0.2, phase = math.random(), y = math.random() * 0.4 - 0.3 })
+end
+
+create("TextLabel", {
+	BackgroundTransparency = 1,
+	Position = UDim2.fromOffset(24, 14),
+	Size = UDim2.new(0.7, 0, 0, 28),
+	FontFace = DSF.Title,
+	Text = "SUMMON METEOR SHOWER",
+	TextColor3 = D.Title,
+	TextSize = 24,
+	TextStrokeTransparency = 0.7,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	ZIndex = 7,
+	Parent = banner,
+})
+create("TextLabel", {
+	BackgroundTransparency = 1,
+	Position = UDim2.fromOffset(24, 42),
+	Size = UDim2.new(0.7, 0, 0, 18),
+	FontFace = DSF.BodyBold,
+	Text = "SERVER EVENT  ·  more stars & luck for everyone  ·  +1 free wish",
+	TextColor3 = D.GoldBright,
+	TextSize = 13,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	ZIndex = 7,
+	Parent = banner,
+})
+local queueLabel: TextLabel = create("TextLabel", {
+	BackgroundTransparency = 1,
+	Position = UDim2.fromOffset(24, 66),
+	Size = UDim2.new(0.66, 0, 0, 18),
+	FontFace = DSF.Body,
+	Text = "",
+	TextColor3 = D.Secondary,
+	TextSize = 13,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	ZIndex = 7,
+	Parent = banner,
+})
+priceButton(banner, "Product", HERO_KEY, Vector2.new(180, 52), UDim2.new(1, -22, 0.5, 0), Vector2.new(1, 0.5), banner, 8)
 
 -- ============================================================================
 -- Rendering
@@ -550,22 +494,20 @@ end
 
 local function render(fetchPrices: boolean?)
 	for _, b in buys do
-		local price = priceOf(b.kind, b.key, fetchPrices)
-		b.button.Text = "R$ " .. UIUtil.formatNumber(price)
+		b.button.Text = UIUtil.formatNumber(priceOf(b.kind, b.key, fetchPrices)) .. " Robux"
 	end
 	for _, pc in passCards do
 		local isOwned = owned(pc.key)
 		pc.ownedTag.Visible = isOwned
 		pc.button.Visible = not isOwned
-		pc.stroke.Transparency = if isOwned then 0 else 0.2
-		pc.stroke.Thickness = if isOwned then 3 else 2
+		Ornate.setHighlight(pc.stroke, isOwned)
 	end
 	local m = ClientState.GetMonetization()
 	local queued = if m then (m.QueuedWeatherCount or 0) else 0
 	local maxQ = (Config.Social and Config.Social.MaxQueuedWeatherEvents) or 5
 	queueLabel.Text = if queued > 0
-		then string.format("File météo du serveur : %d/%d événement(s) en attente", queued, maxQ)
-		else "Démarre tout de suite si le ciel est calme."
+		then string.format("Server weather queue: %d/%d waiting", queued, maxQ)
+		else "Starts right away when the sky is calm."
 end
 
 -- ============================================================================
@@ -626,8 +568,8 @@ end
 -- Thank-you burst when a pass becomes owned.
 local lastOwned: { [string]: boolean } = {}
 local function snapshotOwned()
-	for _, key in PASS_ORDER do
-		lastOwned[key] = owned(key)
+	for _, pass in PASSES do
+		lastOwned[pass.key] = owned(pass.key)
 	end
 end
 snapshotOwned()
@@ -635,19 +577,12 @@ ClientState.MonetizationChanged:Connect(function()
 	for _, pc in passCards do
 		if owned(pc.key) and not lastOwned[pc.key] then
 			Audio.PlayStinger("RareDiscovery")
-			Toast.show("Merci ! " .. (SHORT[pc.key] and SHORT[pc.key].name or pc.key) .. " est activé.", "Rare", 5)
-			burst(pc.frame, SHORT[pc.key].accent)
+			Toast.show("Merci ! Ton passe est activé.", "Rare", 5)
+			burst(pc.frame, pc.accent)
 		end
 	end
 	snapshotOwned()
 	render(false)
-end)
-
--- Stardust pouches: the server answers with a ProfileUpdated; sparkle the HUD.
-ClientState.ProfileChanged:Connect(function(_, reason)
-	if screenGui.Enabled and (reason == "DevProduct" or reason == "PurchaseStardust" or reason == "ProcessReceipt") then
-		UIBus.FlyToHud:Fire("Stardust", window.AbsolutePosition + window.AbsoluteSize / 2, O.GoldBright)
-	end
 end)
 
 -- ============================================================================
@@ -692,24 +627,17 @@ local function open()
 	isOpen = true
 	UIBus.PanelStateChanged:Fire(PANEL_NAME, true)
 	Audio.PlayUI("Open", 1.05)
-	render()
+	render(false)
 	screenGui.Enabled = true
 	setBlur(true)
 	UIUtil.tween(backdrop, Theme.Motion.Normal, { BackgroundTransparency = 0.45 })
 	if Settings.reducedMotion() then
 		windowScale.Scale = 1
 	else
-		windowScale.Scale = 0.86
+		windowScale.Scale = 0.88
 		UIUtil.tween(windowScale, Theme.Motion.Pop, { Scale = 1 })
-		for i, pc in passCards do
-			local s = pc.frame:FindFirstChildOfClass("UIScale") or create("UIScale", { Parent = pc.frame })
-			s.Scale = 0.7
-			task.delay(0.08 * i, function()
-				UIUtil.tween(s, Theme.Motion.Pop, { Scale = 1 })
-			end)
-		end
 	end
-	-- Live prices need a network call (GetProductInfo): fetch them in the background.
+	-- Live prices need GetProductInfo: fetch them in the background.
 	task.spawn(render, true)
 end
 
@@ -744,7 +672,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	end
 end)
 
--- Meteor animation (only while visible)
+-- Meteors across the banner (only while open)
 RunService.RenderStepped:Connect(function()
 	if not isOpen or Settings.reducedMotion() then
 		return
@@ -752,7 +680,7 @@ RunService.RenderStepped:Connect(function()
 	local t = os.clock()
 	for _, m in meteors do
 		local p = (t * m.speed + m.phase) % 1
-		m.frame.Position = UDim2.fromScale(0.15 + p * 1.0, m.y + p * 0.9)
-		m.frame.BackgroundTransparency = if p > 0.85 then (p - 0.85) / 0.15 else 0
+		m.frame.Position = UDim2.fromScale(0.05 + p * 0.75, m.y + p * 1.2)
+		m.frame.BackgroundTransparency = if p > 0.8 then (p - 0.8) / 0.2 else 0.2
 	end
 end)

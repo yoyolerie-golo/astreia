@@ -242,7 +242,7 @@ local function highlightDisplay(selectedId: string?)
 		local halo = d.halo
 		if halo then
 			local on = id == selectedId
-			UIUtil.tween(halo, Theme.Motion.Normal, { Transparency = if on then 0.05 else 0.55 })
+			UIUtil.tween(halo, Theme.Motion.Normal, { Transparency = if on then 0.2 else 0.75 })
 		end
 	end
 end

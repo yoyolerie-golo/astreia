@@ -66,4 +66,57 @@ Theme.Motion = table.freeze({
 	PressScale = 0.94,
 })
 
+--[[
+	ASTREIA Design System (V4 art direction, strict values).
+	Every modal window: night-blue glass + vertical gradient, double gold
+	frame (outer gold-gradient stroke + inner hairline), Merriweather caps
+	titles with a gold rule under them, GothamMedium secondary text, round
+	gold-rimmed close button on the top-right corner, inner cards with a
+	1.5 px blue stroke that turns gold when highlighted and scale to 1.03 on
+	hover. Builders live in Modules/Ornate.luau.
+]]
+Theme.DS = table.freeze({
+	Colors = table.freeze({
+		WindowBg = Color3.fromHex("#0D152B"),
+		WindowTop = Color3.fromHex("#131E3D"),
+		WindowBottom = Color3.fromHex("#080D1C"),
+		Gold = Color3.fromHex("#E6C27A"),
+		GoldLight = Color3.fromHex("#FFF0C2"),
+		GoldDark = Color3.fromHex("#C89B4B"),
+		GoldBright = Color3.fromHex("#FFD77A"),
+		Title = Color3.fromHex("#F7E7C4"),
+		Secondary = Color3.fromHex("#B8C7E8"),
+		Muted = Color3.fromHex("#7D8DB3"),
+		CloseBg = Color3.fromHex("#1A2442"),
+		CardBg = Color3.fromHex("#14203F"),
+		CardStroke = Color3.fromHex("#4A6599"),
+		CardStrokeHot = Color3.fromHex("#FFD77A"),
+		ButtonTop = Color3.fromHex("#F7D782"),
+		ButtonBottom = Color3.fromHex("#C9953B"),
+		ButtonText = Color3.fromHex("#0D152B"),
+		Claimed = Color3.fromHex("#7FD8A0"),
+		Emerald = Color3.fromHex("#3FBF8A"),
+		Danger = Color3.fromRGB(255, 120, 140),
+	}),
+	Fonts = table.freeze({
+		Title = Font.fromEnum(Enum.Font.Merriweather),
+		TitleBold = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Bold),
+		Body = Font.fromEnum(Enum.Font.GothamMedium),
+		BodyBold = Font.fromEnum(Enum.Font.GothamBold),
+	}),
+	WindowTransparency = 0.12,
+	WindowCorner = UDim.new(0, 14),
+	OuterStroke = 2,
+	OuterStrokeTransparency = 0.15,
+	InnerInset = 10,
+	InnerStroke = 1,
+	InnerStrokeTransparency = 0.6,
+	CardTransparency = 0.25,
+	CardCorner = UDim.new(0, 10),
+	CardStroke = 1.5,
+	CardStrokeHot = 2.5,
+	HoverScale = 1.03,
+	TitleStrokeTransparency = 0.7,
+})
+
 return table.freeze(Theme)
