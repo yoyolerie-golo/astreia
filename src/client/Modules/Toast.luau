@@ -19,6 +19,8 @@ local create = UIUtil.create
 
 local MAX_VISIBLE = 4
 local DEFAULT_DURATION = 3.2
+-- Set by GachaReveal for its whole sequence: toasts wait in `held` meanwhile.
+local REVEAL_ATTRIBUTE = "AstreiaRevealActive"
 
 local ERROR_COPY: { [string]: string } = {
 	ERR_PROFILE_NOT_LOADED = "Ton carnet d'étoiles se charge encore…",
@@ -68,6 +70,18 @@ local KIND_COLORS: { [string]: Color3 } = {
 local Toast = {}
 
 local container: Frame? = nil
+local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+
+type Held = { message: string, kind: UIBus.ToastKind?, duration: number? }
+-- Held during a reveal, shown in order afterwards; nothing is dropped.
+local held: { Held } = {}
+-- Toasts on screen and not fading yet, so a starting reveal can hold them again.
+local live: { [Frame]: Held } = {}
+local releasing = false
+
+local function revealActive(): boolean
+	return playerGui:GetAttribute(REVEAL_ATTRIBUTE) == true
+end
 
 local function ensureContainer(): Frame
 	if container and container.Parent then
@@ -80,7 +94,7 @@ local function ensureContainer(): Frame
 		IgnoreGuiInset = false,
 		DisplayOrder = 50,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		Parent = Players.LocalPlayer:WaitForChild("PlayerGui"),
+		Parent = playerGui,
 	})
 
 	local canvas = create("Frame", {
@@ -93,15 +107,17 @@ local function ensureContainer(): Frame
 	local list = create("Frame", {
 		Name = "ToastList",
 		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0),
-		-- Sits under the weather card + compass (see HUD layout).
-		Position = UDim2.new(0.5, 0, 0, 150),
+		AnchorPoint = Vector2.new(0.5, 1),
+		-- Bottom centre, stacking upward: never over a panel/modal title nor
+		-- the top-centre HUD stack (event bar, weather, compass, tutorial).
+		Position = UDim2.new(0.5, 0, 1, -24),
 		Size = UDim2.fromOffset(420, 300),
 		Parent = canvas,
 	}, {
 		create("UIListLayout", {
 			SortOrder = Enum.SortOrder.LayoutOrder,
 			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Bottom,
 			Padding = UDim.new(0, 8),
 		}),
 	})
@@ -113,6 +129,10 @@ end
 local order = 0
 
 function Toast.show(message: string, kind: UIBus.ToastKind?, duration: number?)
+	if revealActive() then
+		table.insert(held, { message = message, kind = kind, duration = duration })
+		return
+	end
 	local list = ensureContainer()
 	local accent = KIND_COLORS[kind or "Info"] or Theme.Colors.Info
 	order += 1
@@ -128,6 +148,7 @@ function Toast.show(message: string, kind: UIBus.ToastKind?, duration: number?)
 		table.sort(existing, function(a, b)
 			return a.LayoutOrder < b.LayoutOrder
 		end)
+		live[existing[1]] = nil
 		existing[1]:Destroy()
 	end
 
@@ -138,6 +159,7 @@ function Toast.show(message: string, kind: UIBus.ToastKind?, duration: number?)
 		LayoutOrder = order,
 		Parent = list,
 	})
+	live[holder] = { message = message, kind = kind, duration = duration }
 
 	local wrapper, face = UIUtil.glassPanel({
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -188,6 +210,7 @@ function Toast.show(message: string, kind: UIBus.ToastKind?, duration: number?)
 		if not holder.Parent then
 			return
 		end
+		live[holder] = nil
 		UIUtil.tween(text, Theme.Motion.Normal, { TextTransparency = 1 })
 		UIUtil.tween(face, Theme.Motion.Normal, { BackgroundTransparency = 1 })
 		local shadow = wrapper:FindFirstChild("Shadow") :: Frame?
@@ -226,6 +249,48 @@ end
 -- Anything in the client can also toast through the bus.
 UIBus.Toast:Connect(function(message: string, kind: UIBus.ToastKind?)
 	Toast.show(message, kind)
+end)
+
+playerGui:GetAttributeChangedSignal(REVEAL_ATTRIBUTE):Connect(function()
+	if revealActive() then
+		-- Toasts already on screen leave and come back, in order, after the reveal.
+		local holders: { Frame } = {}
+		for holder in live do
+			table.insert(holders, holder)
+		end
+		table.sort(holders, function(a, b)
+			return a.LayoutOrder < b.LayoutOrder
+		end)
+		for i, holder in holders do
+			table.insert(held, i, live[holder])
+			live[holder] = nil
+			holder:Destroy()
+		end
+		return
+	end
+	if releasing then
+		return
+	end
+	releasing = true
+	task.spawn(function()
+		-- One at a time, only when a slot is free, so MAX_VISIBLE never drops one.
+		while #held > 0 and not revealActive() do
+			local visible = 0
+			for _, child in ensureContainer():GetChildren() do
+				if child:IsA("Frame") then
+					visible += 1
+				end
+			end
+			if visible < MAX_VISIBLE then
+				local toast = table.remove(held, 1) :: Held
+				Toast.show(toast.message, toast.kind, toast.duration)
+				task.wait(0.4)
+			else
+				task.wait(0.2)
+			end
+		end
+		releasing = false
+	end)
 end)
 
 return Toast

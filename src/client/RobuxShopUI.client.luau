@@ -34,6 +34,7 @@ local Toast = require(Modules:WaitForChild("Toast"))
 local Net = require(Modules:WaitForChild("Net"))
 local Settings = require(Modules:WaitForChild("Settings"))
 local Ornate = require(Modules:WaitForChild("Ornate"))
+local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local D = Theme.DS.Colors
@@ -60,6 +61,7 @@ local PASSES = {
 local WEATHER_CARDS = {
 	{
 		key = "ServerAuroraBorealis",
+		iconKey = "Aurora",
 		title = "AURORE BORÉALE",
 		subtitle = "ÉVÉNEMENT SERVEUR • Mutations x2,2 • +1 vœu offert",
 		accent = Color3.fromRGB(88, 226, 214),
@@ -68,6 +70,7 @@ local WEATHER_CARDS = {
 	},
 	{
 		key = "ServerBloodMoon",
+		iconKey = "BloodMoon",
 		title = "LUNE DE SANG",
 		subtitle = "ÉVÉNEMENT SERVEUR • Chance x2,5 • Mutations x3 • +2 vœux",
 		accent = Color3.fromRGB(240, 96, 126),
@@ -79,21 +82,21 @@ local WEATHER_CARDS = {
 local STARDUST_PACKS = {
 	{
 		key = "StardustPouchSmall",
+		iconKey = "PouchSmall",
 		title = "BOURSE DE STARDUST",
 		amountText = "+1 500 Stardust",
 		line = "Crédité aussitôt pour tes filets, lanternes et vœux.",
 		accent = Color3.fromRGB(230, 206, 255),
 		highlighted = false,
-		starCount = 2,
 	},
 	{
 		key = "StardustPouchLarge",
+		iconKey = "PouchLarge",
 		title = "COFFRE DE STARDUST",
 		amountText = "+5 000 Stardust",
 		line = "Une grande réserve stellaire créditée immédiatement.",
 		accent = Color3.fromRGB(255, 214, 120),
 		highlighted = true,
-		starCount = 4,
 	},
 }
 
@@ -322,9 +325,13 @@ local grid: Frame = create("Frame", {
 
 -- Icons ----------------------------------------------------------------------
 
-local function luckIcon(parent: Instance, color: Color3)
-	local s = Ornate.star(parent, 52, color, 0, 7)
-	s.Position = UDim2.fromScale(0.34, 0.5)
+local function luckIcon(parent: Instance)
+	Icons.new(parent, "PassDoubleLuck", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.34, 0.5),
+		Size = UDim2.fromOffset(64, 64),
+		ZIndex = 7,
+	})
 	create("TextLabel", {
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0, 0.5),
@@ -340,88 +347,31 @@ local function luckIcon(parent: Instance, color: Color3)
 	})
 end
 
-local function crownIcon(parent: Instance, color: Color3)
-	create("Frame", {
-		BackgroundColor3 = color,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0.62),
-		Size = UDim2.fromOffset(52, 11),
-		ZIndex = 7,
-		Parent = parent,
-	}, { UIUtil.corner(UDim.new(0, 3)) })
-	for i, x in { -18, 0, 18 } do
-		create("Frame", {
-			BackgroundColor3 = color,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, x, 0.5, if i == 2 then -7 else -1),
-			Size = UDim2.fromOffset(16, 16),
-			Rotation = 45,
-			ZIndex = 7,
-			Parent = parent,
-		})
-		create("Frame", {
-			BackgroundColor3 = Color3.new(1, 1, 1),
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, x, 0.5, if i == 2 then -19 else -13),
-			Size = UDim2.fromOffset(7, 7),
-			ZIndex = 8,
-			Parent = parent,
-		}, { UIUtil.corner(UDim.new(1, 0)) })
-	end
-end
-
-local function loopIcon(parent: Instance, color: Color3)
-	create("Frame", {
-		BackgroundTransparency = 1,
+local function crownIcon(parent: Instance)
+	Icons.new(parent, "Crown", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(50, 50),
-		ZIndex = 7,
-		Parent = parent,
-	}, {
-		UIUtil.corner(UDim.new(1, 0)),
-		create("UIStroke", { Color = color, Thickness = 5 }, {
-			create("UIGradient", {
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0),
-					NumberSequenceKeypoint.new(0.8, 0),
-					NumberSequenceKeypoint.new(0.85, 1),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Rotation = 45,
-			}),
-		}),
-	})
-	create("Frame", {
-		BackgroundColor3 = color,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 20, 0.5, -16),
-		Size = UDim2.fromOffset(13, 13),
-		Rotation = 20,
+		Size = UDim2.fromOffset(76, 76),
 		ZIndex = 8,
-		Parent = parent,
 	})
-	local s = Ornate.star(parent, 26, Color3.new(1, 1, 1), 0, 8)
-	s.Position = UDim2.fromScale(0.5, 0.5)
 end
 
-local function bagIcon(parent: Instance, color: Color3)
-	create("Frame", {
-		BackgroundColor3 = color:Lerp(D.WindowBottom, 0.4),
+local function loopIcon(parent: Instance)
+	Icons.new(parent, "PassAutoRoll", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.5, 6),
-		Size = UDim2.fromOffset(54, 44),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(72, 72),
+		ZIndex = 8,
+	})
+end
+
+local function bagIcon(parent: Instance)
+	Icons.new(parent, "PassStorage", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(76, 76),
 		ZIndex = 7,
-		Parent = parent,
-	}, { UIUtil.corner(UDim.new(0, 14)), create("UIStroke", { Color = color, Thickness = 3 }) })
-	create("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 0.5, -13),
-		Size = UDim2.fromOffset(24, 15),
-		ZIndex = 7,
-		Parent = parent,
-	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = color, Thickness = 3 }) })
+	})
 	create("TextLabel", {
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -487,7 +437,7 @@ for order, pass in PASSES do
 				}),
 			}),
 		})
-		ICONS[pass.key](iconHolder, pass.accent)
+		ICONS[pass.key](iconHolder)
 		create("TextLabel", {
 			BackgroundTransparency = 1,
 			Position = UDim2.fromOffset(14, 106),
@@ -643,8 +593,12 @@ for order, item in WEATHER_CARDS do
 			Rotation = 35,
 			Parent = card,
 		})
-		local starIcon = Ornate.star(card, 38, item.accent, 0, 6)
-		starIcon.Position = UDim2.fromOffset(30, 36)
+		Icons.new(card, item.iconKey, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(30, 36),
+			Size = UDim2.fromOffset(42, 42),
+			ZIndex = 6,
+		})
 		create("TextLabel", {
 			BackgroundTransparency = 1,
 			Position = UDim2.fromOffset(56, 14),
@@ -713,20 +667,12 @@ for order, pack in STARDUST_PACKS do
 			Parent = card,
 		})
 
-		local cluster: Frame = create("Frame", {
-			BackgroundTransparency = 1,
-			Position = UDim2.fromOffset(14, 18),
-			Size = UDim2.fromOffset(64, 60),
-			ZIndex = 6,
-			Parent = card,
+		Icons.new(card, pack.iconKey, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(46, 46),
+			Size = UDim2.fromOffset(58, 58),
+			ZIndex = 7,
 		})
-		local mainStar = Ornate.star(cluster, 44, pack.accent, 0, 7)
-		mainStar.Position = UDim2.fromScale(0.5, 0.5)
-		local offsets = { Vector2.new(-18, -14), Vector2.new(18, -12), Vector2.new(16, 14), Vector2.new(-16, 14) }
-		for i = 1, pack.starCount do
-			local mini = Ornate.star(cluster, 15, D.GoldBright, 15, 7)
-			mini.Position = UDim2.new(0.5, offsets[i].X, 0.5, offsets[i].Y)
-		end
 
 		create("TextLabel", {
 			BackgroundTransparency = 1,

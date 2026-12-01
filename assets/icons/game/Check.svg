@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 256 256">
+<defs>
+<path id="sp" d="M0,-100C10,-34 34,-10 100,0C34,10 10,34 0,100C-10,34 -34,10 -100,0C-34,-10 -10,-34 0,-100Z"/>
+<linearGradient id="iv" gradientUnits="userSpaceOnUse" x1="0" y1="24" x2="0" y2="236"><stop offset="0" stop-color="#F6E7C8"/><stop offset="0.5" stop-color="#F6E7C8"/><stop offset="1" stop-color="#EBCF9E"/></linearGradient>
+<filter id="glow" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur in="SourceAlpha" stdDeviation="6" result="b"/><feFlood flood-color="#FFF4DC"/><feComposite in2="b" operator="in"/></filter>
+</defs>
+<use xlink:href="#art" filter="url(#glow)" opacity="0.25"/>
+<g id="art"><g fill="url(#iv)"><path d="M30,120 C50,124 74,148 96,174 C128,118 172,70 228,34 C180,80 140,140 110,204 C104,216 90,216 82,206 C66,178 50,148 30,120Z"/><use xlink:href="#sp" transform="translate(206 180) scale(0.240)"/><use xlink:href="#sp" transform="translate(54 58) scale(0.130)"/></g></g>
+</svg>

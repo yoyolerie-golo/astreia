@@ -1,7 +1,8 @@
 --!strict
 --[[
 	ASTREIA - Modal panel framework (Phase 3)
-	Centred glass window with title, subtitle, close button, open/close motion
+	Centred ornate window (Modules/Ornate: night-blue glass, double gold border,
+	corner stars, serif gold title over a gold rule, round gold close button),
 	and a soft camera blur. Panels register by UIBus.PanelName and answer
 	UIBus.TogglePanel / OpenPanel / CloseAllPanels. Only one panel is open at a
 	time, and none open while a focus moment (catch, gacha reveal) is running.
@@ -16,20 +17,25 @@ local Players = game:GetService("Players")
 local Theme = require(script.Parent.Theme)
 local UIUtil = require(script.Parent.UIUtil)
 local UIBus = require(script.Parent.UIBus)
+local Ornate = require(script.Parent.Ornate)
 local Audio = require(script.Parent.Audio)
 local Signal = require(script.Parent.Signal)
 
 local create = UIUtil.create
-local Colors = Theme.Colors
+local O = Ornate.Colors
 
 local BLUR_SIZE = 12
+-- Small screens: shrink the panel so it fits the safe area with this margin, and keep
+-- it clear of the HUD side menu on both sides (16 edge + 76 button + 8 gap), centred.
+local FIT_MARGIN = 10
+local SIDE_MENU_RESERVE = 100
 
 export type Options = {
 	name: UIBus.PanelName,
 	title: string,
 	subtitle: string?,
 	size: Vector2,
-	accent: Color3?,
+	accent: Color3?, -- no longer drawn: every panel shares the gold Ornate chrome
 }
 
 export type Panel = {
@@ -51,6 +57,7 @@ local Panel = {}
 local registry: { [string]: Panel } = {}
 local closeInstantRegistry: { [string]: () -> () } = {}
 local canvas: Frame? = nil
+local canvasScale: UIScale? = nil
 
 local function ensureCanvas(): Frame
 	if canvas and canvas.Parent then
@@ -65,7 +72,7 @@ local function ensureCanvas(): Frame
 		Parent = Players.LocalPlayer:WaitForChild("PlayerGui"),
 	})
 	local frame: Frame = create("Frame", { Name = "Canvas", BackgroundTransparency = 1, Parent = gui })
-	UIUtil.attachAutoScale(frame)
+	canvasScale = UIUtil.attachAutoScale(frame)
 	canvas = frame
 	return frame
 end
@@ -83,10 +90,25 @@ local function anyOpen(): boolean
 	return false
 end
 
+-- Scale and vertical centre that fit `size` in the safe area: (1, 0.52) whenever it
+-- already fits, so desktop panels keep their exact size and place.
+local function fitLayout(size: Vector2): (number, number)
+	local gui = canvas and canvas.Parent
+	if not (gui and gui:IsA("ScreenGui") and canvasScale) then
+		return 1, 0.52
+	end
+	-- The ScreenGui already excludes the top bar and the device safe area.
+	local available = gui.AbsoluteSize / canvasScale.Scale
+	local fitX = (available.X - 2 * SIDE_MENU_RESERVE) / size.X
+	if fitX >= 1 and available.Y * 0.48 - FIT_MARGIN >= size.Y / 2 then
+		return 1, 0.52
+	end
+	return math.min(1, fitX, (available.Y - 2 * FIT_MARGIN) / size.Y), 0.5
+end
+
 function Panel.new(options: Options): Panel
 	local parent = ensureCanvas()
 	local size = options.size
-	local accent = options.accent or Colors.Stroke
 
 	local root: Frame = create("Frame", {
 		Name = options.name .. "Panel",
@@ -99,13 +121,9 @@ function Panel.new(options: Options): Panel
 	})
 	local scale = create("UIScale", { Scale = 0.9, Parent = root })
 
-	local _, face = UIUtil.glassPanel({ Size = UDim2.fromScale(1, 1), Parent = root })
-	face.BackgroundTransparency = 0.06
-	local stroke = face:FindFirstChildOfClass("UIStroke")
-	if stroke then
-		stroke.Color = accent
-		stroke.Transparency = 0.2
-	end
+	-- Unnamed wrapper keeps the "<Name>Panel.Frame.Face" path other code looks up.
+	local wrapper: Frame = create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = root })
+	local face = Ornate.frame({ Name = "Face", Size = UDim2.fromScale(1, 1), ZIndex = 1, Parent = wrapper })
 
 	local header: Frame = create("Frame", {
 		Name = "Header",
@@ -114,54 +132,64 @@ function Panel.new(options: Options): Panel
 		ZIndex = 3,
 		Parent = face,
 	})
-	UIUtil.label({
+	-- Left-aligned so the header's right side stays free for the callers' tabs and buttons.
+	local title: TextLabel = UIUtil.label({
 		Name = "Title",
-		Text = options.title,
-		FontFace = Theme.Fonts.Title,
-		TextSize = 30,
-		TextColor3 = Colors.Ink,
-		Position = UDim2.fromOffset(24, 10),
-		Size = UDim2.new(0.6, 0, 0, 34),
+		Text = UIUtil.upperFrench(options.title),
+		FontFace = Ornate.Fonts.Title,
+		TextSize = 28,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextColor3 = O.GoldBright,
+		Position = UDim2.fromOffset(40, 6),
+		Size = UDim2.new(0.6, -56, 0, 34),
 		ZIndex = 3,
 		Parent = header,
+	})
+	create("UIGradient", {
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 244, 210)),
+			ColorSequenceKeypoint.new(1, O.Gold),
+		}),
+		Rotation = 90,
+		Parent = title,
+	})
+	create("UIStroke", {
+		Color = O.NightDeep,
+		Thickness = 1.5,
+		Transparency = 0.4,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
+		Parent = title,
 	})
 	local subtitle: TextLabel = UIUtil.label({
 		Name = "Subtitle",
 		Text = options.subtitle or "",
-		TextSize = 15,
-		TextColor3 = Colors.InkSoft,
-		Position = UDim2.fromOffset(24, 42),
-		Size = UDim2.new(0.6, 0, 0, 18),
+		FontFace = Ornate.Fonts.Serif,
+		TextSize = 13,
+		TextColor3 = O.InkSoft,
+		Position = UDim2.fromOffset(40, 41),
+		Size = UDim2.new(0.6, -40, 0, 16),
 		ZIndex = 3,
 		Parent = header,
 	})
-	-- Hairline under the header
-	create("Frame", {
+	-- Gold rule under the header: short fade-in, a small star under the title, long fade-out.
+	Ornate.line(header, {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(0, 36, 1, 0),
+		Size = UDim2.fromOffset(16, 1),
+		ZIndex = 3,
+	}, true, false)
+	Ornate.star(header, 16, O.GoldBright, 0, 4).Position = UDim2.new(0, 46, 1, 0)
+	Ornate.line(header, {
 		Name = "Divider",
-		BackgroundColor3 = accent,
-		BackgroundTransparency = 0.7,
-		BorderSizePixel = 0,
-		Position = UDim2.new(0, 20, 1, 0),
-		Size = UDim2.new(1, -40, 0, 1),
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 56, 1, 0),
+		Size = UDim2.new(1, -76, 0, 1),
 		ZIndex = 3,
-		Parent = header,
-	})
+	}, false, true)
 
-	local close: TextButton = create("TextButton", {
-		Name = "Close",
-		BackgroundColor3 = Colors.Panel,
-		BackgroundTransparency = 0.2,
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -16, 0, 14),
-		Size = UDim2.fromOffset(36, 36),
-		FontFace = Theme.Fonts.BodyBold,
-		Text = "X",
-		TextColor3 = Colors.InkSoft,
-		TextSize = 18,
-		AutoButtonColor = false,
-		ZIndex = 5,
-		Parent = face,
-	}, { UIUtil.corner(UDim.new(1, 0)), UIUtil.stroke(Colors.StrokeSoft, 0.3) })
+	local close: TextButton = Ornate.closeButton(face)
+	-- Sits on the top-right corner like the Ornate windows, but barely projects so small screens keep it reachable.
+	close.Position = UDim2.new(1, -22, 0, 22)
 
 	local body: Frame = create("Frame", {
 		Name = "Body",
@@ -173,6 +201,7 @@ function Panel.new(options: Options): Panel
 	})
 
 	local isOpen = false
+	local openFit = 1
 	local self = {
 		name = options.name,
 		root = root,
@@ -198,7 +227,7 @@ function Panel.new(options: Options): Panel
 			root.Visible = false
 		else
 			Audio.PlayUI("Close")
-			local out = UIUtil.tween(scale, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.94 })
+			local out = UIUtil.tween(scale, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.94 * openFit })
 			out.Completed:Once(function()
 				if not isOpen then
 					root.Visible = false
@@ -223,10 +252,12 @@ function Panel.new(options: Options): Panel
 		end
 		isOpen = true
 		root.Visible = true
-		scale.Scale = 0.9
-		root.Position = UDim2.fromScale(0.5, 0.55)
-		UIUtil.tween(scale, Theme.Motion.Pop, { Scale = 1 })
-		UIUtil.tween(root, Theme.Motion.Normal, { Position = UDim2.fromScale(0.5, 0.52) })
+		local fit, centerY = fitLayout(size)
+		openFit = fit
+		scale.Scale = 0.9 * fit
+		root.Position = UDim2.fromScale(0.5, centerY + 0.03)
+		UIUtil.tween(scale, Theme.Motion.Pop, { Scale = fit })
+		UIUtil.tween(root, Theme.Motion.Normal, { Position = UDim2.fromScale(0.5, centerY) })
 		setBlur(true)
 		Audio.PlayUI("Open")
 		UIBus.PanelStateChanged:Fire(options.name, true)
@@ -252,6 +283,20 @@ function Panel.new(options: Options): Panel
 	UIUtil.bindButton(close, function()
 		self:Close()
 	end, { silent = true })
+
+	-- Viewport or safe-area change while open (rotation, window resize): refit at once.
+	local function refit()
+		if isOpen then
+			local fit, centerY = fitLayout(size)
+			openFit = fit
+			scale.Scale = fit
+			root.Position = UDim2.fromScale(0.5, centerY)
+		end
+	end
+	local gui = parent.Parent :: ScreenGui
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(refit)
+	local autoScale = canvasScale :: UIScale
+	autoScale:GetPropertyChangedSignal("Scale"):Connect(refit)
 
 	local panelObj = self :: Panel
 	registry[options.name] = panelObj

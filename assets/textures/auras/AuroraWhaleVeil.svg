@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="256" viewBox="0 0 512 256">
+  <!-- Beam U runs from the foot to the tip. Feather opacity across V to hide fold seams. -->
+  <defs>
+    <linearGradient id="cross" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".14" stop-color="#fff" stop-opacity=".10"/>
+      <stop offset=".38" stop-color="#fff" stop-opacity=".53"/>
+      <stop offset=".53" stop-color="#fff" stop-opacity=".84"/>
+      <stop offset=".71" stop-color="#fff" stop-opacity=".38"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="length">
+      <stop stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".13" stop-color="#fff" stop-opacity=".62"/>
+      <stop offset=".4" stop-color="#fff"/>
+      <stop offset=".68" stop-color="#fff" stop-opacity=".66"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="across"><rect width="512" height="256" fill="url(#cross)"/></mask>
+    <mask id="along"><rect width="512" height="256" fill="url(#length)"/></mask>
+  </defs>
+  <g mask="url(#across)">
+    <g mask="url(#along)">
+      <rect width="512" height="256" fill="#efffff" opacity=".61"/>
+      <g fill="none" stroke="#fff" stroke-linecap="round">
+        <path opacity=".42" stroke-width="12" d="M4 115C136 95 192 127 306 132S434 117 508 126"/>
+        <path opacity=".28" stroke-width="16" d="M26 160C124 178 219 147 318 155S434 177 496 151"/>
+        <path opacity=".22" stroke-width="10" d="M18 86C92 75 235 85 292 100S434 101 474 91"/>
+        <path opacity=".37" stroke-width="3" d="M10 109C136 89 192 121 306 126S434 110 508 119 M17 140C119 126 237 155 319 145S443 133 493 139"/>
+        <path opacity=".34" stroke-width="2" d="M25 92C105 78 231 92 299 104S438 110 486 97 M77 169C162 169 225 154 309 165S420 175 484 162 M39 119C132 104 233 131 315 135S408 121 469 126"/>
+        <path opacity=".24" stroke-width="1" d="M74 81C147 77 219 80 270 94S411 101 463 91 M56 148C156 137 230 160 320 152S420 140 471 144 M91 185C158 184 238 167 327 179S415 191 462 176"/>
+      </g>
+    </g>
+  </g>
+</svg>

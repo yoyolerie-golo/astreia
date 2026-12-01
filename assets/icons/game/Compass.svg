@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 256 256">
+<defs>
+<path id="sp" d="M0,-100C10,-34 34,-10 100,0C34,10 10,34 0,100C-10,34 -34,10 -100,0C-34,-10 -10,-34 0,-100Z"/>
+<linearGradient id="iv" gradientUnits="userSpaceOnUse" x1="0" y1="24" x2="0" y2="236"><stop offset="0" stop-color="#F6E7C8"/><stop offset="0.5" stop-color="#F6E7C8"/><stop offset="1" stop-color="#EBCF9E"/></linearGradient>
+<filter id="glow" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur in="SourceAlpha" stdDeviation="6" result="b"/><feFlood flood-color="#FFF4DC"/><feComposite in2="b" operator="in"/></filter>
+</defs>
+<path fill="#F6E7C8" d="M128,16 L142,40 H114Z"/><circle cx="128" cy="138" r="100" fill="#F6E7C8"/><path fill="#E9D3A8" d="M28,138 A100,100 0 0 0 228,138 Z"/><circle cx="128" cy="138" r="82" fill="#2A2B52"/><path fill="#1B1C3A" d="M210,138 A82,82 0 0 1 46,138 A82,72 0 0 0 210,138Z"/><rect x="124" y="62" width="8" height="16" rx="4" fill="#F6E7C8" transform="rotate(0 128 138)"/><rect x="124" y="62" width="8" height="16" rx="4" fill="#F6E7C8" transform="rotate(90 128 138)"/><rect x="124" y="62" width="8" height="16" rx="4" fill="#F6E7C8" transform="rotate(180 128 138)"/><rect x="124" y="62" width="8" height="16" rx="4" fill="#F6E7C8" transform="rotate(270 128 138)"/><path fill="#F08A70" d="M177.5,88.5 L140,150 L128,138Z"/><path fill="#D9604F" d="M177.5,88.5 L116,126 L128,138Z"/><path fill="#B8DCF2" d="M78.5,187.5 L140,150 L128,138Z"/><path fill="#8DBCE0" d="M78.5,187.5 L116,126 L128,138Z"/><circle cx="128" cy="138" r="14" fill="#F6E7C8"/><circle cx="128" cy="138" r="7" fill="#1B1C3A"/>
+</svg>

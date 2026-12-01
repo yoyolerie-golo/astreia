@@ -34,6 +34,7 @@ local Toast = require(Modules:WaitForChild("Toast"))
 local Net = require(Modules:WaitForChild("Net"))
 local Settings = require(Modules:WaitForChild("Settings"))
 local Ornate = require(Modules:WaitForChild("Ornate"))
+local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local O = Ornate.Colors
@@ -44,11 +45,13 @@ local playerGui = player:WaitForChild("PlayerGui")
 
 ClientState.Start()
 
-local STRIP_W, STRIP_H = 680, 60
-local HINT_H = 22
-local HOLDER_H = STRIP_H + HINT_H + 4
-local BOTTOM_MARGIN = 18
+local STRIP_W, STRIP_H = 752, 64
+local TOP_Y = 206 -- fallback only; the strip sits under the HUD top stack (AstreiaTopStackBottom)
+local HINT_H = 40 -- two lines of 13 px text
 local CONFIRM_SECONDS = 3
+local STEP_W, DOT_W = 170, 42
+-- Right edge of the HUD's left column (daily chest card, its widest card); the strip keeps 6 px clear of it.
+local LEFT_COLUMN_RIGHT = Theme.EDGE_MARGIN + 240
 
 -- Short labels for the strip (Config.Tutorial keeps the full hints).
 local SHORT: { [string]: string } = {
@@ -80,45 +83,48 @@ local screenGui: ScreenGui = create("ScreenGui", {
 	Parent = playerGui,
 })
 local canvas: Frame = create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = screenGui })
-UIUtil.attachAutoScale(canvas)
+local canvasScale = UIUtil.attachAutoScale(canvas)
+
+local function topY(): number
+	local stackBottom = playerGui:GetAttribute("AstreiaTopStackBottom")
+	return if type(stackBottom) == "number" then stackBottom / canvasScale.Scale + 6 else TOP_Y
+end
 
 local holder: CanvasGroup = create("CanvasGroup", {
 	Name = "Guide",
 	BackgroundTransparency = 1,
-	AnchorPoint = Vector2.new(0.5, 1),
-	Position = UDim2.new(0.5, 0, 1, -BOTTOM_MARGIN),
-	Size = UDim2.fromOffset(STRIP_W, HOLDER_H),
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, TOP_Y),
+	Size = UDim2.fromOffset(STRIP_W, STRIP_H + 4 + HINT_H),
 	Parent = canvas,
 })
+
+local strip = Ornate.frame({
+	Name = "Strip",
+	BackgroundTransparency = 0.16,
+	Size = UDim2.fromOffset(STRIP_W, STRIP_H),
+	Parent = holder,
+}, { corners = false })
 
 local hint: TextLabel = create("TextLabel", {
 	Name = "Hint",
 	BackgroundColor3 = O.NightDeep,
 	BackgroundTransparency = 0.25,
 	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0, 0),
-	Size = UDim2.fromOffset(10, HINT_H),
-	AutomaticSize = Enum.AutomaticSize.X,
+	Position = UDim2.new(0.5, 0, 0, STRIP_H + 4),
+	Size = UDim2.fromOffset(STRIP_W - 60, HINT_H),
+	TextWrapped = true,
 	FontFace = F.Serif,
 	Text = "",
 	TextColor3 = O.InkSoft,
-	TextSize = 12,
+	TextSize = 13,
 	Parent = holder,
 }, { UIUtil.corner(UDim.new(1, 0)), UIUtil.padding(0, 14) })
-
-local strip = Ornate.frame({
-	Name = "Strip",
-	BackgroundTransparency = 0.16,
-	AnchorPoint = Vector2.new(0, 1),
-	Position = UDim2.fromScale(0, 1),
-	Size = UDim2.fromOffset(STRIP_W, STRIP_H),
-	Parent = holder,
-}, { corners = false })
 
 local row: Frame = create("Frame", {
 	BackgroundTransparency = 1,
 	Position = UDim2.fromOffset(14, 0),
-	Size = UDim2.new(1, -160, 1, 0),
+	Size = UDim2.new(1, -174, 1, 0),
 	ZIndex = 4,
 	Parent = strip,
 }, {
@@ -130,15 +136,8 @@ local row: Frame = create("Frame", {
 	}),
 })
 
-type StepView = { id: string, frame: Frame, badge: TextLabel, label: TextLabel, scale: UIScale, check: Frame }
+type StepView = { id: string, frame: Frame, badge: TextLabel, label: TextLabel, scale: UIScale, check: ImageLabel }
 local views: { StepView } = {}
-
-local function checkMark(parent: Instance): Frame
-	local c: Frame = create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 8, Parent = parent })
-	create("Frame", { BackgroundColor3 = O.NightDeep, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.34, 0.6), Size = UDim2.fromOffset(8, 3), Rotation = 45, ZIndex = 8, Parent = c }, { UIUtil.corner(UDim.new(1, 0)) })
-	create("Frame", { BackgroundColor3 = O.NightDeep, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.6, 0.47), Size = UDim2.fromOffset(15, 3), Rotation = -55, ZIndex = 8, Parent = c }, { UIUtil.corner(UDim.new(1, 0)) })
-	return c
-end
 
 for i, step in steps do
 	if i > 1 then
@@ -150,7 +149,7 @@ for i, step in steps do
 		Name = step.Id,
 		BackgroundColor3 = O.NightSoft,
 		BackgroundTransparency = 0.4,
-		Size = UDim2.fromOffset(156, 42),
+		Size = UDim2.fromOffset(STEP_W, 44),
 		LayoutOrder = i * 2,
 		ZIndex = 5,
 		Parent = row,
@@ -163,15 +162,17 @@ for i, step in steps do
 		BackgroundColor3 = O.NightDeep,
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 6, 0.5, 0),
-		Size = UDim2.fromOffset(28, 28),
-		FontFace = F.Title,
+		Size = UDim2.fromOffset(30, 30),
+		FontFace = Theme.Fonts.BodyBold,
 		Text = tostring(i),
 		TextColor3 = O.GoldBright,
-		TextSize = 16,
+		TextSize = 22,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
 		ZIndex = 7,
 		Parent = frame,
 	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = O.Gold, Thickness = 1.5 }) })
-	local check = checkMark(badge)
+	local check = Icons.new(badge, "Check", { Size = UDim2.fromOffset(30, 30), Visible = false, ZIndex = 8 })
 	local label: TextLabel = create("TextLabel", {
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(38, 0),
@@ -192,11 +193,11 @@ local reward: TextLabel = create("TextLabel", {
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -14, 0, 8),
-	Size = UDim2.fromOffset(122, 22),
-	FontFace = F.Title,
+	Size = UDim2.fromOffset(140, 24),
+	FontFace = F.SerifBold,
 	Text = "+" .. UIUtil.formatNumber(rewardStardust) .. " Stardust",
 	TextColor3 = O.GoldBright,
-	TextSize = 15,
+	TextSize = 17,
 	TextXAlignment = Enum.TextXAlignment.Right,
 	ZIndex = 6,
 	Parent = strip,
@@ -205,12 +206,12 @@ local skipButton: TextButton = create("TextButton", {
 	AutoButtonColor = false,
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(1, 1),
-	Position = UDim2.new(1, -14, 1, -7),
-	Size = UDim2.fromOffset(122, 20),
-	FontFace = F.Serif,
+	Position = UDim2.new(1, -14, 1, -8),
+	Size = UDim2.fromOffset(140, 24),
+	FontFace = F.SerifBold,
 	Text = "Passer le guide",
-	TextColor3 = O.InkMuted,
-	TextSize = 12,
+	TextColor3 = O.InkSoft,
+	TextSize = 14,
 	TextXAlignment = Enum.TextXAlignment.Right,
 	ZIndex = 6,
 	Parent = strip,
@@ -244,6 +245,24 @@ local function hintFor(stepId: string?): string
 	return ""
 end
 
+-- Narrow screens (phones): the full strip would cover the HUD's left column, so only the
+-- current step keeps its label and the others shrink to numbered dots. Desktop never qualifies.
+local function layoutStrip()
+	local compact = screenGui.AbsoluteSize.X / canvasScale.Scale < STRIP_W + 2 * (LEFT_COLUMN_RIGHT + 6)
+	local stripW = STRIP_W
+	for _, v in views do
+		local dot = compact and not (state and state.CurrentStepId == v.id)
+		v.frame.Size = if dot then UDim2.fromOffset(DOT_W, DOT_W) else UDim2.fromOffset(STEP_W, 44)
+		v.label.Visible = not dot
+		if dot then
+			stripW -= STEP_W - DOT_W
+		end
+	end
+	holder.Size = UDim2.fromOffset(stripW, STRIP_H + 4 + HINT_H)
+	strip.Size = UDim2.fromOffset(stripW, STRIP_H)
+	hint.Size = UDim2.fromOffset(stripW - 60, HINT_H)
+end
+
 local function render()
 	if not state then
 		return
@@ -254,7 +273,9 @@ local function render()
 		local edge = v.frame:FindFirstChild("Edge") :: UIStroke?
 		v.check.Visible = done
 		v.badge.Text = if done then "" else tostring(table.find(views, v) or "")
-		v.badge.BackgroundColor3 = if done then O.GoldBright else O.NightDeep
+		v.badge.BackgroundColor3 = if done then O.GoldDeep:Lerp(O.NightDeep, 0.65) else O.NightDeep
+		v.badge.TextColor3 = if current then O.GoldBright else O.Gold
+		v.badge.TextTransparency = if done or current then 0 else 0.2
 		v.label.TextColor3 = if done then O.GoldBright elseif current then O.Ink else O.InkMuted
 		v.frame.BackgroundColor3 = if current then O.NightSoft:Lerp(O.Gold, 0.18) else O.NightSoft
 		if edge then
@@ -264,6 +285,7 @@ local function render()
 	end
 	hint.Text = hintFor(state.CurrentStepId)
 	hint.Visible = hint.Text ~= ""
+	layoutStrip()
 end
 
 local visible = false
@@ -274,11 +296,11 @@ local function setVisible(show: boolean)
 	visible = show
 	if show then
 		screenGui.Enabled = true
-		holder.Position = UDim2.new(0.5, 0, 1, 24)
+		holder.Position = UDim2.new(0.5, 0, 0, topY() - 30)
 		holder.GroupTransparency = 1
-		UIUtil.tween(holder, Theme.Motion.Normal, { Position = UDim2.new(0.5, 0, 1, -BOTTOM_MARGIN), GroupTransparency = 0 })
+		UIUtil.tween(holder, Theme.Motion.Normal, { Position = UDim2.new(0.5, 0, 0, topY()), GroupTransparency = 0 })
 	else
-		local t = UIUtil.tween(holder, Theme.Motion.Normal, { Position = UDim2.new(0.5, 0, 1, 24), GroupTransparency = 1 })
+		local t = UIUtil.tween(holder, Theme.Motion.Normal, { Position = UDim2.new(0.5, 0, 0, topY() - 30), GroupTransparency = 1 })
 		t.Completed:Once(function()
 			if not visible then
 				screenGui.Enabled = false
@@ -290,6 +312,17 @@ end
 local function refreshVisibility()
 	setVisible(shouldShow())
 end
+
+-- Follow the HUD stack (event bar appearing, viewport resize).
+local function followStack()
+	if visible then
+		UIUtil.tween(holder, Theme.Motion.Normal, { Position = UDim2.new(0.5, 0, 0, topY()) })
+	end
+end
+playerGui:GetAttributeChangedSignal("AstreiaTopStackBottom"):Connect(followStack)
+canvasScale:GetPropertyChangedSignal("Scale"):Connect(followStack)
+screenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutStrip)
+canvasScale:GetPropertyChangedSignal("Scale"):Connect(layoutStrip)
 
 local function burstOn(target: GuiObject)
 	if Settings.reducedMotion() then
@@ -347,7 +380,7 @@ UIUtil.bindButton(skipButton, function()
 		task.delay(CONFIRM_SECONDS + 0.05, function()
 			if os.clock() > confirmSkipUntil then
 				skipButton.Text = "Passer le guide"
-				skipButton.TextColor3 = O.InkMuted
+				skipButton.TextColor3 = O.InkSoft
 			end
 		end)
 		return

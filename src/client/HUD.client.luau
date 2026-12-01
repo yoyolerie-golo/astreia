@@ -15,10 +15,11 @@
 	Reads everything from ClientState; buttons and hotkeys only fire UIBus
 	intents, so Inventory/Index panels (Phase 3) can plug in later.
 
-	Hotkeys: I = Inventaire, C = Constellations (Index), G = Vœux (Gacha), B = Atelier, F = Forge, M = musique on/off.
+	Hotkeys: V = Inventaire (I/O = zoom caméra Roblox), C = Constellations (Index), G = Vœux (Gacha), B = Atelier, F = Forge, L = Rangs, M = musique on/off.
 ]]
 
 local Players = game:GetService("Players")
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -36,6 +37,7 @@ local UIUtil = require(Modules:WaitForChild("UIUtil"))
 local UIBus = require(Modules:WaitForChild("UIBus"))
 local Audio = require(Modules:WaitForChild("Audio"))
 local Toast = require(Modules:WaitForChild("Toast"))
+local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
@@ -63,60 +65,7 @@ local canvas: Frame = create("Frame", {
 	BackgroundTransparency = 1,
 	Parent = screenGui,
 })
-UIUtil.attachAutoScale(canvas)
-
--- Small helpers for drawn (image-free) icons -------------------------------
-
-local function dot(parent: Instance, center: Vector2, size: number, color: Color3, z: number?): Frame
-	return create("Frame", {
-		BackgroundColor3 = color,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromOffset(center.X, center.Y),
-		Size = UDim2.fromOffset(size, size),
-		ZIndex = z or 3,
-		Parent = parent,
-	}, { UIUtil.corner(UDim.new(1, 0)) })
-end
-
-local function line(parent: Instance, a: Vector2, b: Vector2, thickness: number, color: Color3, z: number?): Frame
-	local delta = b - a
-	local mid = (a + b) / 2
-	return create("Frame", {
-		BackgroundColor3 = color,
-		BorderSizePixel = 0,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromOffset(mid.X, mid.Y),
-		Size = UDim2.fromOffset(delta.Magnitude, thickness),
-		Rotation = math.deg(math.atan2(delta.Y, delta.X)),
-		ZIndex = z or 2,
-		Parent = parent,
-	}, { UIUtil.corner(UDim.new(1, 0)) })
-end
-
--- Four-point sparkle made of two crossed slim diamonds.
-local function sparkle(parent: Instance, center: Vector2, size: number, color: Color3, z: number?): Frame
-	local holder = create("Frame", {
-		Name = "Sparkle",
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromOffset(center.X, center.Y),
-		Size = UDim2.fromOffset(size, size),
-		ZIndex = z or 4,
-		Parent = parent,
-	})
-	for _, rotation in { 0, 90 } do
-		create("Frame", {
-			BackgroundColor3 = color,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.new(1, 0, 0, math.max(2, size * 0.16)),
-			Rotation = rotation,
-			ZIndex = z or 4,
-			Parent = holder,
-		}, { UIUtil.corner(UDim.new(1, 0)) })
-	end
-	return holder
-end
+local hudScale = UIUtil.attachAutoScale(canvas)
 
 local function keyChip(parent: Instance, key: string, position: UDim2)
 	if isTouchOnly then
@@ -138,6 +87,42 @@ local function keyChip(parent: Instance, key: string, position: UDim2)
 	}, { UIUtil.corner(UDim.new(0, 6)), UIUtil.stroke(Colors.StrokeSoft, 0.2) })
 end
 
+-- Right of the quest tracker, clear of the buff and comet rows.
+local codesButton: TextButton = create("TextButton", {
+	Name = "CodesButton",
+	BackgroundTransparency = 1,
+	Text = "",
+	AutoButtonColor = false,
+	Selectable = true,
+	Position = UDim2.fromOffset(Theme.EDGE_MARGIN + 240 + 14, Theme.EDGE_MARGIN + 60 + 10),
+	Size = UDim2.fromOffset(84, 44),
+	Visible = not UIBus.IsFocused(),
+	Parent = canvas,
+})
+local _, codesFace = UIUtil.glassPanel({ Size = UDim2.fromScale(1, 1), Parent = codesButton })
+Icons.new(codesFace, "Codes", {
+	AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0, 6, 0.5, 0),
+	Size = UDim2.fromOffset(32, 32),
+	ZIndex = 3,
+})
+UIUtil.label({
+	Text = "Codes",
+	FontFace = Theme.Fonts.BodyBold,
+	TextSize = 14,
+	TextColor3 = Colors.InkSoft,
+	Position = UDim2.fromOffset(42, 0),
+	Size = UDim2.new(1, -48, 1, 0),
+	ZIndex = 3,
+	Parent = codesFace,
+})
+UIUtil.bindButton(codesButton, function()
+	if not UIBus.IsFocused() then
+		-- Signal forwards extra arguments; only DailyLogin reads this open intent.
+		(UIBus.OpenPanel :: any):Fire("DailyLogin", "Codes")
+	end
+end)
+
 -- ============================================================================
 -- 1. Stardust counter (top-left)
 -- ============================================================================
@@ -151,23 +136,13 @@ local stardustWrapper, stardustFace = UIUtil.glassPanel({
 	Parent = canvas,
 })
 
-local stardustOrb: Frame = create("Frame", {
+local stardustOrb = Icons.new(stardustFace, "Stardust", {
 	Name = "Orb",
-	BackgroundColor3 = Color3.new(1, 1, 1),
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromOffset(32, STARDUST_SIZE.Y / 2),
-	Size = UDim2.fromOffset(38, 38),
+	Size = UDim2.fromOffset(42, 42),
 	ZIndex = 3,
-	Parent = stardustFace,
-}, {
-	UIUtil.corner(UDim.new(1, 0)),
-	create("UIGradient", {
-		Color = ColorSequence.new(Colors.StardustGlow, Colors.Stardust),
-		Rotation = 45,
-	}),
-	create("UIStroke", { Color = Colors.StardustGlow, Thickness = Theme.STROKE, Transparency = 0.3 }),
 })
-local stardustSparkle = sparkle(stardustOrb, Vector2.new(19, 19), 22, Color3.new(1, 1, 1), 4)
 local orbScale = create("UIScale", { Parent = stardustOrb })
 
 UIUtil.label({
@@ -257,8 +232,8 @@ local function setStardust(value: number, animate: boolean)
 	if delta > 0 then
 		orbScale.Scale = 1.25
 		UIUtil.tween(orbScale, Theme.Motion.Pop, { Scale = 1 })
-		stardustSparkle.Rotation = 0
-		UIUtil.tween(stardustSparkle, TweenInfo.new(0.6, Enum.EasingStyle.Back), { Rotation = 90 })
+		stardustOrb.Rotation = 0
+		UIUtil.tween(stardustOrb, TweenInfo.new(0.6, Enum.EasingStyle.Back), { Rotation = 90 })
 		Audio.PlayUI("Gain", 1 + math.clamp(math.log10(delta + 1) * 0.08, 0, 0.3))
 	end
 end
@@ -280,17 +255,10 @@ UIBus.StardustDenied:Connect(function()
 	shaking = false
 end)
 
--- Slow idle twinkle on the orb sparkle.
-task.spawn(function()
-	while stardustSparkle.Parent do
-		UIUtil.tween(stardustSparkle, TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
-			Size = UDim2.fromOffset(16, 16),
-		}).Completed:Wait()
-		UIUtil.tween(stardustSparkle, TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
-			Size = UDim2.fromOffset(22, 22),
-		}).Completed:Wait()
-	end
-end)
+-- Slow idle twinkle on the Stardust icon.
+UIUtil.tween(stardustOrb, TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
+	ImageTransparency = 0.2,
+})
 
 -- ============================================================================
 -- 2. Weather card (top-centre)
@@ -317,34 +285,19 @@ local weatherButton: TextButton = create("TextButton", {
 	Parent = weatherWrapper,
 })
 
-local weatherOrb: Frame = create("Frame", {
+local WEATHER_ICONS: { [Types.WeatherId]: string } = {
+	TwilightCalm = "Twilight",
+	MeteorShower = "MeteorShower",
+	AuroraBorealis = "Aurora",
+	BloodMoon = "BloodMoon",
+}
+local weatherOrb = Icons.new(weatherFace, WEATHER_ICONS.TwilightCalm, {
 	Name = "Orb",
-	BackgroundColor3 = Color3.new(1, 1, 1),
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromOffset(34, WEATHER_SIZE.Y / 2),
-	Size = UDim2.fromOffset(42, 42),
+	Size = UDim2.fromOffset(50, 50),
 	ZIndex = 3,
-	Parent = weatherFace,
-}, {
-	UIUtil.corner(UDim.new(1, 0)),
-	create("UIStroke", { Color = Colors.Ink, Thickness = Theme.STROKE, Transparency = 0.6 }),
 })
-local weatherOrbGradient: UIGradient = create("UIGradient", {
-	Color = ColorSequence.new(Colors.PanelTop, Colors.Panel),
-	Rotation = 0,
-	Parent = weatherOrb,
-})
--- Crescent cut-out: a panel-coloured disc offset over the orb.
-local weatherCrescent: Frame = create("Frame", {
-	Name = "Crescent",
-	BackgroundColor3 = Colors.PanelBottom,
-	BackgroundTransparency = 0.15,
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.72, 0.36),
-	Size = UDim2.fromScale(0.62, 0.62),
-	ZIndex = 4,
-	Parent = weatherOrb,
-}, { UIUtil.corner(UDim.new(1, 0)) })
 
 local weatherCaption: TextLabel = UIUtil.label({
 	Name = "Caption",
@@ -615,8 +568,7 @@ local function applyWeather(state: Types.WeatherState, isInitial: boolean)
 
 	local tint = cfg.AtmosphereColor
 	local info = if isInitial then TweenInfo.new(0) else Theme.Motion.Slow
-	weatherOrbGradient.Color = ColorSequence.new(lighten(tint, 0.45), tint)
-	weatherCrescent.Visible = state.WeatherId == "TwilightCalm" or state.WeatherId == "BloodMoon"
+	weatherOrb.Image = Icons.Ids[WEATHER_ICONS[state.WeatherId]]
 	UIUtil.tween(weatherStroke, info, { Color = lighten(tint, 0.35) })
 	UIUtil.tween(weatherCaption, info, { TextColor3 = lighten(tint, 0.3) })
 
@@ -630,10 +582,10 @@ end
 
 ClientState.WeatherChanged:Connect(applyWeather)
 
--- Slow shimmer on the weather orb.
-RunService.RenderStepped:Connect(function(dt: number)
-	weatherOrbGradient.Rotation = (weatherOrbGradient.Rotation + dt * 18) % 360
-end)
+-- Slow shimmer on the weather icon.
+UIUtil.tween(weatherOrb, TweenInfo.new(2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
+	ImageTransparency = 0.12,
+})
 
 -- ============================================================================
 -- 3. Compass strip (under the weather card)
@@ -743,6 +695,8 @@ for _, side in { 0, 1 } do
 end
 
 -- Location line under the compass ("Vers Flèche Céleste · 182 m").
+-- Opaque pill: world BillboardGuis (e.g. the Wishing Well "Objectif : ...")
+-- render behind the HUD and used to show through this line.
 local locationLabel: TextLabel = UIUtil.label({
 	Name = "LocationLabel",
 	Text = "",
@@ -751,11 +705,49 @@ local locationLabel: TextLabel = UIUtil.label({
 	TextStrokeColor3 = Colors.Shadow,
 	TextStrokeTransparency = 0.6,
 	TextXAlignment = Enum.TextXAlignment.Center,
+	BackgroundColor3 = Colors.PanelBottom,
+	BackgroundTransparency = 0.12,
 	AnchorPoint = Vector2.new(0.5, 0),
 	Position = UDim2.new(0.5, 0, 0, Theme.EDGE_MARGIN + WEATHER_SIZE.Y + 10 + COMPASS_SIZE.Y + 4),
 	Size = UDim2.fromOffset(COMPASS_SIZE.X, 18),
 	Parent = canvas,
 })
+UIUtil.corner(UDim.new(1, 0)).Parent = locationLabel
+
+-- Top-centre stack, fixed order: event bar (WeatherVisuals) > weather card >
+-- compass > location line > tutorial strip (TutorialUI). The ScreenGuis share
+-- their edges through PlayerGui attributes, in screen pixels.
+local function layoutTopStack(animate: boolean)
+	local scale = hudScale.Scale
+	local inset = GuiService:GetGuiInset().Y
+	local eventBottom = playerGui:GetAttribute("AstreiaEventBarBottom")
+	local top = Theme.EDGE_MARGIN
+	if type(eventBottom) == "number" and eventBottom > 0 then
+		top = math.max(top, (eventBottom - inset) / scale + 8)
+	end
+	local compassY = top + WEATHER_SIZE.Y + 10
+	local locationY = compassY + COMPASS_SIZE.Y + 4
+	for _, entry in { { weatherWrapper, top }, { compassWrapper, compassY }, { locationLabel, locationY }, { tooltipWrapper, top + WEATHER_SIZE.Y + 72 } } do
+		local gui = entry[1] :: GuiObject
+		local position = UDim2.new(0.5, 0, 0, entry[2] :: number)
+		if animate then
+			UIUtil.tween(gui, Theme.Motion.Normal, { Position = position })
+		else
+			gui.Position = position
+		end
+	end
+	playerGui:SetAttribute("AstreiaTopStackBottom", inset + (locationY + locationLabel.Size.Y.Offset) * scale)
+end
+layoutTopStack(false)
+playerGui:GetAttributeChangedSignal("AstreiaEventBarBottom"):Connect(function()
+	layoutTopStack(true)
+end)
+hudScale:GetPropertyChangedSignal("Scale"):Connect(function()
+	layoutTopStack(false)
+end)
+GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(function()
+	layoutTopStack(false)
+end)
 
 local function wrapDelta(angle: number): number
 	return ((angle + 540) % 360) - 180
@@ -869,14 +861,14 @@ local sideMenu: Frame = create("Frame", {
 
 type SideButton = {
 	button: TextButton,
-	face: Frame,
+	caption: TextLabel,
 	stroke: UIStroke,
 	badge: TextLabel,
-	icon: Frame,
+	icon: ImageLabel,
 	defaultStrokeColor: Color3?,
 }
 
-local function makeSideButton(name: string, caption: string, order: number, key: string?): SideButton
+local function makeSideButton(name: string, caption: string, order: number, key: string?, iconKey: string): SideButton
 	local button: TextButton = create("TextButton", {
 		Name = name,
 		BackgroundTransparency = 1,
@@ -893,19 +885,18 @@ local function makeSideButton(name: string, caption: string, order: number, key:
 	})
 	local stroke = face:FindFirstChildOfClass("UIStroke") :: UIStroke
 
-	local icon: Frame = create("Frame", {
+	-- The inventory and index badges sit above a shorter icon slot.
+	local hasBadge = iconKey == "Bag" or iconKey == "Codex"
+	local iconSize = if hasBadge then 30 else 34
+	local icon = Icons.new(face, iconKey, {
 		Name = "Icon",
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 3),
-		Size = UDim2.fromOffset(40, 36),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0, 21),
+		Size = UDim2.fromOffset(iconSize, iconSize),
 		ZIndex = 3,
-		Parent = face,
-	}, {
-		create("UIScale", { Scale = 0.76 }),
 	})
 
-	UIUtil.label({
+	local captionLabel: TextLabel = UIUtil.label({
 		Name = "Caption",
 		Text = caption,
 		FontFace = Theme.Fonts.BodyBold,
@@ -939,185 +930,21 @@ local function makeSideButton(name: string, caption: string, order: number, key:
 		keyChip(button, key, UDim2.new(0, 2, 0, 2))
 	end
 
-	return { button = button, face = face, stroke = stroke, badge = badge, icon = icon }
+	return { button = button, caption = captionLabel, stroke = stroke, badge = badge, icon = icon }
 end
 
--- Inventory: star bag
-local inventoryButton = makeSideButton("InventoryButton", "Sac", 1, "I")
-do
-	local icon = inventoryButton.icon
-	create("Frame", {
-		Name = "Handle",
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromOffset(20, 1),
-		Size = UDim2.fromOffset(16, 14),
-		ZIndex = 3,
-		Parent = icon,
-	}, { UIUtil.corner(UDim.new(0.5, 0)), create("UIStroke", { Color = Colors.Stardust, Thickness = 3 }) })
-	create("Frame", {
-		Name = "Body",
-		BackgroundColor3 = Colors.Stardust,
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.fromOffset(20, 36),
-		Size = UDim2.fromOffset(32, 26),
-		ZIndex = 4,
-		Parent = icon,
-	}, {
-		UIUtil.corner(UDim.new(0, 9)),
-		create("UIGradient", { Color = ColorSequence.new(Colors.StardustGlow, Colors.Stardust), Rotation = 90 }),
-	})
-	sparkle(icon, Vector2.new(20, 23), 12, Colors.PanelBottom, 5)
-end
+local robuxButton = makeSideButton("RobuxButton", "Boutique", 0, nil, "Shop")
+robuxButton.defaultStrokeColor = Colors.Stardust
+robuxButton.stroke.Color = Colors.Stardust
+robuxButton.stroke.Transparency = 0.15
 
--- Index: little constellation
-local indexButton = makeSideButton("IndexButton", "Index", 2, "C")
-do
-	local icon = indexButton.icon
-	local points = { Vector2.new(5, 28), Vector2.new(15, 10), Vector2.new(28, 18), Vector2.new(36, 4) }
-	for i = 1, #points - 1 do
-		line(icon, points[i], points[i + 1], 2, Colors.InkSoft, 3)
-	end
-	for i, p in points do
-		dot(icon, p, if i == 3 then 9 else 7, if i == 3 then Colors.Stardust else Colors.Ink, 4)
-	end
-end
-
--- Gacha (Observatoire des Vœux): a shooting star
-local gachaButton = makeSideButton("GachaButton", "Vœux", 3, "G")
-do
-	local icon = gachaButton.icon
-	line(icon, Vector2.new(4, 32), Vector2.new(24, 14), 3, Colors.InkSoft, 3)
-	line(icon, Vector2.new(10, 34), Vector2.new(25, 20), 2, Colors.InkMuted, 3)
-	sparkle(icon, Vector2.new(27, 11), 22, Colors.Stardust, 5)
-	dot(icon, Vector2.new(27, 11), 7, Colors.StardustGlow, 6)
-end
-
--- Atelier (shop): a little net
-local shopButton = makeSideButton("ShopButton", "Atelier", 4, "B")
-do
-	local icon = shopButton.icon
-	create("Frame", {
-		Name = "Hoop",
-		BackgroundColor3 = Colors.Luck,
-		BackgroundTransparency = 0.75,
-		Position = UDim2.fromOffset(6, 2),
-		Size = UDim2.fromOffset(22, 22),
-		ZIndex = 4,
-		Parent = icon,
-	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = Colors.Luck, Thickness = 3 }) })
-	line(icon, Vector2.new(25, 23), Vector2.new(36, 34), 4, Color3.fromRGB(196, 150, 110), 4)
-	sparkle(icon, Vector2.new(17, 13), 10, Colors.StardustGlow, 5)
-end
-
--- Star Forge (V5): glowing crucible / anvil + ascending star
-local forgeButton = makeSideButton("ForgeButton", "Forge", 5, "F")
-do
-	local icon = forgeButton.icon
-	-- Anvil base & pedestal
-	create("Frame", {
-		Name = "Base",
-		BackgroundColor3 = Color3.fromRGB(162, 184, 224),
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.fromOffset(20, 34),
-		Size = UDim2.fromOffset(24, 5),
-		ZIndex = 4,
-		Parent = icon,
-	}, { UIUtil.corner(UDim.new(0, 2)) })
-	create("Frame", {
-		Name = "Stem",
-		BackgroundColor3 = Color3.fromRGB(132, 154, 198),
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.fromOffset(20, 29),
-		Size = UDim2.fromOffset(12, 6),
-		ZIndex = 3,
-		Parent = icon,
-	})
-	create("Frame", {
-		Name = "AnvilTop",
-		BackgroundColor3 = Colors.Stardust,
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.fromOffset(20, 24),
-		Size = UDim2.fromOffset(30, 8),
-		ZIndex = 4,
-		Parent = icon,
-	}, {
-		UIUtil.corner(UDim.new(0, 4)),
-		create("UIGradient", { Color = ColorSequence.new(Colors.StardustGlow, Colors.Stardust), Rotation = 90 }),
-	})
-	-- Forged star rising from the anvil
-	sparkle(icon, Vector2.new(20, 10), 18, Colors.Luck, 5)
-	dot(icon, Vector2.new(20, 10), 5, Color3.new(1, 1, 1), 6)
-end
-
--- Leaderboards: a little trophy
-local rankButton = makeSideButton("RankButton", "Rangs", 6, "L")
-do
-	local icon = rankButton.icon
-	create("Frame", {
-		Name = "Cup",
-		BackgroundColor3 = Colors.Stardust,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromOffset(20, 2),
-		Size = UDim2.fromOffset(20, 16),
-		ZIndex = 4,
-		Parent = icon,
-	}, { UIUtil.corner(UDim.new(0, 6)) })
-	for side = -1, 1, 2 do
-		create("Frame", {
-			Name = "Handle",
-			BackgroundTransparency = 1,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(20 + side * 11, 9),
-			Size = UDim2.fromOffset(8, 10),
-			ZIndex = 4,
-			Parent = icon,
-		}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = Colors.Stardust, Thickness = 2 }) })
-	end
-	line(icon, Vector2.new(20, 18), Vector2.new(20, 25), 4, Colors.StardustGlow, 4)
-	create("Frame", {
-		Name = "Base",
-		BackgroundColor3 = Colors.StardustGlow,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromOffset(20, 25),
-		Size = UDim2.fromOffset(16, 5),
-		ZIndex = 4,
-		Parent = icon,
-	}, { UIUtil.corner(UDim.new(0, 2)) })
-end
-
--- Music toggle: an eighth note
-local musicButton = makeSideButton("MusicButton", "Musique", 7, "M")
-local musicSlash: Frame
-do
-	local icon = musicButton.icon
-	dot(icon, Vector2.new(14, 28), 13, Colors.Ink, 4)
-	line(icon, Vector2.new(19.5, 27), Vector2.new(19.5, 5), 3, Colors.Ink, 4)
-	line(icon, Vector2.new(19.5, 6), Vector2.new(29, 13), 3, Colors.Ink, 4)
-	musicSlash = line(icon, Vector2.new(4, 34), Vector2.new(36, 2), 3, Colors.Danger, 6)
-	musicSlash.Visible = false
-end
-
--- V4: Robux shop (RobuxShopUI.client), gold "R$" coin on top of the menu
-local robuxButton = makeSideButton("RobuxButton", "Boutique", 0, nil)
-do
-	local coin: TextLabel = create("TextLabel", {
-		BackgroundColor3 = Colors.Stardust,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(34, 34),
-		FontFace = Theme.Fonts.Title,
-		Text = "R$",
-		TextColor3 = Colors.InkOnLight,
-		TextSize = 15,
-		ZIndex = 4,
-		Parent = robuxButton.icon,
-	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = Colors.StardustGlow, Thickness = 2 }) })
-	local _ = coin
-	robuxButton.defaultStrokeColor = Colors.Stardust
-	robuxButton.stroke.Color = Colors.Stardust
-	robuxButton.stroke.Transparency = 0.15
-end
+local inventoryButton = makeSideButton("InventoryButton", "Sac", 1, "V", "Bag")
+local indexButton = makeSideButton("IndexButton", "Index", 2, "C", "Codex")
+local gachaButton = makeSideButton("GachaButton", "Vœux", 3, "G", "Wish")
+local shopButton = makeSideButton("ShopButton", "Atelier", 4, "B", "Workshop")
+local forgeButton = makeSideButton("ForgeButton", "Forge", 5, "F", "WishOrb")
+local rankButton = makeSideButton("RankButton", "Rangs", 6, "L", "Ranks")
+local musicButton = makeSideButton("MusicButton", "Musique", 7, "M", "Music")
 
 local function setButtonActive(entry: SideButton, active: boolean)
 	local idleColor = entry.defaultStrokeColor or Colors.Stroke
@@ -1165,8 +992,15 @@ UIUtil.bindButton(musicButton.button, function()
 	Audio.ToggleMusicMuted()
 end)
 
+local function setMusicMuted(muted: boolean)
+	musicButton.caption.Text = if muted then "Son coupé" else "Musique"
+	if not UIBus.IsFocused() then
+		musicButton.icon.ImageTransparency = if muted then 0.45 else 0
+	end
+end
+setMusicMuted(Audio.IsMusicMuted())
 Audio.MusicMutedChanged:Connect(function(muted: boolean)
-	musicSlash.Visible = muted
+	setMusicMuted(muted)
 	Toast.show(if muted then "Musique coupée" else "Musique activée", "Info", 1.6)
 end)
 
@@ -1206,7 +1040,7 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 	if UIBus.IsFocused() then
 		return
 	end
-	if input.KeyCode == Enum.KeyCode.I then
+	if input.KeyCode == Enum.KeyCode.V then
 		Audio.PlayUI("Click")
 		toggleMenuPanel("Inventory")
 	elseif input.KeyCode == Enum.KeyCode.C then
@@ -1329,6 +1163,9 @@ local function setGroupVisible(root: Instance, visible: boolean)
 	for _, d in root:GetDescendants() do
 		if d:IsA("TextLabel") or d:IsA("TextButton") then
 			UIUtil.tween(d, Theme.Motion.Normal, { TextTransparency = target })
+		elseif d:IsA("ImageLabel") then
+			local transparency = if visible and d == musicButton.icon and Audio.IsMusicMuted() then 0.45 else target
+			UIUtil.tween(d, Theme.Motion.Normal, { ImageTransparency = transparency })
 		end
 	end
 	if root:IsA("GuiObject") then
@@ -1342,6 +1179,7 @@ local function setGroupVisible(root: Instance, visible: boolean)
 end
 
 UIBus.FocusModeChanged:Connect(function(focused: boolean)
+	codesButton.Visible = not focused
 	setGroupVisible(sideMenu, not focused)
 	setGroupVisible(compassWrapper, not focused)
 	setGroupVisible(locationLabel, not focused)
@@ -1368,6 +1206,8 @@ do
 			UIUtil.tween(gui, TweenInfo.new(0.7, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = target })
 		end)
 	end
+	-- The intro tweens to the boot-time slots; re-apply in case the event bar moved them meanwhile.
+	task.delay(0.08 * #intro + 0.75, layoutTopStack, true)
 end
 
 -- Hydrate from whatever ClientState already knows, then start it (idempotent).

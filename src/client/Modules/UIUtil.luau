@@ -314,4 +314,12 @@ function UIUtil.formatClock(seconds: number): string
 	return string.format("%d:%02d", s // 60, s % 60)
 end
 
+-- string.upper leaves UTF-8 accents lowercase; é (C3 A9) -> É (C3 89) is the same -32 shift; œ (C5 93) -> Œ (C5 92).
+function UIUtil.upperFrench(text: string): string
+	local upper = text:upper():gsub("\195([\160-\190])", function(c: string)
+		return "\195" .. string.char(c:byte() - 32)
+	end)
+	return (upper:gsub("\197\147", "\197\146"))
+end
+
 return UIUtil

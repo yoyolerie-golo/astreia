@@ -4,7 +4,7 @@
 		Widgets.starOrb(parent, star, size, { silhouette = true })
 		Widgets.button({ text, color, size, ... })  -> TextButton (call UIUtil.bindButton)
 		Widgets.chip(parent, text, color)
-		Widgets.stardustTag(parent, amount)      -- gold orb + number, for prices
+		Widgets.stardustTag(parent, amount)      -- Stardust icon + number, for prices
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local Theme = require(script.Parent.Theme)
 local UIUtil = require(script.Parent.UIUtil)
+local Icons = require(script.Parent.Icons)
 
 local create = UIUtil.create
 local Colors = Theme.Colors
@@ -134,10 +135,11 @@ end
 	3D star portrait: the real AssetModels star model spinning inside a
 	ViewportFrame. Falls back to the 2D starOrb when AssetModels is not
 	replicated (or for silhouettes). Particles/lights do not render in
-	ViewportFrames, so the neon colours carry the look.
+	ViewportFrames, so the part colours carry the look, with a 2D twinkle on top.
 ]]
 local RunService = game:GetService("RunService")
 local WorldAssets = require(script.Parent.WorldAssets)
+local Ornate = require(script.Parent.Ornate)
 WorldAssets.peek() -- start resolving AssetModels early
 
 local function isEffectivelyVisible(gui: GuiObject): boolean
@@ -169,15 +171,29 @@ function Widgets.starPortrait(parent: Instance, star: any, size: number, opts: {
 		return Widgets.starOrb(parent, star, size, opts)
 	end
 
+	-- Neon ignores the ViewportFrame lighting and its pale colours clip to flat white
+	-- discs (the commons are almost all pastel Neon): on this clone only, turn pale Neon
+	-- into lit plastic with a slightly deeper tint so it keeps shading and its colour.
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") and part.Material == Enum.Material.Neon then
+			local h, s, v = part.Color:ToHSV()
+			if s < 0.5 then
+				part.Material = Enum.Material.SmoothPlastic
+				part.Color = Color3.fromHSV(h, math.max(s, 0.38), v * 0.92)
+			end
+		end
+	end
+
 	local z = (opts and opts.z) or 5
 	local viewport: ViewportFrame = create("ViewportFrame", {
 		Name = "StarPortrait",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Size = UDim2.fromOffset(size * 1.35, size * 1.35),
-		Ambient = Color3.fromRGB(190, 180, 230),
-		LightColor = Color3.fromRGB(255, 246, 230),
-		LightDirection = Vector3.new(-0.4, -1, -0.6),
+		-- Dim violet fill + warm key light: lit sides stay below white, shaded sides keep the hue.
+		Ambient = Color3.fromRGB(138, 128, 168),
+		LightColor = Color3.fromRGB(236, 226, 214),
+		LightDirection = Vector3.new(-0.5, -0.8, -0.7),
 		ZIndex = z,
 		Parent = parent,
 	})
@@ -195,6 +211,10 @@ function Widgets.starPortrait(parent: Instance, star: any, size: number, opts: {
 		UIUtil.corner(UDim.new(1, 0)),
 		create("UIGradient", { Transparency = NumberSequence.new(0.1, 1), Rotation = 90 }),
 	})
+	-- Small twinkle accent (the model's own sparkle particles cannot render here).
+	local sparkleSize = math.floor(size * 0.3)
+	local sparkle = Ornate.star(viewport, sparkleSize, star.SecondaryColor:Lerp(Color3.new(1, 1, 1), 0.55), 0, z + 1)
+	sparkle.Position = UDim2.fromScale(0.71, 0.27)
 
 	local worldModel = create("WorldModel", { Parent = viewport })
 	model:PivotTo(CFrame.identity)
@@ -224,6 +244,9 @@ function Widgets.starPortrait(parent: Instance, star: any, size: number, opts: {
 		end
 		local t = os.clock()
 		model:PivotTo(CFrame.Angles(math.sin(t * 0.8) * 0.15, t * 0.9, 0) * CFrame.new(0, math.sin(t * 1.6) * radius * 0.05, 0))
+		local twinkle = sparkleSize * (0.85 + 0.2 * math.sin(t * 2.6))
+		sparkle.Size = UDim2.fromOffset(twinkle, twinkle)
+		sparkle.Rotation = math.sin(t * 0.7) * 25
 	end)
 	return viewport
 end
@@ -319,17 +342,12 @@ function Widgets.stardustTag(parent: Instance, amount: number, textSize: number?
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
 	})
-	local orbSize = math.floor((textSize or 16) * 0.8)
-	create("Frame", {
+	local iconSize = textSize or 16
+	Icons.new(row, "Stardust", {
 		Name = "Orb",
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		Size = UDim2.fromOffset(orbSize, orbSize),
+		Size = UDim2.fromOffset(iconSize, iconSize),
 		LayoutOrder = 1,
 		ZIndex = zi,
-		Parent = row,
-	}, {
-		UIUtil.corner(UDim.new(1, 0)),
-		create("UIGradient", { Color = ColorSequence.new(Colors.StardustGlow, Colors.Stardust), Rotation = 45 }),
 	})
 	create("TextLabel", {
 		Name = "Amount",

@@ -265,7 +265,7 @@ RunService.RenderStepped:Connect(function(dt)
 					else (root.CFrame * CFrame.new(1.6, 1.8, 0.4)).Position
 				local speed = if calm then 0.8 else 1.8
 				local angle = clock * speed + entry.phase
-				local radius = if entry.spirit then 1.6 else 1.2
+				local radius = if entry.spirit then 2.1 else 1.2
 				local pos = center + Vector3.new(math.cos(angle) * radius, math.sin(clock * 2.3) * 0.35, math.sin(angle) * radius)
 				star:PivotTo(CFrame.new(pos) * CFrame.Angles(0, clock * 1.5, 0))
 			end

@@ -23,6 +23,7 @@ local UIUtil = require(Modules:WaitForChild("UIUtil"))
 local UIBus = require(Modules:WaitForChild("UIBus"))
 local Audio = require(Modules:WaitForChild("Audio"))
 local Toast = require(Modules:WaitForChild("Toast"))
+local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
@@ -315,8 +316,12 @@ local buffBar: Frame = create("Frame", {
 	}),
 })
 
-local function buffChip(order: number, text: string, color: Color3): TextLabel
-	return create("TextLabel", {
+local function buffChip(order: number, text: string, color: Color3, iconKey: string?): TextLabel
+	local padding = UIUtil.padding(0, 10)
+	if iconKey then
+		padding.PaddingLeft = UDim.new(0, 28)
+	end
+	local chip: TextLabel = create("TextLabel", {
 		Name = "Buff" .. order,
 		BackgroundColor3 = color:Lerp(Color3.new(0, 0, 0), 0.55),
 		BackgroundTransparency = 0.15,
@@ -328,7 +333,17 @@ local function buffChip(order: number, text: string, color: Color3): TextLabel
 		TextSize = 13,
 		LayoutOrder = order,
 		Parent = buffBar,
-	}, { UIUtil.corner(UDim.new(1, 0)), UIUtil.padding(0, 10), UIUtil.stroke(color, 0.35) })
+	}, { UIUtil.corner(UDim.new(1, 0)), padding, UIUtil.stroke(color, 0.35) })
+	if iconKey then
+		Icons.new(chip, iconKey, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			-- Children are laid out inside the chip's UIPadding: step back into the left inset.
+			Position = UDim2.new(0, -20, 0.5, 0),
+			Size = UDim2.fromOffset(16, 16),
+			ZIndex = chip.ZIndex + 1,
+		})
+	end
+	return chip
 end
 
 local function multText(value: number): string
@@ -401,10 +416,10 @@ local function refreshBuffs()
 	end
 	local owned = state.OwnedGamepasses or {}
 	if owned.DoubleLuck or localPlayer:GetAttribute("HasDoubleLuck") == true then
-		buffChip(3, "Chance ×2", Colors.Luck)
+		buffChip(3, "Chance x2", Colors.Luck, "Luck")
 	end
 	if owned.VIPGolden or state.IsVIP or localPlayer:GetAttribute("IsVIP") == true then
-		buffChip(4, "VIP", Color3.fromRGB(255, 210, 110))
+		buffChip(4, "VIP", Color3.fromRGB(255, 210, 110), "Crown")
 	end
 
 	-- Active temporary boosts (promo codes, Daily Login J4/J7, Star Forge elixirs)
@@ -490,7 +505,7 @@ end)
 -- 4. Sanctuary boards on the compass + tracker click hint
 -- ============================================================================
 
-type BoardMarker = { model: Instance, position: Vector3, dot: Frame, kind: string }
+type BoardMarker = { model: Instance, position: Vector3, dot: ImageLabel, kind: string }
 local boards: { BoardMarker } = {}
 
 local function boardKind(model: Instance): string?
@@ -525,16 +540,14 @@ local function addBoard(model: Instance)
 	if not kind or not position then
 		return
 	end
-	local dot: Frame = create("Frame", {
+	local dot = Icons.new(compassTrack, if kind == "Quest" then "Quests" else "Ranks", {
 		Name = kind .. "BoardMarker",
-		BackgroundColor3 = if kind == "Quest" then QUEST_TEAL else Colors.Stardust,
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.82),
-		Size = UDim2.fromOffset(8, 8),
+		Position = UDim2.new(0.5, 0, 0.82, -3),
+		Size = UDim2.fromOffset(12, 12),
 		Visible = false,
 		ZIndex = 4,
-		Parent = compassTrack,
-	}, { UIUtil.corner(UDim.new(0, 2)), UIUtil.stroke(Colors.Shadow, 0.3) })
+	})
 	table.insert(boards, { model = model, position = position, dot = dot, kind = kind })
 end
 
@@ -574,9 +587,10 @@ RunService.RenderStepped:Connect(function()
 		local delta = ((bearing - heading + 540) % 360) - 180
 		local near = distance < 12
 		board.dot.Visible = not near and distance <= 700 and math.abs(delta) <= 90
-		board.dot.Position = UDim2.fromScale(0.5 + delta / 180, 0.82)
+		board.dot.Position = UDim2.new(0.5 + delta / 180, 0, 0.82, -3)
 		local big = pulsing and board.kind == "Quest"
-		board.dot.Size = if big then UDim2.fromOffset(13, 13) else UDim2.fromOffset(8, 8)
+		local iconSize = if big then 16 else 12
+		board.dot.Size = UDim2.fromOffset(iconSize, iconSize)
 	end
 end)
 
@@ -591,5 +605,5 @@ UIUtil.bindButton(trackerButton, function()
 		return
 	end
 	highlightUntil = os.clock() + 6
-	Toast.show("Le Tableau des Vœux est au Sanctuaire : suis le carré turquoise sur la boussole.", "Info", 4)
+	Toast.show("Le Tableau des Vœux est au Sanctuaire : suis le parchemin sur la boussole.", "Info", 4)
 end)

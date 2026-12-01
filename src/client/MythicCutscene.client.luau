@@ -9,7 +9,7 @@
 	         Observatory's Gacha altar while the camera sweeps around it.
 	      2. The camera glides to you: a constellation lights up star by star
 	         above your head, a ribbon of light spirals around you.
-	      3. "MYTHIC AWAKENED" golden banner + star name, camera pulls back,
+	      3. "MYTHIQUE ÉVEILLÉE" golden banner + star name, camera pulls back,
 	         control returns.
 	  - If it is SOMEONE ELSE's: no camera takeover, just the light column and
 	    the constellation above that player (visible to everyone nearby).
@@ -140,23 +140,24 @@ end
 
 local function lightColumn(ground: Vector3, duration: number, calm: boolean)
 	local height = 420
+	local width = 2.8
 	local outer = part({
 		Name = "MythicColumn",
 		Shape = Enum.PartType.Cylinder,
 		Color = GOLD,
-		Transparency = 0.45,
-		Size = Vector3.new(1, 7, 7),
+		Transparency = 0.72,
+		Size = Vector3.new(1, width, width),
 		CFrame = CFrame.new(ground + Vector3.new(0, height, 0)) * CFrame.Angles(0, 0, math.rad(90)),
 	})
 	local inner = part({
 		Name = "MythicCore",
 		Shape = Enum.PartType.Cylinder,
-		Color = TEAL,
-		Transparency = 0.25,
-		Size = Vector3.new(1, 2.6, 2.6),
+		Color = GOLD_DEEP,
+		Transparency = 0.55,
+		Size = Vector3.new(1, 0.85, 0.85),
 		CFrame = outer.CFrame,
 	})
-	create("PointLight", { Color = GOLD, Brightness = 6, Range = 40, Parent = inner })
+	create("PointLight", { Color = GOLD, Brightness = 1.5, Range = 16, Parent = inner })
 
 	-- Descend: the column grows from the sky down to the ground.
 	local descend = if calm then 0.4 else 1.1
@@ -211,7 +212,7 @@ local function lightColumn(ground: Vector3, duration: number, calm: boolean)
 		local stop = os.clock() + duration
 		while os.clock() < stop and outer.Parent do
 			local s = 1 + math.sin(os.clock() * 4) * 0.08
-			outer.Size = Vector3.new(outer.Size.X, 7 * s, 7 * s)
+			outer.Size = Vector3.new(outer.Size.X, width * s, width * s)
 			RunService.Heartbeat:Wait()
 		end
 		tween(outer, 1.2, { Transparency = 1 })
@@ -351,18 +352,10 @@ local function spiral(root: BasePart, duration: number)
 end
 
 -- ============================================================================
--- UI: "MYTHIC AWAKENED" banner
+-- UI: "MYTHIQUE ÉVEILLÉE" banner
 -- ============================================================================
 
-local function banner(title: string, subtitle: string, accent: Color3, holdSeconds: number)
-	local gui = create("ScreenGui", {
-		Name = "AstreiaMythicBanner",
-		ResetOnSpawn = false,
-		IgnoreGuiInset = true,
-		DisplayOrder = 60,
-		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		Parent = playerGui,
-	})
+local function banner(gui: ScreenGui, title: string, subtitle: string, accent: Color3, holdSeconds: number)
 	-- Cinematic letterbox bars
 	local bars = {}
 	for _, top in { true, false } do
@@ -397,15 +390,15 @@ local function banner(title: string, subtitle: string, accent: Color3, holdSecon
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 14),
-		Size = UDim2.new(0.86, 0, 0, 96),
+		Size = UDim2.new(0.86, 0, 0, 124),
 		ZIndex = 3,
 		Parent = holder,
 	}, {
 		create("UIGradient", {
 			Transparency = NumberSequence.new({
 				NumberSequenceKeypoint.new(0, 1),
-				NumberSequenceKeypoint.new(0.15, 0.25),
-				NumberSequenceKeypoint.new(0.85, 0.25),
+				NumberSequenceKeypoint.new(0.15, 0.08),
+				NumberSequenceKeypoint.new(0.85, 0.08),
 				NumberSequenceKeypoint.new(1, 1),
 			}),
 		}),
@@ -475,12 +468,12 @@ local function banner(title: string, subtitle: string, accent: Color3, holdSecon
 	local subtitleLabel = create("TextLabel", {
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 116),
-		Size = UDim2.new(1, 0, 0, 30),
-		FontFace = SERIF,
+		Position = UDim2.new(0.5, 0, 0, 91),
+		Size = UDim2.new(0.8, 0, 0, 40),
+		FontFace = Theme.Fonts.BodyBold,
 		Text = subtitle,
-		TextColor3 = accent:Lerp(Color3.new(1, 1, 1), 0.6),
-		TextSize = 24,
+		TextColor3 = accent:Lerp(Color3.new(1, 1, 1), 0.8),
+		TextSize = 34,
 		TextTransparency = 1,
 		TextStrokeColor3 = Theme.Colors.Shadow,
 		TextStrokeTransparency = 1,
@@ -496,13 +489,19 @@ local function banner(title: string, subtitle: string, accent: Color3, holdSecon
 	end
 	for i, star in ornaments do
 		task.delay(0.15 * i, function()
+			if not gui.Parent then
+				return
+			end
 			tween(star, 0.4, { Size = UDim2.fromOffset(if i == 2 then 16 else 10, if i == 2 then 16 else 10) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 		end)
 	end
 	tween(s, 0.9, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 	tween(titleLabel, 0.7, { TextTransparency = 0, TextStrokeTransparency = 0.4 })
 	task.delay(0.4, function()
-		tween(subtitleLabel, 0.7, { TextTransparency = 0, TextStrokeTransparency = 0.5 })
+		if not gui.Parent then
+			return
+		end
+		tween(subtitleLabel, 0.7, { TextTransparency = 0, TextStrokeTransparency = 0.25 })
 	end)
 	-- Gentle shimmer on the title
 	local shimmer = titleLabel:FindFirstChildOfClass("UIGradient") :: UIGradient
@@ -515,6 +514,9 @@ local function banner(title: string, subtitle: string, accent: Color3, holdSecon
 	end)
 
 	task.delay(holdSeconds, function()
+		if not gui.Parent then
+			return
+		end
 		tween(titleLabel, 0.8, { TextTransparency = 1, TextStrokeTransparency = 1 })
 		tween(subtitleLabel, 0.8, { TextTransparency = 1, TextStrokeTransparency = 1 })
 		tween(ribbon, 0.8, { BackgroundTransparency = 1 })
@@ -527,8 +529,6 @@ local function banner(title: string, subtitle: string, accent: Color3, holdSecon
 		for i, bar in bars do
 			tween(bar, 0.7, { Position = UDim2.fromScale(0, if i == 1 then 0 else 1) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 		end
-		task.wait(0.9)
-		gui:Destroy()
 	end)
 end
 
@@ -571,7 +571,7 @@ local function starText(payload: any): string
 	local mutation = payload.mutationId and Config.MutationsById[payload.mutationId]
 	local name = if star then star.DisplayName else "Étoile mythique"
 	if mutation then
-		name ..= " · " .. mutation.DisplayName
+		name ..= " • " .. mutation.DisplayName
 	end
 	return name
 end
@@ -613,74 +613,172 @@ local function playForMe(payload: any)
 		playing = false
 		return
 	end
-	local calm = Settings.reducedMotion()
-
-	UIBus.CloseAllPanels:Fire()
-	UIBus.SetFocus("Mythic", true)
-	setControls(false)
-	Audio.Duck(9, 0.75)
-	chime()
-
 	local savedType = camera.CameraType
 	local savedCFrame = camera.CFrame
 	local savedFov = camera.FieldOfView
-	local altar = findAltarPosition() or root.Position
-	local playerPos = root.Position
+	local savedEnabled: { [ScreenGui]: boolean } = {}
+	local enabledConnections: { RBXScriptConnection } = {}
+	local guiAdded: RBXScriptConnection?
+	local bannerGui: ScreenGui?
+	local cameraTween: Tween?
+	local controlsDisabled = false
+	local cameraTaken = false
 
-	if not calm then
-		camera.CameraType = Enum.CameraType.Scriptable
-	end
-
-	-- Shot 1: the sky opens over the altar, camera sweeps around it.
-	lightColumn(altar - Vector3.new(0, 4, 0), 7.5, calm)
-	if not calm then
-		local sweepStart = CFrame.lookAt(altar + Vector3.new(-38, 26, 34), altar + Vector3.new(0, 14, 0))
-		camera.CFrame = sweepStart
-		cameraTo(camera, CFrame.lookAt(altar + Vector3.new(30, 12, 30), altar + Vector3.new(0, 18, 0)), 2.6, savedFov - 8)
-	end
-	task.wait(if calm then 0.6 else 2.4)
-
-	-- Shot 2: glide to the player; constellation + spiral.
-	local back = root.CFrame.LookVector
-	local flatBack = Vector3.new(back.X, 0, back.Z)
-	local backDir = if flatBack.Magnitude > 0.01 then flatBack.Unit else Vector3.new(0, 0, 1)
-	local shotPos = playerPos - backDir * 9 + Vector3.new(0, 3.5, 0)
-	local constellationCenter = playerPos + Vector3.new(0, 15, 0) + backDir * 6
-	if not calm then
-		cameraTo(camera, CFrame.lookAt(shotPos, constellationCenter - Vector3.new(0, 5, 0)), 1.8, savedFov - 4)
-	end
-	spiral(root, if calm then 3 else 5.5)
-	constellation(constellationCenter, shotPos - constellationCenter, 7, if calm then 4 else 7)
-	lightColumn(playerPos - Vector3.new(0, 3, 0), if calm then 2.5 else 5, calm)
-	task.wait(if calm then 0.4 else 1.4)
-
-	-- Banner
-	local rarity = Config.RaritiesById and Config.RaritiesById.Mythic
-	banner("MYTHIQUE ÉVEILLÉE", starText(payload), if rarity then rarity.Color else GOLD, if calm then 3 else 4.2)
-	if not calm then
-		-- Tiny heartbeat shake as the banner lands
-		task.spawn(function()
-			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-			for i = 1, 8 do
-				local k = (1 - i / 8) * 0.25
-				camera.CFrame *= CFrame.new((math.random() - 0.5) * k, (math.random() - 0.5) * k, 0)
-				RunService.RenderStepped:Wait()
+	local function hideHud(child: Instance)
+		if
+			not child:IsA("ScreenGui")
+			or child == bannerGui
+			or (child.Name:sub(1, 7) ~= "Astreia" and child.Name ~= "CelestialShopUI")
+			or savedEnabled[child] ~= nil
+		then
+			return
+		end
+		savedEnabled[child] = child.Enabled
+		table.insert(enabledConnections, child:GetPropertyChangedSignal("Enabled"):Connect(function()
+			if child.Enabled then
+				child.Enabled = false
 			end
-			local _ = humanoid
-		end)
+		end))
+		child.Enabled = false
 	end
-	task.wait(if calm then 2.2 else 2.6)
 
-	-- Shot 3: pull back to reveal the whole scene, then hand back control.
-	if not calm then
-		cameraTo(camera, CFrame.lookAt(shotPos + Vector3.new(0, 10, 0) - backDir * 10, playerPos + Vector3.new(0, 8, 0)), 1.6, savedFov)
-		task.wait(1.7)
-		cameraTo(camera, savedCFrame, 0.9, savedFov).Completed:Wait()
-		camera.CameraType = if savedType == Enum.CameraType.Scriptable then Enum.CameraType.Custom else savedType
+	local function shotStillValid(): boolean
+		return localPlayer.Character == character and root.Parent == character and Workspace.CurrentCamera == camera
 	end
-	setControls(true)
+
+	local ok, err = xpcall(function()
+		local calm = Settings.reducedMotion()
+		playerGui:SetAttribute("AstreiaWorldLabelsHidden", true)
+		guiAdded = playerGui.ChildAdded:Connect(hideHud)
+		for _, child in playerGui:GetChildren() do
+			hideHud(child)
+		end
+
+		UIBus.CloseAllPanels:Fire()
+		UIBus.SetFocus("Mythic", true)
+		controlsDisabled = true
+		setControls(false)
+		Audio.Duck(9, 0.75)
+		chime()
+
+		local altar = findAltarPosition() or root.Position
+		local playerPos = root.Position
+		if not calm then
+			cameraTaken = true
+			camera.CameraType = Enum.CameraType.Scriptable
+		end
+
+		-- Shot 1: the sky opens over the altar, camera sweeps around it.
+		lightColumn(altar - Vector3.new(0, 4, 0), 7.5, calm)
+		if not calm then
+			local sweepStart = CFrame.lookAt(altar + Vector3.new(-38, 26, 34), altar + Vector3.new(0, 14, 0))
+			camera.CFrame = sweepStart
+			cameraTween = cameraTo(camera, CFrame.lookAt(altar + Vector3.new(30, 12, 30), altar + Vector3.new(0, 18, 0)), 2.6, savedFov - 8)
+		end
+		task.wait(if calm then 0.6 else 2.4)
+		if not shotStillValid() then
+			return
+		end
+
+		-- Shot 2: glide to the player; constellation + spiral.
+		local back = root.CFrame.LookVector
+		local flatBack = Vector3.new(back.X, 0, back.Z)
+		local backDir = if flatBack.Magnitude > 0.01 then flatBack.Unit else Vector3.new(0, 0, 1)
+		local shotPos = playerPos - backDir * 13 + Vector3.new(0, 3.5, 0)
+		local constellationCenter = playerPos + Vector3.new(0, 15, 0) + backDir * 6
+		if not calm then
+			cameraTween = cameraTo(camera, CFrame.lookAt(shotPos, constellationCenter - Vector3.new(0, 5, 0)), 1.8, savedFov - 4)
+		end
+		spiral(root, if calm then 3 else 5.5)
+		constellation(constellationCenter, shotPos - constellationCenter, 7, if calm then 4 else 7)
+		lightColumn(playerPos - Vector3.new(0, 3, 0), if calm then 2.5 else 5, calm)
+		task.wait(if calm then 0.4 else 1.4)
+		if not shotStillValid() then
+			return
+		end
+
+		-- Banner
+		local rarity = Config.RaritiesById and Config.RaritiesById.Mythic
+		local gui: ScreenGui = create("ScreenGui", {
+			Name = "AstreiaMythicBanner",
+			ResetOnSpawn = false,
+			IgnoreGuiInset = true,
+			DisplayOrder = 60,
+			ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		})
+		bannerGui = gui
+		gui.Parent = playerGui
+		local holdSeconds = if calm then 3 else 4.2
+		local subtitle = starText(payload) .. " • " .. (if rarity then rarity.DisplayName else "Mythique")
+		banner(gui, "MYTHIQUE ÉVEILLÉE", subtitle, if rarity then rarity.Color else GOLD, holdSeconds)
+		local bannerEndsAt = os.clock() + holdSeconds + 0.9
+		if not calm then
+			-- Tiny heartbeat shake as the banner lands
+			task.spawn(function()
+				for i = 1, 8 do
+					if not gui.Parent or not shotStillValid() then
+						return
+					end
+					local k = (1 - i / 8) * 0.25
+					camera.CFrame *= CFrame.new((math.random() - 0.5) * k, (math.random() - 0.5) * k, 0)
+					RunService.RenderStepped:Wait()
+				end
+			end)
+			task.wait(2.6)
+
+			-- Shot 3: pull back to reveal the whole scene, then hand back control.
+			if not shotStillValid() then
+				return
+			end
+			cameraTween = cameraTo(camera, CFrame.lookAt(shotPos + Vector3.new(0, 10, 0) - backDir * 10, playerPos + Vector3.new(0, 8, 0)), 1.6, savedFov)
+			task.wait(1.7)
+			if not shotStillValid() then
+				return
+			end
+			local returnTween = cameraTo(camera, savedCFrame, 0.9, savedFov)
+			cameraTween = returnTween
+			if returnTween.Completed:Wait() ~= Enum.PlaybackState.Completed then
+				return
+			end
+		end
+		local remaining = bannerEndsAt - os.clock()
+		if remaining > 0 then
+			task.wait(remaining)
+		end
+	end, debug.traceback)
+
+	if guiAdded then
+		guiAdded:Disconnect()
+	end
+	for _, connection in enabledConnections do
+		connection:Disconnect()
+	end
+	if bannerGui then
+		bannerGui:Destroy()
+	end
+	-- Focus listeners can change Enabled. Restore the snapshot after they run.
 	UIBus.SetFocus("Mythic", false)
+	for gui, enabled in savedEnabled do
+		gui.Enabled = enabled
+	end
+	playerGui:SetAttribute("AstreiaWorldLabelsHidden", nil)
+	if cameraTaken then
+		if cameraTween then
+			cameraTween:Cancel()
+		end
+		if Workspace.CurrentCamera == camera then
+			camera.CFrame = savedCFrame
+			camera.FieldOfView = savedFov
+			camera.CameraType = if savedType == Enum.CameraType.Scriptable then Enum.CameraType.Custom else savedType
+		end
+	end
+	if controlsDisabled then
+		setControls(true)
+	end
 	playing = false
+	if not ok then
+		warn(err)
+	end
 end
 
 Remotes.GetEvent("GlobalAnnouncement").OnClientEvent:Connect(function(payload: any)

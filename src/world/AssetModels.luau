@@ -217,6 +217,7 @@ local IMPORT_COLORS: { [string]: Color3 } = {
 	Cap = BRASS,
 	Star = Color3.fromRGB(255, 204, 122),
 	Trim = Color3.fromRGB(88, 232, 214),
+	Glass = Color3.fromRGB(255, 226, 170),
 	-- Nets (tier overrides below)
 	Handle = Color3.fromRGB(122, 86, 66),
 	Hoop = BRASS,
@@ -921,6 +922,26 @@ export type Companion = {
 	Destroy: () -> (),
 }
 
+-- Blender "Lumi" (assets/blender/companion_spirit.py), ~1.7 studs tall, face
+-- toward -Z like the procedural one; scaled to the procedural on-screen size.
+local COMPANION_MESH = "AstreiaCompanion"
+local COMPANION_MESH_SCALE = 2.4
+-- Bloom turns large Neon surfaces pure white: only these small accents glow.
+local COMPANION_NEON: { [string]: boolean } = { Bud = true, Shine = true, Tail = true, EyeShine = true }
+-- Parts tinted with the companion's main colour (procedural and imported names).
+local COMPANION_SKIN: { [string]: boolean } = { Body = true, Base = true, Ear = true, Arm = true, Ears = true, Antenna = true, Tail = true }
+
+-- Light aura colours would read as white at night: keep the hue, deepen it.
+-- Tuned in game: paler values bloom to near-white at twilight.
+local function bodyTint(c: Color3): Color3
+	local h, s, v = c:ToHSV()
+	return Color3.fromHSV(h, math.max(s, 0.68), math.min(v, 0.72))
+end
+
+local function spiritLight(c: Color3): Color3
+	return c:Lerp(Color3.fromRGB(255, 244, 228), 0.5)
+end
+
 local function createImportedCompanion(
 	imported: Model,
 	mainColor: Color3,
@@ -955,15 +976,32 @@ local function createImportedCompanion(
 		end
 	end
 
-	-- Only recolour Blender convention parts (<Part>_<Material>) so custom textured
+	-- Only restyle Blender convention parts (<Part>_<Material>) so custom textured
 	-- per-star models (e.g. AstreiaCompanion_<StarId>) preserve their own artwork.
+	local matte = Enum.Material.SmoothPlastic
+	for _, d in imported:GetDescendants() do
+		if d:IsA("BasePart") then
+			local prefix, suffix = string.match(d.Name, "^([%a]+)_([%a]+)")
+			if prefix and suffix and IMPORT_MATERIALS[suffix] then
+				if not COMPANION_NEON[prefix] then
+					d.Material = matte
+				end
+				if prefix == "Tail" then
+					d.Material = matte
+					d.Transparency = 0.15
+				end
+			end
+		end
+	end
+
 	local function applyImportedTint(newMain: Color3, newAccent: Color3)
+		local newSkin = bodyTint(newMain)
 		for _, d in imported:GetDescendants() do
 			if d:IsA("BasePart") then
 				local prefix, suffix = string.match(d.Name, "^([%a]+)_([%a]+)")
 				if prefix and suffix and IMPORT_MATERIALS[suffix] then
-					if prefix == "Body" or prefix == "Ears" or prefix == "Antenna" or prefix == "Tail" then
-						d.Color = newMain
+					if COMPANION_SKIN[prefix] then
+						d.Color = newSkin
 					elseif prefix == "Bud" then
 						d.Color = newAccent
 					end
@@ -972,8 +1010,8 @@ local function createImportedCompanion(
 				d.Color = ColorSequence.new(newMain, newAccent)
 			elseif d:IsA("ParticleEmitter") and d.Name == "Sparkle" then
 				d.Color = ColorSequence.new(newAccent, newMain)
-			elseif d:IsA("PointLight") and d.Parent == corePart then
-				d.Color = newMain
+			elseif d:IsA("PointLight") and d.Name == "SpiritLight" then
+				d.Color = spiritLight(newMain)
 			end
 		end
 	end
@@ -988,7 +1026,7 @@ local function createImportedCompanion(
 		LightEmission = 1,
 		LightInfluence = 0,
 		Lifetime = 0.8,
-		Transparency = NumberSequence.new(0.3, 1),
+		Transparency = NumberSequence.new(0.5, 1),
 		WidthScale = NumberSequence.new(1, 0),
 		Parent = corePart,
 	})
@@ -998,7 +1036,8 @@ local function createImportedCompanion(
 		Rate = 6,
 		Size = NumberSequence.new(0.18, 0),
 	})
-	light(corePart, mainColor, 16, 1.5)
+	local glowPoint = make("Attachment", { Name = "SpiritGlow", Position = Vector3.new(0, 2.2, -1.9), Parent = corePart })
+	make("PointLight", { Name = "SpiritLight", Color = spiritLight(mainColor), Range = 9, Brightness = 0.55, Shadows = false, Parent = glowPoint })
 	applyImportedTint(mainColor, accentColor)
 
 	imported.Parent = parent or Workspace
@@ -1012,7 +1051,7 @@ local function createImportedCompanion(
 		Model = imported,
 		Update = function(rootCFrame: CFrame, dt: number, t: number)
 			local now = os.clock()
-			local target = rootCFrame * CFrame.new(3.4, -0.5 + math.sin(t * 2.4) * 0.24, 1.4)
+			local target = rootCFrame * CFrame.new(3.4, -0.7 + math.sin(t * 2.4) * 0.22, 1.4)
 			local pos = target.Position
 			if current == nil then
 				current = target
@@ -1062,68 +1101,105 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 	local accentColor = accent or Color3.fromRGB(255, 220, 160)
 
 	-- Auto-mount priority: per-star model (AstreiaCompanion_<StarId>), then
-	-- generic AstreiaCompanion, then procedural Lumi fallback below.
-	local imported: Model? = nil
+	-- generic Blender Lumi (AstreiaCompanion), then procedural fallback below.
 	if type(starId) == "string" and starId ~= "" then
-		imported = AssetModels.TryCloneImported("AstreiaCompanion_" .. starId)
-	end
-	if not imported then
-		imported = AssetModels.TryCloneImported("AstreiaCompanion")
-	end
-	if imported then
-		return createImportedCompanion(imported, mainColor, accentColor, parent, starId)
+		local importedStar = AssetModels.TryCloneImported("AstreiaCompanion_" .. starId)
+		if importedStar then
+			return createImportedCompanion(importedStar, mainColor, accentColor, parent, starId)
+		end
 	end
 
 	local model, core = newModel("CompanionSpirit")
 
-	-- V4: tall glowing bunny-ghost (reference art), ~3.5 studs, floats beside
-	-- the player near the ground. Body stays near-white, tinted by the
-	-- companion's colour; the aura and lights carry the full colour.
-	local function bodyTint(c: Color3): Color3
-		return Color3.new(1, 0.99, 0.95):Lerp(c, 0.16)
-	end
+	-- ~3.5 studs bunny spirit, floats beside the player near the ground. Large
+	-- surfaces are matte, tinted with the companion's colour; the glow comes
+	-- from a soft light in front of the face, a faint halo and Neon accents.
 	local skin = bodyTint(mainColor)
+	local matte = Enum.Material.SmoothPlastic
 
-	-- Body: a tall egg (head + torso in one) on a wider soft base
-	local body = ball(model, "Body", Vector3.new(2.2, 2.9, 2.0), skin, CFrame.new(0, 0.35, 0), Enum.Material.Neon, 0.08)
-	ball(model, "Base", Vector3.new(2.45, 1.5, 2.25), skin, CFrame.new(0, -0.75, 0.02), Enum.Material.Neon, 0.1)
-	local glow = ball(model, "Aura", Vector3.new(3.3, 4.1, 3.1), mainColor, CFrame.new(0, 0.2, 0), Enum.Material.ForceField, 0.3)
-	-- Belly sheen
-	ball(model, "Belly", Vector3.new(1.1, 1.0, 0.3), Color3.new(1, 1, 1), CFrame.new(0, -0.35, -0.92), Enum.Material.Neon, 0.35)
-	for side = -1, 1, 2 do
-		-- Small dark oval eyes, set wide, with a shine
-		ball(model, "Eye", Vector3.new(0.2, 0.32, 0.1), Color3.fromRGB(26, 22, 44), CFrame.new(side * 0.36, 0.85, -0.95), Enum.Material.SmoothPlastic)
-		ball(model, "EyeShine", 0.07, Color3.new(1, 1, 1), CFrame.new(side * 0.36 + 0.04, 0.93, -1.0))
-		ball(model, "Cheek", Vector3.new(0.22, 0.1, 0.06), Color3.fromRGB(255, 170, 200), CFrame.new(side * 0.6, 0.62, -0.88), Enum.Material.Neon, 0.3)
-		-- Long bunny ears (pivot at their base, see the "Ear" animation)
-		ball(model, "Ear", Vector3.new(0.5, 1.55, 0.36), skin,
-			CFrame.new(side * 0.42, 2.25, 0.08) * CFrame.Angles(math.rad(-8), 0, math.rad(-side * 14)), Enum.Material.Neon, 0.08)
-		ball(model, "EarInner", Vector3.new(0.26, 1.1, 0.1), Color3.fromRGB(255, 214, 230),
-			CFrame.new(side * 0.44, 2.2, -0.08) * CFrame.Angles(math.rad(-8), 0, math.rad(-side * 14)), Enum.Material.Neon, 0.35)
-		-- Stubby arms
-		ball(model, "Arm", Vector3.new(0.42, 0.75, 0.42), skin,
-			CFrame.new(side * 1.08, -0.05, -0.25) * CFrame.Angles(0, 0, math.rad(side * 22)), Enum.Material.Neon, 0.1)
+	local mesh = AssetModels.TryCloneImported(COMPANION_MESH)
+	local glow: BasePart
+	local bud: BasePart?
+	local antennaPivot = CFrame.new(0, 2.2, 0.05)
+	if mesh then
+		mesh.Name = "Lumi"
+		mesh:PivotTo(CFrame.identity)
+		mesh:ScaleTo(COMPANION_MESH_SCALE)
+		local meshCore = mesh.PrimaryPart
+		if meshCore and meshCore.Name == "Core" and meshCore.Transparency == 1 then
+			meshCore:Destroy()
+		end
+		for _, d in mesh:GetDescendants() do
+			if d:IsA("BasePart") then
+				local name = string.match(d.Name, "^(%a+)_") or d.Name
+				d.Anchored = true
+				d.CanCollide = false
+				d.CanQuery = false
+				d.CanTouch = false
+				d.CastShadow = false
+				d.Massless = true
+				if not COMPANION_NEON[name] then
+					d.Material = matte
+				end
+				if name == "Tail" then
+					d.Material = matte
+					d.Transparency = 0.15
+				elseif name == "Antenna" then
+					-- Sway pivot at the antenna's base (top of the head).
+					antennaPivot = CFrame.new(d.Position - Vector3.new(0, d.Size.Y / 2, 0))
+				end
+			end
+		end
+		bud = mesh:FindFirstChild("Bud_Neon", true) :: BasePart?
+		mesh.Parent = model
+		glow = ball(model, "Aura", Vector3.new(3.6, 3.5, 3.4), mainColor, CFrame.new(0, 0.1, 0.1), Enum.Material.ForceField, 0.75)
+	else
+		-- Body: a tall egg (head + torso in one) on a wider soft base
+		ball(model, "Body", Vector3.new(2.2, 2.9, 2.0), skin, CFrame.new(0, 0.35, 0), matte)
+		ball(model, "Base", Vector3.new(2.45, 1.5, 2.25), skin, CFrame.new(0, -0.75, 0.02), matte)
+		glow = ball(model, "Aura", Vector3.new(3.3, 4.1, 3.1), mainColor, CFrame.new(0, 0.2, 0), Enum.Material.ForceField, 0.75)
+		-- Lighter belly
+		ball(model, "Belly", Vector3.new(1.1, 1.0, 0.3), Color3.fromRGB(255, 242, 224), CFrame.new(0, -0.35, -0.92), matte)
+		for side = -1, 1, 2 do
+			-- Small dark oval eyes, set wide, with a shine
+			ball(model, "Eye", Vector3.new(0.2, 0.32, 0.1), Color3.fromRGB(26, 22, 44), CFrame.new(side * 0.36, 0.85, -0.95), matte)
+			ball(model, "EyeShine", 0.07, Color3.new(1, 1, 1), CFrame.new(side * 0.36 + 0.04, 0.93, -1.0))
+			ball(model, "Cheek", Vector3.new(0.22, 0.1, 0.06), Color3.fromRGB(255, 150, 196), CFrame.new(side * 0.6, 0.62, -0.88), matte)
+			-- Long bunny ears (pivot at their base, see the "Ear" animation)
+			ball(model, "Ear", Vector3.new(0.5, 1.55, 0.36), skin,
+				CFrame.new(side * 0.42, 2.25, 0.08) * CFrame.Angles(math.rad(-8), 0, math.rad(-side * 14)), matte)
+			ball(model, "EarInner", Vector3.new(0.26, 1.1, 0.1), Color3.fromRGB(255, 196, 218),
+				CFrame.new(side * 0.44, 2.2, -0.08) * CFrame.Angles(math.rad(-8), 0, math.rad(-side * 14)), matte)
+			-- Stubby arms
+			ball(model, "Arm", Vector3.new(0.42, 0.75, 0.42), skin,
+				CFrame.new(side * 1.08, -0.05, -0.25) * CFrame.Angles(0, 0, math.rad(side * 22)), matte)
+		end
+		-- Star bud floating above the head (keeps the old "antenna" sway)
+		bud = ball(model, "Bud", 0.32, accentColor, CFrame.new(0, 3.25, 0.05))
+		-- Wispy tail trail
+		local t0 = make("Attachment", { Name = "TailTop", Position = Vector3.new(0, -0.6, 0.9), Parent = core })
+		local t1 = make("Attachment", { Name = "TailBottom", Position = Vector3.new(0, -1.3, 0.9), Parent = core })
+		make("Trail", {
+			Name = "Tail",
+			Attachment0 = t0,
+			Attachment1 = t1,
+			Color = ColorSequence.new(mainColor, accentColor),
+			LightEmission = 1,
+			LightInfluence = 0,
+			Lifetime = 0.8,
+			Transparency = NumberSequence.new(0.5, 1),
+			WidthScale = NumberSequence.new(1, 0),
+			Parent = core,
+		})
 	end
-	-- Star bud floating above the head (keeps the old "antenna" sway)
-	local bud = ball(model, "Bud", 0.32, accentColor, CFrame.new(0, 3.25, 0.05))
-	light(bud, accentColor, 8, 1)
-	-- Wispy tail trail
-	local t0 = make("Attachment", { Name = "TailTop", Position = Vector3.new(0, -0.6, 0.9), Parent = core })
-	local t1 = make("Attachment", { Name = "TailBottom", Position = Vector3.new(0, -1.3, 0.9), Parent = core })
-	make("Trail", {
-		Name = "Tail",
-		Attachment0 = t0,
-		Attachment1 = t1,
-		Color = ColorSequence.new(mainColor, accentColor),
-		LightEmission = 1,
-		LightInfluence = 0,
-		Lifetime = 0.8,
-		Transparency = NumberSequence.new(0.3, 1),
-		WidthScale = NumberSequence.new(1, 0),
-		Parent = core,
-	})
+	if bud then
+		light(bud, accentColor, 6, 0.8)
+	end
 	emitter(core, { Name = "Sparkle", Color = ColorSequence.new(accentColor, mainColor), Rate = 6, Size = NumberSequence.new(0.18, 0) })
-	light(core, mainColor, 16, 1.6)
+	-- Spirit glow: a soft light above and in front of the face (a light inside
+	-- the body would not reach its surface).
+	local glowPoint = make("Attachment", { Name = "SpiritGlow", Position = Vector3.new(0, 2.2, -1.9), Parent = core })
+	make("PointLight", { Name = "SpiritLight", Color = spiritLight(mainColor), Range = 9, Brightness = 0.55, Shadows = false, Parent = glowPoint })
 
 	model.Parent = parent or Workspace
 
@@ -1133,21 +1209,22 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 	local anim: { AnimPart } = {}
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
-			local kind = if d.Name == "Eye" then "Eye"
-				elseif d.Name == "EyeShine" then "Shine"
-				elseif d.Name == "Body" or d.Name == "Aura" or d.Name == "Base" then "Breathe"
-				elseif d.Name == "Bud" then "Antenna"
-				elseif d.Name == "Ear" or d.Name == "EarInner" then "Ear"
-				elseif d.Name == "Arm" then "Arm"
+			local name = string.match(d.Name, "^(%a+)_") or d.Name
+			-- Imported eyes/ears are single meshes (both sides, eyes + mouth):
+			-- they follow the body instead of blinking/wiggling per side.
+			local kind = if name == "Eye" then "Eye"
+				elseif name == "EyeShine" then "Shine"
+				elseif name == "Aura" or (not mesh and (name == "Body" or name == "Base")) then "Breathe"
+				elseif name == "Bud" or name == "Antenna" then "Antenna"
+				elseif name == "Ear" or name == "EarInner" then "Ear"
+				elseif name == "Arm" then "Arm"
 				else "Follow"
-			if kind then
-				table.insert(anim, { part = d, offset = d.CFrame, size = d.Size, kind = kind })
-			end
+			table.insert(anim, { part = d, offset = d.CFrame, size = d.Size, kind = kind })
 		end
 	end
 	local sparkle = core:FindFirstChild("Sparkle") :: ParticleEmitter?
 
-	local ANTENNA_PIVOT = CFrame.new(0, 2.2, 0.05)
+	local ANTENNA_PIVOT = antennaPivot
 	local nextBlink = os.clock() + 2 + math.random() * 3
 	local blinkUntil = 0
 	local reaction: { kind: string, start: number }? = nil
@@ -1240,14 +1317,16 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 		SetColors = function(newMain: Color3, newAccent: Color3)
 			local newSkin = bodyTint(newMain)
 			glow.Color = newMain
-			bud.Color = newAccent
+			if bud then
+				bud.Color = newAccent
+			end
 			for _, d in model:GetDescendants() do
-				if d:IsA("BasePart") and (d.Name == "Body" or d.Name == "Base" or d.Name == "Ear" or d.Name == "Arm") then
+				if d:IsA("BasePart") and COMPANION_SKIN[string.match(d.Name, "^(%a+)_") or d.Name] then
 					d.Color = newSkin
 				elseif d:IsA("Trail") then
 					d.Color = ColorSequence.new(newMain, newAccent)
-				elseif d:IsA("PointLight") and d.Parent == core then
-					d.Color = newMain
+				elseif d:IsA("PointLight") and d.Name == "SpiritLight" then
+					d.Color = spiritLight(newMain)
 				end
 			end
 		end,
@@ -1255,6 +1334,7 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 			model:Destroy()
 		end,
 	}
+	companion.SetColors(mainColor, accentColor)
 	return companion
 end
 

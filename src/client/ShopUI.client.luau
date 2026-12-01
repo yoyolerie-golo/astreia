@@ -43,6 +43,7 @@ local Toast = require(Modules:WaitForChild("Toast"))
 local Net = require(Modules:WaitForChild("Net"))
 local Settings = require(Modules:WaitForChild("Settings"))
 local Widgets = require(Modules:WaitForChild("Widgets"))
+local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
@@ -184,7 +185,7 @@ local function trackDisplay(model: Instance)
 		local gui: BillboardGui = create("BillboardGui", {
 			Name = "ShopLabel_" .. id,
 			Adornee = column,
-			Size = UDim2.fromOffset(170, 46),
+			Size = UDim2.fromOffset(170, 58),
 			StudsOffsetWorldSpace = Vector3.new(0, column.Size.X / 2 + 5.4, 0),
 			MaxDistance = 45,
 			LightInfluence = 0,
@@ -193,20 +194,19 @@ local function trackDisplay(model: Instance)
 		})
 		create("TextLabel", {
 			BackgroundTransparency = 1,
-			Size = UDim2.new(1, 0, 0, 22),
+			Size = UDim2.new(1, 0, 0, 36),
 			FontFace = Theme.Fonts.BodyBold,
 			Text = item.DisplayName,
 			TextColor3 = item.Color:Lerp(Color3.new(1, 1, 1), 0.45),
 			TextSize = 15,
 			TextStrokeTransparency = 0.45,
 			TextStrokeColor3 = Colors.Shadow,
-			TextScaled = false,
-			TextTruncate = Enum.TextTruncate.AtEnd,
+			TextWrapped = true,
 			Parent = gui,
 		})
 		d.status = create("TextLabel", {
 			BackgroundTransparency = 1,
-			Position = UDim2.fromOffset(0, 22),
+			Position = UDim2.fromOffset(0, 36),
 			Size = UDim2.new(1, 0, 0, 20),
 			FontFace = Theme.Fonts.Number,
 			Text = "",
@@ -616,18 +616,12 @@ local function makeRow(item: Item, order: number)
 	local stroke = UIUtil.stroke(item.Color, 0.7)
 	stroke.Parent = row
 
-	local orb: Frame = create("Frame", {
+	Icons.new(row, item.Category .. string.sub(item.Id, 1, -#item.Category - 1), {
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 10, 0.5, 0),
-		Size = UDim2.fromOffset(34, 34),
-		BackgroundColor3 = item.Color,
-		Parent = row,
-	}, {
-		UIUtil.corner(UDim.new(1, 0)),
-		UIUtil.verticalGradient(Color3.new(1, 1, 1), Color3.fromRGB(150, 140, 190)),
-		create("UIStroke", { Color = item.Color:Lerp(Color3.new(1, 1, 1), 0.5), Thickness = 2, Transparency = 0.2 }),
+		Size = UDim2.fromOffset(40, 40),
+		ZIndex = 6,
 	})
-	Widgets.sparkle(orb, 0.55, Color3.new(1, 1, 1), 6)
 	create("TextLabel", {
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(54, 4),

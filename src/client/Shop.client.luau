@@ -28,6 +28,7 @@ local Toast = require(Modules:WaitForChild("Toast"))
 local Net = require(Modules:WaitForChild("Net"))
 local Panel = require(Modules:WaitForChild("Panel"))
 local Widgets = require(Modules:WaitForChild("Widgets"))
+local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
@@ -162,7 +163,7 @@ local function pct(value: number): string
 end
 
 local function mult(value: number): string
-	return (string.format("×%.2f", value):gsub("%.?0+$", ""):gsub("%.", ","))
+	return (string.format("x%.2f", value):gsub("%.?0+$", ""):gsub("%.", ","))
 end
 
 local function isOwned(profile: Types.PlayerProfile?, item: Types.EquipmentConfig): boolean
@@ -177,114 +178,6 @@ local function equippedId(profile: Types.PlayerProfile?, cat: Category): string
 		return if cat == "Net" then "StarterNet" else "StarterLantern"
 	end
 	return if cat == "Net" then profile.Equipment.EquippedNet else profile.Equipment.EquippedLantern
-end
-
--- Drawn icons ---------------------------------------------------------------
-
-local function drawNet(parent: Instance, color: Color3, z: number)
-	local holder: Frame = create("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(84, 84),
-		ZIndex = z,
-		Parent = parent,
-	})
-	-- Hoop with a mesh (clipped circle with a few strands)
-	local hoop: Frame = create("Frame", {
-		BackgroundColor3 = color,
-		BackgroundTransparency = 0.8,
-		Position = UDim2.fromOffset(4, 4),
-		Size = UDim2.fromOffset(56, 56),
-		ClipsDescendants = true,
-		ZIndex = z,
-		Parent = holder,
-	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = color, Thickness = 4 }) })
-	for i = 1, 4 do
-		create("Frame", {
-			BackgroundColor3 = color,
-			BackgroundTransparency = 0.35,
-			BorderSizePixel = 0,
-			Position = UDim2.new(i / 5, 0, 0, 0),
-			Size = UDim2.new(0, 2, 1, 0),
-			ZIndex = z + 1,
-			Parent = hoop,
-		})
-		create("Frame", {
-			BackgroundColor3 = color,
-			BackgroundTransparency = 0.35,
-			BorderSizePixel = 0,
-			Position = UDim2.new(0, 0, i / 5, 0),
-			Size = UDim2.new(1, 0, 0, 2),
-			ZIndex = z + 1,
-			Parent = hoop,
-		})
-	end
-	-- Handle
-	create("Frame", {
-		BackgroundColor3 = Color3.fromRGB(176, 132, 92),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromOffset(66, 66),
-		Size = UDim2.fromOffset(34, 7),
-		Rotation = 45,
-		ZIndex = z,
-		Parent = holder,
-	}, { UIUtil.corner(UDim.new(1, 0)) })
-end
-
-local function drawLantern(parent: Instance, color: Color3, z: number)
-	local holder: Frame = create("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(60, 84),
-		ZIndex = z,
-		Parent = parent,
-	})
-	-- Ring on top
-	create("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0),
-		Size = UDim2.fromOffset(20, 16),
-		ZIndex = z,
-		Parent = holder,
-	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = Colors.InkSoft, Thickness = 3 }) })
-	-- Cap
-	create("Frame", {
-		BackgroundColor3 = Color3.fromRGB(120, 90, 70),
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 14),
-		Size = UDim2.fromOffset(44, 10),
-		ZIndex = z + 1,
-		Parent = holder,
-	}, { UIUtil.corner(UDim.new(0, 4)) })
-	-- Glass body with a glow
-	create("Frame", {
-		BackgroundColor3 = color,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 24),
-		Size = UDim2.fromOffset(40, 48),
-		ZIndex = z,
-		Parent = holder,
-	}, {
-		UIUtil.corner(UDim.new(0, 10)),
-		create("UIGradient", {
-			Color = ColorSequence.new(Color3.new(1, 1, 1), color),
-			Transparency = NumberSequence.new(0, 0.25),
-			Rotation = 90,
-		}),
-		create("UIStroke", { Color = Color3.fromRGB(120, 90, 70), Thickness = 3 }),
-	})
-	-- Base
-	create("Frame", {
-		BackgroundColor3 = Color3.fromRGB(120, 90, 70),
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 72),
-		Size = UDim2.fromOffset(48, 9),
-		ZIndex = z + 1,
-		Parent = holder,
-	}, { UIUtil.corner(UDim.new(0, 4)) })
 end
 
 -- ============================================================================
@@ -359,11 +252,12 @@ local function statLine(parent: Instance, order: number, name: string, value: st
 		ZIndex = 6,
 		Parent = row,
 	})
+	-- Delta vs the equipped item: small, coloured and in brackets so it never reads as a second value.
 	UIUtil.label({
 		RichText = true,
 		Text = value .. (if delta
 			then string.format(
-				' <font color="%s">%s</font>',
+				' <font size="11" color="%s">(%s)</font>',
 				if deltaGood then "#8CE6AA" else "#FF788C",
 				delta
 			)
@@ -417,19 +311,12 @@ local function makeCard(item: Types.EquipmentConfig, current: Types.EquipmentCon
 	local tierChip = Widgets.chip(card, "Rang " .. (TIER_NAMES[item.Tier] or tostring(item.Tier)), item.Color, 0, 7)
 	tierChip.Position = UDim2.fromOffset(10, 10)
 
-	-- Icon
-	local iconBox: Frame = create("Frame", {
-		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, 34),
-		Size = UDim2.new(1, 0, 0, 92),
+	Icons.new(card, item.Category .. string.sub(item.Id, 1, -#item.Category - 1), {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0, 80),
+		Size = UDim2.fromOffset(88, 88),
 		ZIndex = 6,
-		Parent = card,
 	})
-	if item.Category == "Net" then
-		drawNet(iconBox, item.Color, 6)
-	else
-		drawLantern(iconBox, item.Color, 6)
-	end
 
 	UIUtil.label({
 		Text = item.DisplayName,
@@ -452,31 +339,32 @@ local function makeCard(item: Types.EquipmentConfig, current: Types.EquipmentCon
 		Parent = card,
 	}, { create("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }) })
 
-	local showDelta = not equipped
-	local d1, g1 = signed(item.CatchBonus - current.CatchBonus, pct)
-	local d2, g2 = signed(item.LuckMultiplier - current.LuckMultiplier, function(v)
+	-- Only show the difference when it adds information: not on the equipped card, and not when the
+	-- equipped stat is neutral (then the difference would just repeat the value).
+	local function delta(value: number, currentValue: number, neutral: number, formatter: (number) -> string): (string?, boolean)
+		if equipped or math.abs(currentValue - neutral) < 1e-6 then
+			return nil, true
+		end
+		return signed(value - currentValue, formatter)
+	end
+	local function decimal(v: number): string
 		return (string.format("%.2f", v):gsub("%.", ","))
-	end)
-	local d3, g3 = signed(item.MutationBonus - current.MutationBonus, pct)
-	local d4, g4 = signed(item.RangeBonus - current.RangeBonus, function(v)
+	end
+	local function whole(v: number): string
 		return tostring(math.floor(v))
-	end)
-	statLine(stats, 1, "Capture", "+" .. pct(item.CatchBonus), if showDelta then d1 else nil, g1)
-	statLine(stats, 2, "Chance", mult(item.LuckMultiplier), if showDelta then d2 else nil, g2)
-	statLine(stats, 3, "Mutations", "+" .. pct(item.MutationBonus), if showDelta then d3 else nil, g3)
-	statLine(stats, 4, "Portée", "+" .. item.RangeBonus .. " studs", if showDelta then d4 else nil, g4)
+	end
+	statLine(stats, 1, "Capture", "+" .. pct(item.CatchBonus), delta(item.CatchBonus, current.CatchBonus, 0, pct))
+	statLine(stats, 2, "Chance", mult(item.LuckMultiplier), delta(item.LuckMultiplier, current.LuckMultiplier, 1, decimal))
+	statLine(stats, 3, "Mutations", "+" .. pct(item.MutationBonus), delta(item.MutationBonus, current.MutationBonus, 0, pct))
+	statLine(stats, 4, "Portée", "+" .. item.RangeBonus .. " studs", delta(item.RangeBonus, current.RangeBonus, 0, whole))
 	-- V2 minigame stats
 	local anyItem = item :: any
 	local anyCurrent = current :: any
 	if anyItem.TimingZoneBonus ~= nil then
-		local d5, g5 = signed(anyItem.TimingZoneBonus - (anyCurrent.TimingZoneBonus or 0), pct)
-		statLine(stats, 5, "Zone", "+" .. pct(anyItem.TimingZoneBonus), if showDelta then d5 else nil, g5)
+		statLine(stats, 5, "Zone", "+" .. pct(anyItem.TimingZoneBonus), delta(anyItem.TimingZoneBonus, anyCurrent.TimingZoneBonus or 0, 0, pct))
 	end
 	if anyItem.CatchSpeedMultiplier ~= nil then
-		local d6, g6 = signed(anyItem.CatchSpeedMultiplier - (anyCurrent.CatchSpeedMultiplier or 1), function(v)
-			return (string.format("%.2f", v):gsub("%.", ","))
-		end)
-		statLine(stats, 6, "Vitesse", mult(anyItem.CatchSpeedMultiplier), if showDelta then d6 else nil, g6)
+		statLine(stats, 6, "Vitesse", mult(anyItem.CatchSpeedMultiplier), delta(anyItem.CatchSpeedMultiplier, anyCurrent.CatchSpeedMultiplier or 1, 1, decimal))
 	end
 
 	-- Action button
@@ -707,7 +595,7 @@ local function renderRobux()
 	local order = 0
 	for _, pass in (Config :: any).Gamepasses or {} do
 		order += 1
-		local perk = if pass.LuckMultiplier then ("Chance ×" .. (string.format("%.2f", pass.LuckMultiplier):gsub("%.?0+$", ""):gsub("%.", ",")))
+		local perk = if pass.LuckMultiplier then ("Chance x" .. (string.format("%.2f", pass.LuckMultiplier):gsub("%.?0+$", ""):gsub("%.", ",")))
 			elseif pass.ExtraInventorySlots then ("+" .. pass.ExtraInventorySlots .. " places")
 			elseif pass.UnlocksAutoRoll then "Débloque l'Auto-Roll"
 			else nil

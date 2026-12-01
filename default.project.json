@@ -221,6 +221,13 @@
     "SoundService": {
       "$className": "SoundService",
       "$ignoreUnknownInstances": true
+    },
+    "TextChatService": {
+      "$className": "TextChatService",
+      "$ignoreUnknownInstances": true,
+      "$properties": {
+        "ChatVersion": "TextChatService"
+      }
     }
   }
 }

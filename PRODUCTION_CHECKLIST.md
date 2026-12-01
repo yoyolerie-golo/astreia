@@ -27,28 +27,36 @@ En place locale non publiée, tous les DataStores basculent automatiquement en *
 
 ---
 
+## 1 bis. Icônes illustrées du jeu
+
+42 icônes au style « conte fantastique » (sources `assets/icons/game/<Clé>.svg`, rendu PNG 256x256), envoyées sur Roblox. Les identifiants sont dans `src/client/Modules/Icons.luau` ; toute icône du jeu passe par `Icons.new(parent, "<Clé>")`.
+
+Pour changer une icône : modifier le SVG, le rendre (`rsvg-convert -w 256 -h 256`), envoyer le PNG, remplacer son identifiant dans `Icons.luau`.
+
+Les 9 icônes de la page Roblox (`assets/icons/<Clé>.png`, 512x512) sont redessinées dans le même style et envoyées sur les 4 passes et les 5 produits.
+
 ## 2. IDs à remplir dans `src/shared/Config.luau`
 
-### A. Gamepasses (`Config.Gamepasses` — 4 IDs actuellement à `AssetId = 0`)
-Crée ces 4 Gamepasses sur le **Creator Dashboard** puis remplace `AssetId = 0` :
+### A. Gamepasses (`Config.Gamepasses` — 4 IDs renseignés)
+Créés sur l'univers `10780111314` (en vente, icônes dans `assets/icons/`) :
 
 | Clé (`Key`) | Champ à remplir | Nom affiché | Prix conseillé | Effet serveur |
 | --- | --- | --- | --- | --- |
-| `DoubleLuck` | `AssetId` | Chance x2 | 249 R$ | Multiplicateur `x2.0` Chance (captures + Gacha) |
-| `VIPGolden` | `AssetId` | VIP • Gardien Doré | 399 R$ | `x1.25` Chance, `+25` slots sac, titre *Gardien Doré* |
-| `ExtraStorage50` | `AssetId` | Sac Stellaire +50 | 149 R$ | `+50` slots d'inventaire (cumulable VIP -> 275) |
-| `AutoRollGacha` | `AssetId` | Auto-Roll Gacha | 199 R$ | Débloque le mode Auto-Roll Gacha continu |
+| `DoubleLuck` | `2104774267` | Chance x2 | 249 R$ | Multiplicateur `x2.0` Chance (captures + Gacha) |
+| `VIPGolden` | `2104966276` | VIP • Gardien Doré | 399 R$ | `x1.25` Chance, `+25` slots sac, titre *Gardien Doré* |
+| `ExtraStorage50` | `2104696267` | Sac Stellaire +50 | 149 R$ | `+50` slots d'inventaire (cumulable VIP -> 275) |
+| `AutoRollGacha` | `2105278260` | Auto-Roll Gacha | 199 R$ | Débloque le mode Auto-Roll Gacha continu |
 
-### B. Developer Products (`Config.DevProducts` — 5 IDs actuellement à `ProductId = 0`)
-Crée ces 5 Developer Products sur le **Creator Dashboard** puis remplace `ProductId = 0` :
+### B. Developer Products (`Config.DevProducts` — 5 IDs renseignés)
+Créés sur l'univers `10780111314` (en vente, icônes dans `assets/icons/`) :
 
 | Clé (`Key`) | Champ à remplir | Nom affiché | Prix conseillé | Effet serveur |
 | --- | --- | --- | --- | --- |
-| `ServerMeteorShower` | `ProductId` | Pluie de Météores (Serveur) | 99 R$ | Déclenche/met en file `MeteorShower` + Bénédiction Partagée + 1 tirage offert |
-| `ServerAuroraBorealis` | `ProductId` | Aurore Boréale (Serveur) | 149 R$ | Déclenche/met en file `AuroraBorealis` + Bénédiction Partagée + 1 tirage offert |
-| `ServerBloodMoon` | `ProductId` | Lune de Sang (Serveur) | 249 R$ | Déclenche/met en file `BloodMoon` + Bénédiction Partagée + 2 tirages offerts |
-| `StardustPouchSmall` | `ProductId` | Bourse de Stardust (1 500) | 79 R$ | `+1 500` Stardust immédiats |
-| `StardustPouchLarge` | `ProductId` | Coffre de Stardust (5 000) | 199 R$ | `+5 000` Stardust immédiats |
+| `ServerMeteorShower` | `3737906847` | Pluie de Météores (Serveur) | 99 R$ | Déclenche/met en file `MeteorShower` + Bénédiction Partagée + 1 tirage offert |
+| `ServerAuroraBorealis` | `3737906858` | Aurore Boréale (Serveur) | 149 R$ | Déclenche/met en file `AuroraBorealis` + Bénédiction Partagée + 1 tirage offert |
+| `ServerBloodMoon` | `3737906870` | Lune de Sang (Serveur) | 249 R$ | Déclenche/met en file `BloodMoon` + Bénédiction Partagée + 2 tirages offerts |
+| `StardustPouchSmall` | `3737906882` | Bourse de Stardust (1 500) | 79 R$ | `+1 500` Stardust immédiats |
+| `StardustPouchLarge` | `3737906889` | Coffre de Stardust (5 000) | 199 R$ | `+5 000` Stardust immédiats |
 
 *(Tant qu'un ID reste à `0`, le serveur retourne proprement `ERR_PRODUCT_NOT_CONFIGURED` et le client affiche « Bientôt disponible ».)*
 
@@ -75,9 +83,9 @@ Crée ces 6 Badges dans le **Creator Dashboard** puis remplace `BadgeId = 0` dan
 
 ---
 
-## 3. Assets Audio à remplir (`src/client/Modules/SoundIds.luau` — 22 slots vides)
+## 3. Assets Audio (`src/client/Modules/SoundIds.luau` — 31 slots remplis)
 
-Les 22 slots ci-dessous valent actuellement `""` (silencieusement ignorés tant qu'ils sont vides, donc 0 erreur). Remplis-les avec tes `rbxassetid://...` (les 9 autres SFX UI utilisent déjà des sons Roblox intégrés `rbxasset://sounds/...` que tu peux aussi remplacer à terme) :
+Les 31 slots sont remplis avec des sons gratuits du Creator Store issus du catalogue sous licence Roblox (musiques `APMOfficial`, effets `ProSoundEffects`) : aucun upload n'est nécessaire. Le nom de chaque asset est en commentaire dans `SoundIds.luau` pour l'écouter ou le remplacer depuis la Toolbox. Roblox ne normalise pas le volume : mesure un son de remplacement avant de l'intégrer, et ajuste `SoundIds.MusicVolume` pour une musique plus forte que les autres. Rôle des 22 slots qui étaient vides :
 
 | Catégorie | Clé (`SoundIds.<Cat>.<Key>`) | Rôle |
 | --- | --- | --- |
@@ -106,18 +114,18 @@ Les 22 slots ci-dessous valent actuellement `""` (silencieusement ignorés tant 
 
 ---
 
-## 4. Modèles 3D Blender & Auto-mount (`ReplicatedStorage.AstreiaAssets`)
+## 4. Modèles 3D Blender, Textures d'Auras & Auto-mount (`ReplicatedStorage.AstreiaAssets` / `AstreiaMeshes`)
 
-Le pipeline `AssetModels.TryCloneImported` détecte automatiquement tout `Model` (ou `BasePart`) placé dans un dossier **`ReplicatedStorage.AstreiaAssets`** créé dans Roblox Studio (recherche récursive ; repli automatique sur la géométrie procédurale pour tout modèle absent).
+Le pipeline `AssetModels.TryCloneImported` détecte automatiquement tout `Model` (ou `BasePart`) placé dans **`ReplicatedStorage.AstreiaAssets`** (ou **`ReplicatedStorage.AstreiaMeshes`** dans la place publiée ; recherche récursive, repli automatique sur la géométrie procédurale pour tout modèle absent).
 
-### A. 6 modèles Blender `.fbx` existants dans `assets/blender/export/`
-Prêts pour **View -> Asset Manager -> Bulk Import** dans Roblox Studio, puis à placer dans `ReplicatedStorage.AstreiaAssets` en conservant exactement leur nom :
-1. `AstreiaCompanion.fbx` -> `AstreiaCompanion` *(compagnon générique de repli)*
-2. `AstreiaLantern.fbx` -> `AstreiaLantern` *(lanterne d'équipement)*
-3. `AstreiaNet_T1_Osier.fbx` -> `AstreiaNet_T1_Osier` *(filet Tier 1 — `StarterNet`)*
-4. `AstreiaNet_T2_Soie.fbx` -> `AstreiaNet_T2_Soie` *(filet Tier 2 — `SilkweaveNet`)*
-5. `AstreiaNet_T3_Aurore.fbx` -> `AstreiaNet_T3_Aurore` *(filets Tier 3/4 — `AuroraNet` & `AstreiaNet`)*
-6. `AstreiaTelescope.fbx` -> `AstreiaTelescope` *(télescope de l'Observatoire, tagué `AstreiaTelescope`)*
+### A. 6 modèles Blender `.fbx` (`assets/blender/export/` — importés & approuvés)
+Déjà importés (approuvés) et rangés dans `ReplicatedStorage.AstreiaMeshes` de la place publiée (aussi réimportables via **View -> Asset Manager -> Bulk Import** dans `ReplicatedStorage.AstreiaAssets` en conservant exactement leur nom) :
+1. `AstreiaCompanion.fbx` -> `AstreiaCompanion` — asset `73776198514577` *(compagnon générique de repli)*
+2. `AstreiaLantern.fbx` -> `AstreiaLantern` — asset `87967941535297` *(lanterne d'équipement ; pivot déplacé à l'anneau du haut dans la place)*
+3. `AstreiaNet_T1_Osier.fbx` -> `AstreiaNet_T1_Osier` — asset `124112387655924` *(filet Tier 1 — `StarterNet`)*
+4. `AstreiaNet_T2_Soie.fbx` -> `AstreiaNet_T2_Soie` — asset `124337391632346` *(filet Tier 2 — `SilkweaveNet`)*
+5. `AstreiaNet_T3_Aurore.fbx` -> `AstreiaNet_T3_Aurore` — asset `110114913219080` *(filets Tier 3/4 — `AuroraNet` & `AstreiaNet`)*
+6. `AstreiaTelescope.fbx` -> `AstreiaTelescope` — asset `136183033309682` *(télescope de l'Observatoire, tagué `AstreiaTelescope`)*
 
 ### B. Guide plug-and-play — Pack `compagnons_astreia.zip` (hors Git)
 Les archives lourdes (`*.zip`, `*.rar`, `*.7z`, `*.blend1`, `*.blend2`) sont volontairement ignorées par `.gitignore` pour garder le dépôt léger. Pour intégrer les 10 compagnons uniques de `compagnons_astreia.zip` sans toucher au code :
@@ -138,7 +146,8 @@ Les archives lourdes (`*.zip`, `*.rar`, `*.7z`, `*.blend1`, `*.blend2`) sont vol
 | 9 | `AstralSovereign` | `AstreiaCompanion_AstralSovereign` | Souveraine Astrale | Legendary |
 | 10 | `AstreiaHeart` | `AstreiaCompanion_AstreiaHeart` | Cœur d'Astreia | Mythic |
 
-### C. POIs 3D optionnels (`AstreiaForgeAnvil` & `AstreiaRitualAltar`) & Map (`src/world/`)
+### C. Auras (`AuraKit` / `AuraShows`), POIs 3D optionnels (`AstreiaForgeAnvil` & `AstreiaRitualAltar`) & Map (`src/world/`)
+- **Textures & Meshes d'Auras** (`feat/production-assets`) : textures PNG tintables uploadées dans `src/client/Modules/AuraTextures.luau` (`assets/textures/auras/`), 8 meshes FBX uploadés dans `src/client/Modules/AuraMeshes.luau` (`assets/models/auras/`), et mises en scène dédiées `AuraKit` / `AuraShows` (*Loup du Firmament*, *Horloge des Astres*, *Baleine des Aurores*).
 - **POIs optionnels dans `ReplicatedStorage.AstreiaAssets`** :
   - **`AstreiaForgeAnvil`** : remplace automatiquement l'enclume procédurale de la Forge Stellaire (`SocialHubBuilder.luau`), conserve le tag `AstreiaForgeAnvil` et réattache automatiquement `AstreiaForgePrompt`, `ForgePrism` et le billboard.
   - **`AstreiaRitualAltar`** : remplace automatiquement le podium de l'Autel du Rituel Coopératif (`SocialHubBuilder.luau`), conserve le tag `AstreiaRitualAltar` et réattache automatiquement `RitualCrystal`, `RitualRing1`, `RitualRing2` et `StatusLabel`.
