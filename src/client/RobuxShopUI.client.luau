@@ -40,6 +40,7 @@ local Toast = require(Modules:WaitForChild("Toast"))
 local Net = require(Modules:WaitForChild("Net"))
 local Settings = require(Modules:WaitForChild("Settings"))
 local Ornate = require(Modules:WaitForChild("Ornate"))
+local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local D = Theme.DS.Colors
@@ -203,9 +204,13 @@ local grid: Frame = create("Frame", {
 
 -- Big glowing icons ---------------------------------------------------------
 
-local function luckIcon(parent: Instance, color: Color3)
-	local s = Ornate.star(parent, 64, color, 0, 7)
-	s.Position = UDim2.fromScale(0.34, 0.5)
+local function luckIcon(parent: Instance)
+	Icons.new(parent, "PassDoubleLuck", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.34, 0.5),
+		Size = UDim2.fromOffset(64, 64),
+		ZIndex = 7,
+	})
 	create("TextLabel", {
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0, 0.5),
@@ -221,88 +226,31 @@ local function luckIcon(parent: Instance, color: Color3)
 	})
 end
 
-local function crownIcon(parent: Instance, color: Color3)
-	create("Frame", {
-		BackgroundColor3 = color,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0.6),
-		Size = UDim2.fromOffset(60, 13),
-		ZIndex = 7,
-		Parent = parent,
-	}, { UIUtil.corner(UDim.new(0, 3)) })
-	for i, x in { -21, 0, 21 } do
-		create("Frame", {
-			BackgroundColor3 = color,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, x, 0.5, if i == 2 then -9 else -2),
-			Size = UDim2.fromOffset(19, 19),
-			Rotation = 45,
-			ZIndex = 7,
-			Parent = parent,
-		})
-		create("Frame", {
-			BackgroundColor3 = Color3.new(1, 1, 1),
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, x, 0.5, if i == 2 then -23 else -16),
-			Size = UDim2.fromOffset(8, 8),
-			ZIndex = 8,
-			Parent = parent,
-		}, { UIUtil.corner(UDim.new(1, 0)) })
-	end
-end
-
-local function loopIcon(parent: Instance, color: Color3)
-	create("Frame", {
-		BackgroundTransparency = 1,
+local function crownIcon(parent: Instance)
+	Icons.new(parent, "Crown", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(58, 58),
-		ZIndex = 7,
-		Parent = parent,
-	}, {
-		UIUtil.corner(UDim.new(1, 0)),
-		create("UIStroke", { Color = color, Thickness = 6 }, {
-			create("UIGradient", {
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0),
-					NumberSequenceKeypoint.new(0.8, 0),
-					NumberSequenceKeypoint.new(0.85, 1),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Rotation = 45,
-			}),
-		}),
-	})
-	create("Frame", {
-		BackgroundColor3 = color,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 23, 0.5, -19),
-		Size = UDim2.fromOffset(15, 15),
-		Rotation = 20,
+		Size = UDim2.fromOffset(76, 76),
 		ZIndex = 8,
-		Parent = parent,
 	})
-	local s = Ornate.star(parent, 30, Color3.new(1, 1, 1), 0, 8)
-	s.Position = UDim2.fromScale(0.5, 0.5)
 end
 
-local function bagIcon(parent: Instance, color: Color3)
-	create("Frame", {
-		BackgroundColor3 = color:Lerp(D.WindowBottom, 0.4),
+local function loopIcon(parent: Instance)
+	Icons.new(parent, "PassAutoRoll", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.5, 7),
-		Size = UDim2.fromOffset(62, 52),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(72, 72),
+		ZIndex = 8,
+	})
+end
+
+local function bagIcon(parent: Instance)
+	Icons.new(parent, "PassStorage", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(76, 76),
 		ZIndex = 7,
-		Parent = parent,
-	}, { UIUtil.corner(UDim.new(0, 16)), create("UIStroke", { Color = color, Thickness = 3 }) })
-	create("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 0.5, -16),
-		Size = UDim2.fromOffset(28, 18),
-		ZIndex = 7,
-		Parent = parent,
-	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = color, Thickness = 3 }) })
+	})
 	create("TextLabel", {
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -369,7 +317,7 @@ for order, pass in PASSES do
 				}),
 			}),
 		})
-		ICONS[pass.key](iconHolder, pass.accent)
+		ICONS[pass.key](iconHolder)
 		create("TextLabel", {
 			BackgroundTransparency = 1,
 			Position = UDim2.fromOffset(16, 136),

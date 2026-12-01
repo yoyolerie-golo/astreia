@@ -47,6 +47,7 @@ local Net = require(Modules:WaitForChild("Net"))
 local Settings = require(Modules:WaitForChild("Settings"))
 local Widgets = require(Modules:WaitForChild("Widgets"))
 local Ornate = require(Modules:WaitForChild("Ornate"))
+local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local O = Ornate.Colors
@@ -124,43 +125,15 @@ local function constellation(parent: Instance, index: number, z: number)
 	end
 end
 
--- Gold padlock (shackle ring + body).
-local function padlock(parent: Instance, z: number): Frame
-	local holder: Frame = create("Frame", {
+-- Gold padlock.
+local function padlock(parent: Instance, z: number): ImageLabel
+	return Icons.new(parent, "Lock", {
 		Name = "Padlock",
-		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -5, 0, 5),
-		Size = UDim2.fromOffset(20, 24),
-		ZIndex = z,
-		Parent = parent,
+		Size = UDim2.fromOffset(24, 24),
+		ZIndex = z + 2,
 	})
-	create("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0),
-		Size = UDim2.fromOffset(13, 14),
-		ZIndex = z,
-		Parent = holder,
-	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = O.GoldBright, Thickness = 2.5 }) })
-	create("Frame", {
-		BackgroundColor3 = O.GoldBright,
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.fromScale(0.5, 1),
-		Size = UDim2.fromOffset(20, 14),
-		ZIndex = z + 1,
-		Parent = holder,
-	}, {
-		UIUtil.corner(UDim.new(0, 3)),
-		create("Frame", {
-			BackgroundColor3 = Color3.fromRGB(80, 56, 24),
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromOffset(3, 6),
-			ZIndex = z + 2,
-		}, { UIUtil.corner(UDim.new(1, 0)) }),
-	})
-	return holder
 end
 
 -- ============================================================================
@@ -385,8 +358,13 @@ local function makeColumn(isMine: boolean): Column
 		ZIndex = 5,
 		Parent = bar,
 	})
-	local icon = Ornate.star(bar, 26, Color3.fromRGB(236, 226, 255), 0, 6)
-	icon.Position = UDim2.new(1, -118, 0.5, 0)
+	Icons.new(bar, "Stardust", {
+		Name = "Star",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(1, -118, 0.5, 0),
+		Size = UDim2.fromOffset(26, 26),
+		ZIndex = 6,
+	})
 	local column: Column = { frame = frame, avatar = avatar, name = name, readyMark = readyMark, slots = slots }
 	local valueProps = {
 		BackgroundTransparency = 1,
