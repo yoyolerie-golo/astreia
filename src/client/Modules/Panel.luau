@@ -1,7 +1,8 @@
 --!strict
 --[[
 	ASTREIA - Modal panel framework (Phase 3)
-	Centred glass window with title, subtitle, close button, open/close motion
+	Centred ornate window (Modules/Ornate: night-blue glass, double gold border,
+	corner stars, serif gold title over a gold rule, round gold close button),
 	and a soft camera blur. Panels register by UIBus.PanelName and answer
 	UIBus.TogglePanel / OpenPanel / CloseAllPanels. Only one panel is open at a
 	time, and none open while a focus moment (catch, gacha reveal) is running.
@@ -17,11 +18,12 @@ local Workspace = game:GetService("Workspace")
 local Theme = require(script.Parent.Theme)
 local UIUtil = require(script.Parent.UIUtil)
 local UIBus = require(script.Parent.UIBus)
+local Ornate = require(script.Parent.Ornate)
 local Audio = require(script.Parent.Audio)
 local Signal = require(script.Parent.Signal)
 
 local create = UIUtil.create
-local Colors = Theme.Colors
+local O = Ornate.Colors
 
 local BLUR_SIZE = 12
 
@@ -30,7 +32,7 @@ export type Options = {
 	title: string,
 	subtitle: string?,
 	size: Vector2,
-	accent: Color3?,
+	accent: Color3?, -- no longer drawn: every panel shares the gold Ornate chrome
 }
 
 export type Panel = {
@@ -91,10 +93,16 @@ local function anyOpen(): boolean
 	return false
 end
 
+-- string.upper leaves UTF-8 accents lowercase; é (C3 A9) -> É (C3 89) is the same -32 shift.
+local function upperFrench(text: string): string
+	return (text:upper():gsub("\195([\160-\190])", function(c: string)
+		return "\195" .. string.char(c:byte() - 32)
+	end))
+end
+
 function Panel.new(options: Options): Panel
 	local parent = ensureCanvas()
 	local size = options.size
-	local accent = options.accent or Colors.Stroke
 
 	local root: Frame = create("Frame", {
 		Name = options.name .. "Panel",
@@ -107,13 +115,9 @@ function Panel.new(options: Options): Panel
 	})
 	local scale = create("UIScale", { Scale = 0.9, Parent = root })
 
-	local _, face = UIUtil.glassPanel({ Size = UDim2.fromScale(1, 1), Parent = root })
-	face.BackgroundTransparency = 0.06
-	local stroke = face:FindFirstChildOfClass("UIStroke")
-	if stroke then
-		stroke.Color = accent
-		stroke.Transparency = 0.2
-	end
+	-- Unnamed wrapper keeps the "<Name>Panel.Frame.Face" path other code looks up.
+	local wrapper: Frame = create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = root })
+	local face = Ornate.frame({ Name = "Face", Size = UDim2.fromScale(1, 1), ZIndex = 1, Parent = wrapper })
 
 	local header: Frame = create("Frame", {
 		Name = "Header",
@@ -122,54 +126,64 @@ function Panel.new(options: Options): Panel
 		ZIndex = 3,
 		Parent = face,
 	})
-	UIUtil.label({
+	-- Left-aligned so the header's right side stays free for the callers' tabs and buttons.
+	local title: TextLabel = UIUtil.label({
 		Name = "Title",
-		Text = options.title,
-		FontFace = Theme.Fonts.Title,
-		TextSize = 30,
-		TextColor3 = Colors.Ink,
-		Position = UDim2.fromOffset(24, 10),
-		Size = UDim2.new(0.6, 0, 0, 34),
+		Text = upperFrench(options.title),
+		FontFace = Ornate.Fonts.Title,
+		TextSize = 28,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextColor3 = O.GoldBright,
+		Position = UDim2.fromOffset(40, 6),
+		Size = UDim2.new(0.6, -56, 0, 34),
 		ZIndex = 3,
 		Parent = header,
+	})
+	create("UIGradient", {
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 244, 210)),
+			ColorSequenceKeypoint.new(1, O.Gold),
+		}),
+		Rotation = 90,
+		Parent = title,
+	})
+	create("UIStroke", {
+		Color = O.NightDeep,
+		Thickness = 1.5,
+		Transparency = 0.4,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
+		Parent = title,
 	})
 	local subtitle: TextLabel = UIUtil.label({
 		Name = "Subtitle",
 		Text = options.subtitle or "",
-		TextSize = 15,
-		TextColor3 = Colors.InkSoft,
-		Position = UDim2.fromOffset(24, 42),
-		Size = UDim2.new(0.6, 0, 0, 18),
+		FontFace = Ornate.Fonts.Serif,
+		TextSize = 13,
+		TextColor3 = O.InkSoft,
+		Position = UDim2.fromOffset(40, 41),
+		Size = UDim2.new(0.6, -40, 0, 16),
 		ZIndex = 3,
 		Parent = header,
 	})
-	-- Hairline under the header
-	create("Frame", {
+	-- Gold rule under the header: short fade-in, a small star under the title, long fade-out.
+	Ornate.line(header, {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(0, 36, 1, 0),
+		Size = UDim2.fromOffset(16, 1),
+		ZIndex = 3,
+	}, true, false)
+	Ornate.star(header, 16, O.GoldBright, 0, 4).Position = UDim2.new(0, 46, 1, 0)
+	Ornate.line(header, {
 		Name = "Divider",
-		BackgroundColor3 = accent,
-		BackgroundTransparency = 0.7,
-		BorderSizePixel = 0,
-		Position = UDim2.new(0, 20, 1, 0),
-		Size = UDim2.new(1, -40, 0, 1),
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 56, 1, 0),
+		Size = UDim2.new(1, -76, 0, 1),
 		ZIndex = 3,
-		Parent = header,
-	})
+	}, false, true)
 
-	local close: TextButton = create("TextButton", {
-		Name = "Close",
-		BackgroundColor3 = Colors.Panel,
-		BackgroundTransparency = 0.2,
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -16, 0, 14),
-		Size = UDim2.fromOffset(36, 36),
-		FontFace = Theme.Fonts.BodyBold,
-		Text = "X",
-		TextColor3 = Colors.InkSoft,
-		TextSize = 18,
-		AutoButtonColor = false,
-		ZIndex = 5,
-		Parent = face,
-	}, { UIUtil.corner(UDim.new(1, 0)), UIUtil.stroke(Colors.StrokeSoft, 0.3) })
+	local close: TextButton = Ornate.closeButton(face)
+	-- Sits on the top-right corner like the Ornate windows, but barely projects so small screens keep it reachable.
+	close.Position = UDim2.new(1, -22, 0, 22)
 
 	local body: Frame = create("Frame", {
 		Name = "Body",

@@ -162,7 +162,7 @@ local function pct(value: number): string
 end
 
 local function mult(value: number): string
-	return (string.format("×%.2f", value):gsub("%.?0+$", ""):gsub("%.", ","))
+	return (string.format("x%.2f", value):gsub("%.?0+$", ""):gsub("%.", ","))
 end
 
 local function isOwned(profile: Types.PlayerProfile?, item: Types.EquipmentConfig): boolean
@@ -190,46 +190,69 @@ local function drawNet(parent: Instance, color: Color3, z: number)
 		ZIndex = z,
 		Parent = parent,
 	})
-	-- Hoop with a mesh (clipped circle with a few strands)
-	local hoop: Frame = create("Frame", {
-		BackgroundColor3 = color,
-		BackgroundTransparency = 0.8,
-		Position = UDim2.fromOffset(4, 4),
-		Size = UDim2.fromOffset(56, 56),
-		ClipsDescendants = true,
-		ZIndex = z,
-		Parent = holder,
-	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = color, Thickness = 4 }) })
-	for i = 1, 4 do
-		create("Frame", {
-			BackgroundColor3 = color,
-			BackgroundTransparency = 0.35,
-			BorderSizePixel = 0,
-			Position = UDim2.new(i / 5, 0, 0, 0),
-			Size = UDim2.new(0, 2, 1, 0),
-			ZIndex = z + 1,
-			Parent = hoop,
-		})
-		create("Frame", {
-			BackgroundColor3 = color,
-			BackgroundTransparency = 0.35,
-			BorderSizePixel = 0,
-			Position = UDim2.new(0, 0, i / 5, 0),
-			Size = UDim2.new(1, 0, 0, 2),
-			ZIndex = z + 1,
-			Parent = hoop,
-		})
-	end
-	-- Handle
+	-- Long wooden handle running down-left from the hoop rim
 	create("Frame", {
 		BackgroundColor3 = Color3.fromRGB(176, 132, 92),
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromOffset(66, 66),
-		Size = UDim2.fromOffset(34, 7),
-		Rotation = 45,
+		Position = UDim2.fromOffset(18, 47),
+		Size = UDim2.fromOffset(66, 5),
+		Rotation = 112.6,
 		ZIndex = z,
 		Parent = holder,
 	}, { UIUtil.corner(UDim.new(1, 0)) })
+	-- Net bag sagging under the hoop: a capsule whose top half (above the rim line) is faded out
+	local belowRim = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.31, 1),
+		NumberSequenceKeypoint.new(0.32, 0),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	create("Frame", {
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.72,
+		Position = UDim2.fromOffset(29, -10),
+		Size = UDim2.fromOffset(50, 80),
+		ZIndex = z,
+		Parent = holder,
+	}, {
+		UIUtil.corner(UDim.new(1, 0)),
+		create("UIGradient", { Rotation = 90, Transparency = belowRim }),
+		create("UIStroke", { Color = color, Thickness = 2, Transparency = 0.15 }, {
+			create("UIGradient", { Rotation = 90, Transparency = belowRim }),
+		}),
+	})
+	-- Mesh: strands down the bag and rings around it
+	for _, strand in { { 54, 50 }, { 41, 46 }, { 67, 46 } } do
+		create("Frame", {
+			BackgroundColor3 = color,
+			BackgroundTransparency = 0.5,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.fromOffset(strand[1], 18),
+			Size = UDim2.fromOffset(2, strand[2]),
+			ZIndex = z + 1,
+			Parent = holder,
+		})
+	end
+	for _, ring in { { 34, 46 }, { 53, 38 } } do
+		create("Frame", {
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(54, ring[1]),
+			Size = UDim2.fromOffset(ring[2], 10),
+			ZIndex = z + 1,
+			Parent = holder,
+		}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = color, Thickness = 1.5, Transparency = 0.45 }) })
+	end
+	-- Hoop seen from slightly above, so it reads as a rim and not as a lens
+	create("Frame", {
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.85,
+		Position = UDim2.fromOffset(29, 7),
+		Size = UDim2.fromOffset(50, 16),
+		ZIndex = z + 2,
+		Parent = holder,
+	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = color, Thickness = 3.5 }) })
 end
 
 local function drawLantern(parent: Instance, color: Color3, z: number)
@@ -359,11 +382,12 @@ local function statLine(parent: Instance, order: number, name: string, value: st
 		ZIndex = 6,
 		Parent = row,
 	})
+	-- Delta vs the equipped item: small, coloured and in brackets so it never reads as a second value.
 	UIUtil.label({
 		RichText = true,
 		Text = value .. (if delta
 			then string.format(
-				' <font color="%s">%s</font>',
+				' <font size="11" color="%s">(%s)</font>',
 				if deltaGood then "#8CE6AA" else "#FF788C",
 				delta
 			)
@@ -384,7 +408,7 @@ local function signed(value: number, formatter: (number) -> string): (string?, b
 	if math.abs(value) < 1e-6 then
 		return nil, true
 	end
-	return (if value > 0 then "+" else "−") .. formatter(math.abs(value)), value > 0
+	return (if value > 0 then "+" else "-") .. formatter(math.abs(value)), value > 0
 end
 
 local function makeCard(item: Types.EquipmentConfig, current: Types.EquipmentConfig, profile: Types.PlayerProfile?)
@@ -452,31 +476,32 @@ local function makeCard(item: Types.EquipmentConfig, current: Types.EquipmentCon
 		Parent = card,
 	}, { create("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }) })
 
-	local showDelta = not equipped
-	local d1, g1 = signed(item.CatchBonus - current.CatchBonus, pct)
-	local d2, g2 = signed(item.LuckMultiplier - current.LuckMultiplier, function(v)
+	-- Only show the difference when it adds information: not on the equipped card, and not when the
+	-- equipped stat is neutral (then the difference would just repeat the value).
+	local function delta(value: number, currentValue: number, neutral: number, formatter: (number) -> string): (string?, boolean)
+		if equipped or math.abs(currentValue - neutral) < 1e-6 then
+			return nil, true
+		end
+		return signed(value - currentValue, formatter)
+	end
+	local function decimal(v: number): string
 		return (string.format("%.2f", v):gsub("%.", ","))
-	end)
-	local d3, g3 = signed(item.MutationBonus - current.MutationBonus, pct)
-	local d4, g4 = signed(item.RangeBonus - current.RangeBonus, function(v)
+	end
+	local function whole(v: number): string
 		return tostring(math.floor(v))
-	end)
-	statLine(stats, 1, "Capture", "+" .. pct(item.CatchBonus), if showDelta then d1 else nil, g1)
-	statLine(stats, 2, "Chance", mult(item.LuckMultiplier), if showDelta then d2 else nil, g2)
-	statLine(stats, 3, "Mutations", "+" .. pct(item.MutationBonus), if showDelta then d3 else nil, g3)
-	statLine(stats, 4, "Portée", "+" .. item.RangeBonus .. " studs", if showDelta then d4 else nil, g4)
+	end
+	statLine(stats, 1, "Capture", "+" .. pct(item.CatchBonus), delta(item.CatchBonus, current.CatchBonus, 0, pct))
+	statLine(stats, 2, "Chance", mult(item.LuckMultiplier), delta(item.LuckMultiplier, current.LuckMultiplier, 1, decimal))
+	statLine(stats, 3, "Mutations", "+" .. pct(item.MutationBonus), delta(item.MutationBonus, current.MutationBonus, 0, pct))
+	statLine(stats, 4, "Portée", "+" .. item.RangeBonus .. " studs", delta(item.RangeBonus, current.RangeBonus, 0, whole))
 	-- V2 minigame stats
 	local anyItem = item :: any
 	local anyCurrent = current :: any
 	if anyItem.TimingZoneBonus ~= nil then
-		local d5, g5 = signed(anyItem.TimingZoneBonus - (anyCurrent.TimingZoneBonus or 0), pct)
-		statLine(stats, 5, "Zone", "+" .. pct(anyItem.TimingZoneBonus), if showDelta then d5 else nil, g5)
+		statLine(stats, 5, "Zone", "+" .. pct(anyItem.TimingZoneBonus), delta(anyItem.TimingZoneBonus, anyCurrent.TimingZoneBonus or 0, 0, pct))
 	end
 	if anyItem.CatchSpeedMultiplier ~= nil then
-		local d6, g6 = signed(anyItem.CatchSpeedMultiplier - (anyCurrent.CatchSpeedMultiplier or 1), function(v)
-			return (string.format("%.2f", v):gsub("%.", ","))
-		end)
-		statLine(stats, 6, "Vitesse", mult(anyItem.CatchSpeedMultiplier), if showDelta then d6 else nil, g6)
+		statLine(stats, 6, "Vitesse", mult(anyItem.CatchSpeedMultiplier), delta(anyItem.CatchSpeedMultiplier, anyCurrent.CatchSpeedMultiplier or 1, 1, decimal))
 	end
 
 	-- Action button
@@ -707,7 +732,7 @@ local function renderRobux()
 	local order = 0
 	for _, pass in (Config :: any).Gamepasses or {} do
 		order += 1
-		local perk = if pass.LuckMultiplier then ("Chance ×" .. (string.format("%.2f", pass.LuckMultiplier):gsub("%.?0+$", ""):gsub("%.", ",")))
+		local perk = if pass.LuckMultiplier then ("Chance x" .. (string.format("%.2f", pass.LuckMultiplier):gsub("%.?0+$", ""):gsub("%.", ",")))
 			elseif pass.ExtraInventorySlots then ("+" .. pass.ExtraInventorySlots .. " places")
 			elseif pass.UnlocksAutoRoll then "Débloque l'Auto-Roll"
 			else nil
