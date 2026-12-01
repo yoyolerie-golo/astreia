@@ -891,7 +891,7 @@ end)
 
 local isOpen = false
 local blur: BlurEffect? = nil
-local function setBlur(on: boolean)
+local function setBlur(on: boolean, instant: boolean?)
 	local camera = Workspace.CurrentCamera
 	if not camera then
 		return
@@ -899,23 +899,38 @@ local function setBlur(on: boolean)
 	if not blur or blur.Parent ~= camera then
 		blur = create("BlurEffect", { Name = "AstreiaRobuxBlur", Size = 0, Parent = camera })
 	end
-	UIUtil.tween(blur :: BlurEffect, Theme.Motion.Normal, { Size = if on then 10 else 0 })
+	local b = blur :: BlurEffect
+	if instant then
+		b.Size = if on then 10 else 0
+	else
+		UIUtil.tween(b, Theme.Motion.Normal, { Size = if on then 10 else 0 })
+	end
 end
 
-local function close()
+local function close(instant: boolean?)
 	if not isOpen then
+		if instant and screenGui.Enabled then
+			screenGui.Enabled = false
+			setBlur(false, true)
+		end
 		return
 	end
 	isOpen = false
-	Audio.PlayUI("Close")
-	setBlur(false)
-	UIUtil.tween(backdrop, Theme.Motion.Normal, { BackgroundTransparency = 1 })
-	UIUtil.tween(windowScale, Theme.Motion.Normal, { Scale = 0.9 })
-	task.delay(0.2, function()
-		if not isOpen then
-			screenGui.Enabled = false
-		end
-	end)
+	if instant then
+		setBlur(false, true)
+		backdrop.BackgroundTransparency = 1
+		screenGui.Enabled = false
+	else
+		Audio.PlayUI("Close")
+		setBlur(false)
+		UIUtil.tween(backdrop, Theme.Motion.Normal, { BackgroundTransparency = 1 })
+		UIUtil.tween(windowScale, Theme.Motion.Normal, { Scale = 0.9 })
+		task.delay(0.2, function()
+			if not isOpen then
+				screenGui.Enabled = false
+			end
+		end)
+	end
 	UIBus.PanelStateChanged:Fire(PANEL_NAME, false)
 end
 
@@ -930,6 +945,7 @@ local function open()
 	render(false)
 	screenGui.Enabled = true
 	setBlur(true)
+	backdrop.BackgroundTransparency = 1
 	UIUtil.tween(backdrop, Theme.Motion.Normal, { BackgroundTransparency = 0.45 })
 	if Settings.reducedMotion() then
 		windowScale.Scale = 1
@@ -941,18 +957,22 @@ local function open()
 	task.spawn(render, true)
 end
 
-UIUtil.bindButton(closeButton, close)
-backdrop.Activated:Connect(close)
+UIUtil.bindButton(closeButton, function()
+	close(false)
+end)
+backdrop.Activated:Connect(function()
+	close(false)
+end)
 
 UIBus.TogglePanel:Connect(function(name)
 	if name == PANEL_NAME then
 		if isOpen then
-			close()
+			close(false)
 		else
 			open()
 		end
-	elseif isOpen then
-		close()
+	elseif isOpen and not UIBus.IsFocused() then
+		close(true)
 	end
 end)
 UIBus.OpenPanel:Connect(function(name)
@@ -962,13 +982,15 @@ UIBus.OpenPanel:Connect(function(name)
 end)
 UIBus.PanelStateChanged:Connect(function(name, panelOpen)
 	if panelOpen and name ~= PANEL_NAME and isOpen then
-		close()
+		close(true)
 	end
 end)
-UIBus.CloseAllPanels:Connect(close)
+UIBus.CloseAllPanels:Connect(function()
+	close(true)
+end)
 UserInputService.InputBegan:Connect(function(input, processed)
 	if not processed and isOpen and (input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.ButtonB) then
-		close()
+		close(false)
 	end
 end)
 

@@ -31,6 +31,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config")) :: any
@@ -1170,11 +1171,14 @@ local function renderHistory()
 end
 
 local historyOpen = false
-local function closeHistory()
+local function closeHistory(silent: boolean?)
 	if not historyOpen then
 		return
 	end
 	historyOpen = false
+	if not silent then
+		Audio.PlayUI("Close")
+	end
 	historyGui.Enabled = false
 	UIBus.PanelStateChanged:Fire(HISTORY_PANEL, false)
 end
@@ -1193,8 +1197,12 @@ local function openHistory()
 		UIUtil.tween(historyScale, Theme.Motion.Pop, { Scale = 1 })
 	end
 end
-UIUtil.bindButton(historyClose, closeHistory)
-historyBackdrop.Activated:Connect(closeHistory)
+UIUtil.bindButton(historyClose, function()
+	closeHistory(false)
+end)
+historyBackdrop.Activated:Connect(function()
+	closeHistory(false)
+end)
 UIBus.OpenPanel:Connect(function(name)
 	if name == HISTORY_PANEL then
 		openHistory()
@@ -1203,20 +1211,30 @@ end)
 UIBus.TogglePanel:Connect(function(name)
 	if name == HISTORY_PANEL then
 		if historyOpen then
-			closeHistory()
+			closeHistory(false)
 		else
 			openHistory()
 		end
-	elseif historyOpen then
-		closeHistory()
+	elseif historyOpen and not UIBus.IsFocused() then
+		closeHistory(true)
 	end
 end)
 UIBus.PanelStateChanged:Connect(function(name, isOpen)
 	if isOpen and name ~= HISTORY_PANEL and historyOpen then
-		closeHistory()
+		closeHistory(true)
 	end
 end)
-UIBus.CloseAllPanels:Connect(closeHistory)
+UIBus.CloseAllPanels:Connect(function()
+	closeHistory(true)
+end)
+UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
+	if processed or not historyOpen then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.ButtonB then
+		closeHistory(false)
+	end
+end)
 
 local function recordTrade(snap: any)
 	local me, other = mySide(snap)

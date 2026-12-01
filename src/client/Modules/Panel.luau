@@ -50,6 +50,7 @@ export type Panel = {
 local Panel = {}
 
 local registry: { [string]: Panel } = {}
+local closeInstantRegistry: { [string]: () -> () } = {}
 local canvas: Frame? = nil
 local blur: BlurEffect? = nil
 
@@ -194,13 +195,39 @@ function Panel.new(options: Options): Panel
 		return isOpen
 	end
 
+	local function closeInternal(me: Panel, instant: boolean)
+		if not isOpen then
+			if instant and root.Visible then
+				root.Visible = false
+			end
+			return
+		end
+		isOpen = false
+		if instant then
+			root.Visible = false
+		else
+			Audio.PlayUI("Close")
+			local out = UIUtil.tween(scale, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.94 })
+			out.Completed:Once(function()
+				if not isOpen then
+					root.Visible = false
+				end
+			end)
+		end
+		if not anyOpen() then
+			setBlur(false)
+		end
+		UIBus.PanelStateChanged:Fire(options.name, false)
+		me.Closed:Fire()
+	end
+
 	function self.Open(me: Panel)
 		if isOpen or UIBus.IsFocused() then
 			return
 		end
-		for _, other in registry do
-			if other ~= me and other:IsOpen() then
-				other:Close()
+		for otherName, closeOther in closeInstantRegistry do
+			if otherName ~= options.name then
+				closeOther()
 			end
 		end
 		isOpen = true
@@ -216,22 +243,7 @@ function Panel.new(options: Options): Panel
 	end
 
 	function self.Close(me: Panel)
-		if not isOpen then
-			return
-		end
-		isOpen = false
-		Audio.PlayUI("Close")
-		local out = UIUtil.tween(scale, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.94 })
-		out.Completed:Once(function()
-			if not isOpen then
-				root.Visible = false
-			end
-		end)
-		if not anyOpen() then
-			setBlur(false)
-		end
-		UIBus.PanelStateChanged:Fire(options.name, false)
-		me.Closed:Fire()
+		closeInternal(me, false)
 	end
 
 	function self.Toggle(me: Panel)
@@ -250,8 +262,12 @@ function Panel.new(options: Options): Panel
 		self:Close()
 	end, { silent = true })
 
-	registry[options.name] = self :: Panel
-	return self :: Panel
+	local panelObj = self :: Panel
+	registry[options.name] = panelObj
+	closeInstantRegistry[options.name] = function()
+		closeInternal(panelObj, true)
+	end
+	return panelObj
 end
 
 UIBus.TogglePanel:Connect(function(name: UIBus.PanelName)
@@ -268,9 +284,20 @@ UIBus.OpenPanel:Connect(function(name: UIBus.PanelName)
 	end
 end)
 
+UIBus.PanelStateChanged:Connect(function(otherName: UIBus.PanelName, isOpen: boolean)
+	if not isOpen then
+		return
+	end
+	for name, closeInstant in closeInstantRegistry do
+		if name ~= otherName then
+			closeInstant()
+		end
+	end
+end)
+
 UIBus.CloseAllPanels:Connect(function()
-	for _, panel in registry do
-		panel:Close()
+	for _, closeInstant in closeInstantRegistry do
+		closeInstant()
 	end
 end)
 

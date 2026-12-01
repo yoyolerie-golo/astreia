@@ -213,7 +213,7 @@ local function getActiveBoostRemaining(boostId: string?): number?
 	return nil
 end
 
-local function setBlur(enabled: boolean)
+local function setBlur(enabled: boolean, instant: boolean?)
 	local blur = Lighting:FindFirstChild("AstreiaForgeBlur") :: BlurEffect?
 	if enabled then
 		if not blur then
@@ -227,13 +227,17 @@ local function setBlur(enabled: boolean)
 			UIUtil.tween(blur, Theme.Motion.Normal, { Size = 10 })
 		end
 	elseif blur then
-		local targetBlur = blur
-		local t = UIUtil.tween(targetBlur, Theme.Motion.Normal, { Size = 0 })
-		t.Completed:Once(function()
-			if not isOpen and targetBlur.Parent then
-				targetBlur:Destroy()
-			end
-		end)
+		if instant then
+			blur:Destroy()
+		else
+			local targetBlur = blur
+			local t = UIUtil.tween(targetBlur, Theme.Motion.Normal, { Size = 0 })
+			t.Completed:Once(function()
+				if not isOpen and targetBlur.Parent then
+					targetBlur:Destroy()
+				end
+			end)
+		end
 	end
 end
 
@@ -245,7 +249,7 @@ local screenGui: ScreenGui = create("ScreenGui", {
 	Name = "AstreiaStarForge",
 	ResetOnSpawn = false,
 	IgnoreGuiInset = true,
-	DisplayOrder = 22,
+	DisplayOrder = 31,
 	Enabled = false,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	Parent = playerGui,
@@ -1401,28 +1405,40 @@ end
 -- Open / Close
 -- ============================================================================
 
-local function close()
+local function close(instant: boolean?)
 	if not isOpen then
+		if instant and screenGui.Enabled then
+			screenGui.Enabled = false
+			setBlur(false, true)
+		end
 		return
 	end
 	isOpen = false
-	Audio.PlayUI("Close")
-	setBlur(false)
-	UIUtil.tween(backdrop, Theme.Motion.Normal, { BackgroundTransparency = 1 })
-	UIUtil.tween(modalScale, Theme.Motion.Normal, { Scale = 0.92 })
-	task.delay(0.22, function()
-		if not isOpen then
-			screenGui.Enabled = false
-		end
-	end)
+	if instant then
+		setBlur(false, true)
+		backdrop.BackgroundTransparency = 1
+		screenGui.Enabled = false
+	else
+		Audio.PlayUI("Close")
+		setBlur(false)
+		UIUtil.tween(backdrop, Theme.Motion.Normal, { BackgroundTransparency = 1 })
+		UIUtil.tween(modalScale, Theme.Motion.Normal, { Scale = 0.92 })
+		task.delay(0.22, function()
+			if not isOpen then
+				screenGui.Enabled = false
+			end
+		end)
+	end
 	UIBus.PanelStateChanged:Fire(PANEL_NAME, false)
 end
 
 local function open()
-	if isOpen then
+	if isOpen or UIBus.IsFocused() then
 		return
 	end
+	UIBus.CloseAllPanels:Fire()
 	isOpen = true
+	UIBus.PanelStateChanged:Fire(PANEL_NAME, true)
 	screenGui.Enabled = true
 	Audio.PlayUI("Open")
 	setBlur(true)
@@ -1430,18 +1446,25 @@ local function open()
 	fetchForgeCatalog(false)
 
 	backdrop.BackgroundTransparency = 1
-	modalScale.Scale = 0.92
 	UIUtil.tween(backdrop, Theme.Motion.Normal, { BackgroundTransparency = 0.42 })
-	UIUtil.tween(modalScale, Theme.Motion.Pop, { Scale = 1 })
-	UIBus.PanelStateChanged:Fire(PANEL_NAME, true)
+	if Settings.reducedMotion() then
+		modalScale.Scale = 1
+	else
+		modalScale.Scale = 0.92
+		UIUtil.tween(modalScale, Theme.Motion.Pop, { Scale = 1 })
+	end
 end
 
 -- ============================================================================
 -- Wiring
 -- ============================================================================
 
-UIUtil.bindButton(closeButton, close)
-backdrop.Activated:Connect(close)
+UIUtil.bindButton(closeButton, function()
+	close(false)
+end)
+backdrop.Activated:Connect(function()
+	close(false)
+end)
 
 for _, entry in ipairs(tabEntries) do
 	entry.button.Activated:Connect(function()
@@ -1474,25 +1497,23 @@ end)
 UIBus.TogglePanel:Connect(function(name: UIBus.PanelName)
 	if name == PANEL_NAME then
 		if isOpen then
-			close()
+			close(false)
 		else
 			open()
 		end
-	elseif isOpen then
-		close()
+	elseif isOpen and not UIBus.IsFocused() then
+		close(true)
 	end
 end)
 
 UIBus.PanelStateChanged:Connect(function(name: UIBus.PanelName, panelOpen: boolean)
 	if panelOpen and name ~= PANEL_NAME and isOpen then
-		close()
+		close(true)
 	end
 end)
 
 UIBus.CloseAllPanels:Connect(function()
-	if isOpen then
-		close()
-	end
+	close(true)
 end)
 
 UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
@@ -1500,7 +1521,7 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		return
 	end
 	if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.ButtonB then
-		close()
+		close(false)
 	end
 end)
 

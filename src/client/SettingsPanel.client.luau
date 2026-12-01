@@ -135,6 +135,9 @@ local function slider(order: number, label: string, key: Settings.Key)
 			end
 		end
 	end)
+	panel.Closed:Connect(function()
+		dragging = false
+	end)
 end
 
 local function toggle(order: number, label: string, hint: string, key: Settings.Key)

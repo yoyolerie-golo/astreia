@@ -779,7 +779,7 @@ end
 -- Day 7 mini-cinematic: wings unfold, golden beam on the player, title banner
 -- ============================================================================
 
-local close: () -> () -- assigned in Open / close below
+local close: (instant: boolean?) -> () -- assigned in Open / close below
 
 local function playDay7Cinematic(boostText: string)
 	local reduced = Settings.reducedMotion()
@@ -1094,7 +1094,7 @@ end
 -- ============================================================================
 
 local blur: BlurEffect? = nil
-local function setBlur(on: boolean)
+local function setBlur(on: boolean, instant: boolean?)
 	local camera = Workspace.CurrentCamera
 	if not camera then
 		return
@@ -1102,7 +1102,12 @@ local function setBlur(on: boolean)
 	if not blur or blur.Parent ~= camera then
 		blur = create("BlurEffect", { Name = "AstreiaDailyBlur", Size = 0, Parent = camera })
 	end
-	UIUtil.tween(blur :: BlurEffect, Theme.Motion.Normal, { Size = if on then 10 else 0 })
+	local b = blur :: BlurEffect
+	if instant then
+		b.Size = if on then 10 else 0
+	else
+		UIUtil.tween(b, Theme.Motion.Normal, { Size = if on then 10 else 0 })
+	end
 end
 
 
@@ -1141,21 +1146,31 @@ local function open()
 	task.spawn(fetchState)
 end
 
-close = function()
+close = function(instant: boolean?)
 	if not isOpen then
+		if instant and screenGui.Enabled then
+			screenGui.Enabled = false
+			setBlur(false, true)
+		end
 		return
 	end
 	isOpen = false
 	codeBox:ReleaseFocus()
-	Audio.PlayUI("Close")
-	setBlur(false)
-	UIUtil.tween(backdrop, Theme.Motion.Normal, { BackgroundTransparency = 1 })
-	UIUtil.tween(modalScale, Theme.Motion.Normal, { Scale = 0.9 })
-	task.delay(0.2, function()
-		if not isOpen then
-			screenGui.Enabled = false
-		end
-	end)
+	if instant then
+		setBlur(false, true)
+		backdrop.BackgroundTransparency = 1
+		screenGui.Enabled = false
+	else
+		Audio.PlayUI("Close")
+		setBlur(false)
+		UIUtil.tween(backdrop, Theme.Motion.Normal, { BackgroundTransparency = 1 })
+		UIUtil.tween(modalScale, Theme.Motion.Normal, { Scale = 0.9 })
+		task.delay(0.2, function()
+			if not isOpen then
+				screenGui.Enabled = false
+			end
+		end)
+	end
 	UIBus.PanelStateChanged:Fire(PANEL_NAME, false)
 end
 
@@ -1163,9 +1178,13 @@ end
 -- Wiring
 -- ============================================================================
 
-UIUtil.bindButton(closeButton, close)
+UIUtil.bindButton(closeButton, function()
+	close(false)
+end)
 UIUtil.bindButton(redeemButton, redeem)
-backdrop.Activated:Connect(close)
+backdrop.Activated:Connect(function()
+	close(false)
+end)
 codeBox.FocusLost:Connect(function(enterPressed)
 	if enterPressed then
 		redeem()
@@ -1209,23 +1228,21 @@ end)
 UIBus.TogglePanel:Connect(function(name)
 	if name == PANEL_NAME then
 		if isOpen then
-			close()
+			close(false)
 		else
 			open()
 		end
-	elseif isOpen then
-		close()
+	elseif isOpen and not UIBus.IsFocused() then
+		close(true)
 	end
 end)
 UIBus.PanelStateChanged:Connect(function(name, panelOpen)
 	if panelOpen and name ~= PANEL_NAME and isOpen then
-		close()
+		close(true)
 	end
 end)
 UIBus.CloseAllPanels:Connect(function()
-	if isOpen then
-		close()
-	end
+	close(true)
 end)
 
 -- The 3D chest (DailyRewardShrine) claims through the same manager: resync

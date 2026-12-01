@@ -30,6 +30,7 @@
 	plus the server placeholder models of the same names).
 ]]
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -128,14 +129,23 @@ local function solid(className: string, props: Props): any
 	return make(className, props)
 end
 
--- Decoration: invisible to raycasts, never blocks spawns.
+-- Decoration: invisible to raycasts, touch events, and shadows; never blocks spawns.
 local function decor(className: string, props: Props): any
 	if props.CanCollide == nil then
 		props.CanCollide = false
 	end
 	props.CanQuery = false
 	props.CanTouch = false
+	if props.CastShadow == nil then
+		props.CastShadow = false
+	end
 	return make(className, props)
+end
+
+local function setPersistent(m: Model)
+	pcall(function()
+		m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 end
 
 -- Vertical disc (Cylinder axis is X): top surface at topY.
@@ -189,6 +199,7 @@ local function reservedFor(island: any): { Reserved }
 		table.insert(list, { position = island.Center + Vector3.new(-22, 0, 28), radius = 10 }) -- quest board
 		table.insert(list, { position = island.Center + Vector3.new(22, 0, 28), radius = 10 }) -- leaderboard
 		table.insert(list, { position = island.Center + Vector3.new(0, 0, 42), radius = 8 }) -- spawn
+		table.insert(list, { position = island.Center + Vector3.new(0, 0, 24), radius = 8 }) -- wishing well (server)
 		table.insert(list, { position = island.Center + Vector3.new(-28, 0, -4), radius = 10 }) -- daily reward shrine (server)
 		table.insert(list, { position = island.Center + Vector3.new(28, 0, -4), radius = 10 }) -- sanctuary campfire (server)
 		table.insert(list, { position = island.Center, radius = 26 }) -- observatory plaza
@@ -723,6 +734,7 @@ end
 
 local function buildObservatory(island: any, parent: Model, rng: Random)
 	local obs = model("Observatory", parent)
+	setPersistent(obs)
 	local c = island.Center
 	local top = c.Y
 
@@ -764,6 +776,7 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 
 	-- ---------------- Gacha altar (centre) ----------------
 	local altar = model("GachaAltar", obs)
+	setPersistent(altar)
 	altar:SetAttribute("AstreiaRole", "GachaAltar")
 	solid("Part", {
 		Name = "AltarBase",
@@ -955,36 +968,36 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 	-- ---------------- Stylised telescope (north) ----------------
 	local base = Vector3.new(c.X, top + 1.4, c.Z - 12)
 	-- Imported Blender hero mesh (assets/blender/export/AstreiaTelescope.fbx),
-	-- if the user imported it into ReplicatedStorage.AstreiaMeshes.
-	-- Looked up in ReplicatedStorage.AstreiaMeshes, .AstreiaWorld, or directly
-	-- in ReplicatedStorage (wherever the import was dropped).
-	local heroScope: Instance? = nil
-	for _, container in { ReplicatedStorage:FindFirstChild("AstreiaMeshes"), ReplicatedStorage:FindFirstChild("AstreiaWorld"), ReplicatedStorage } do
-		local found = container and container:FindFirstChild("AstreiaTelescope")
-		if found and found:IsA("Model") then
-			heroScope = found
-			break
+	-- via AssetModels.TryCloneImported (AstreiaAssets / AstreiaMeshes / AstreiaWorld).
+	local importedScope: Model? = nil
+	local assetModelsMod = script.Parent and script.Parent:FindFirstChild("AssetModels")
+	if assetModelsMod and assetModelsMod:IsA("ModuleScript") then
+		local ok, assetModels = pcall(require, assetModelsMod)
+		if ok and assetModels and assetModels.TryCloneImported then
+			local cloneOk, cloned = pcall(assetModels.TryCloneImported, "AstreiaTelescope")
+			if cloneOk and cloned and typeof(cloned) == "Instance" and cloned:IsA("Model") then
+				importedScope = cloned
+			end
 		end
 	end
-	if heroScope and heroScope:IsA("Model") then
-		local clone = (heroScope :: Model):Clone()
-		-- Restore colours/materials lost by the FBX import.
-		local ok, assetModels = pcall(require, script.Parent:FindFirstChild("AssetModels") :: ModuleScript)
-		if ok and assetModels and assetModels.StyleImported then
-			assetModels.StyleImported(clone)
-		end
+	if importedScope then
+		local clone = importedScope
 		clone.Name = "Telescope"
 		clone:SetAttribute("AstreiaBuilt", true)
 		clone:SetAttribute("AstreiaRole", "Telescope")
+		setPersistent(clone)
+		CollectionService:AddTag(clone, "AstreiaTelescope")
 		for _, d in clone:GetDescendants() do
 			if d:IsA("BasePart") then
 				d.Anchored = true
 				d.CanQuery = false
+				d.CanTouch = false
+				d.CastShadow = false
 			end
 		end
 		-- Model pivot = between the tripod feet; optional "YawDegrees" attribute
 		-- on the source model lets you turn it toward the north sky.
-		local yaw = heroScope:GetAttribute("YawDegrees")
+		local yaw = clone:GetAttribute("YawDegrees")
 		clone:PivotTo(CFrame.new(base) * CFrame.Angles(0, math.rad(if type(yaw) == "number" then yaw else 0), 0))
 		clone.Parent = obs
 		-- Lens glow (FBX has no lights)
@@ -1001,6 +1014,8 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 	else
 		local scope = model("Telescope", obs)
 		scope:SetAttribute("AstreiaRole", "Telescope")
+		setPersistent(scope)
+		CollectionService:AddTag(scope, "AstreiaTelescope")
 		-- Tripod
 		for i = 0, 2 do
 			local a = i * math.pi * 2 / 3
@@ -1142,7 +1157,7 @@ local function crystalCluster(parent: Instance, pos: Vector3, color: Color3, rng
 			Size = Vector3.new(w, h, w),
 			CFrame = CFrame.new(pos + Vector3.new(rng:NextNumber(-1.5, 1.5) * scale, h / 2 - 0.4, rng:NextNumber(-1.5, 1.5) * scale))
 				* CFrame.Angles(rng:NextNumber(-0.45, 0.45), rng:NextNumber(0, 3), rng:NextNumber(-0.45, 0.45)),
-			CanCollide = i == 1,
+			CanCollide = false,
 			Parent = cluster,
 		})
 	end
@@ -1395,6 +1410,7 @@ local function buildSky(rng: Random)
 		existing:Destroy()
 	end
 	local sky = model("AstreiaSky", Workspace)
+	setPersistent(sky)
 
 	local center = Vector3.zero
 	for _, island in Config.Islands do
@@ -1517,6 +1533,7 @@ function MapBuilder.Build()
 		local rng = Random.new(SEED + index * 101)
 		local theme = (ISLAND_THEME :: any)[island.Id] or ISLAND_THEME.SanctuaryIsle
 		local islandModel = model(island.Id, root)
+		setPersistent(islandModel)
 		islandModel:SetAttribute("IslandId", island.Id)
 
 		buildIslandBase(island, theme, islandModel, rng)
@@ -1545,6 +1562,7 @@ function MapBuilder.Build()
 
 	-- Bridges: Sanctuary <-> each capture island
 	local bridges = model("LuminousBridges", root)
+	setPersistent(bridges)
 	local sanctuary = Config.IslandsById.SanctuaryIsle
 	for _, island in Config.Islands do
 		if island.Id ~= "SanctuaryIsle" then

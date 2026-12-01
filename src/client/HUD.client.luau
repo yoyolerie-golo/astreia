@@ -358,6 +358,78 @@ local weatherCaption: TextLabel = UIUtil.label({
 	Parent = weatherFace,
 })
 
+local goldenHourStroke: UIStroke = create("UIStroke", {
+	Name = "Stroke",
+	Color = Theme.DS.Colors.Gold,
+	Thickness = 1,
+	Transparency = 0.25,
+	ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+})
+
+local goldenHourBadge: TextLabel = create("TextLabel", {
+	Name = "GoldenHourBadge",
+	BackgroundColor3 = Theme.DS.Colors.GoldBright,
+	BackgroundTransparency = 0.80,
+	Position = UDim2.fromOffset(66, 6),
+	AutomaticSize = Enum.AutomaticSize.X,
+	Size = UDim2.fromOffset(0, 17),
+	FontFace = Theme.DS.Fonts.BodyBold,
+	Text = "",
+	TextColor3 = Theme.DS.Colors.GoldBright,
+	TextSize = 10,
+	Visible = false,
+	ZIndex = 4,
+	Parent = weatherFace,
+}, {
+	UIUtil.corner(UDim.new(1, 0)),
+	UIUtil.padding(0, 7),
+	goldenHourStroke,
+})
+
+local function updateGoldenHour()
+	local active = Workspace:GetAttribute("GoldenHourActive") == true
+	if active then
+		local multAttr = Workspace:GetAttribute("GoldenHourStardustMultiplier")
+		local multNum = if type(multAttr) == "number" and multAttr > 0 then multAttr else 2
+		local multStr = (string.format("%.1f", multNum):gsub("%.0$", ""):gsub("%.", ","))
+		goldenHourBadge.Text = string.format("HEURE DORÉE • x%s STARDUST", multStr)
+		goldenHourBadge.BackgroundColor3 = Theme.DS.Colors.GoldBright
+		goldenHourBadge.BackgroundTransparency = 0.80
+		goldenHourBadge.TextColor3 = Theme.DS.Colors.GoldBright
+		goldenHourStroke.Color = Theme.DS.Colors.Gold
+		goldenHourStroke.Transparency = 0.25
+		goldenHourBadge.Visible = true
+		weatherCaption.Visible = false
+		return
+	end
+
+	local nextAt = Workspace:GetAttribute("GoldenHourNextAt")
+	if type(nextAt) == "number" then
+		local nowSec = ClientState.Now()
+		local remaining = nextAt - nowSec
+		if remaining > 0 and remaining < 15 * 60 then
+			local mins = math.max(1, math.ceil(remaining / 60))
+			goldenHourBadge.Text = string.format("Heure Dorée dans %d min", mins)
+			goldenHourBadge.BackgroundColor3 = Theme.DS.Colors.WindowBg
+			goldenHourBadge.BackgroundTransparency = 0.45
+			goldenHourBadge.TextColor3 = Theme.DS.Colors.Gold
+			goldenHourStroke.Color = Theme.DS.Colors.GoldDark
+			goldenHourStroke.Transparency = 0.55
+			goldenHourBadge.Visible = true
+			weatherCaption.Visible = false
+			return
+		end
+	end
+
+	goldenHourBadge.Visible = false
+	weatherCaption.Visible = true
+end
+
+Workspace:GetAttributeChangedSignal("GoldenHourActive"):Connect(updateGoldenHour)
+Workspace:GetAttributeChangedSignal("GoldenHourNextAt"):Connect(updateGoldenHour)
+Workspace:GetAttributeChangedSignal("GoldenHourStardustMultiplier"):Connect(updateGoldenHour)
+updateGoldenHour()
+
 local weatherName: TextLabel = UIUtil.label({
 	Name = "WeatherName",
 	Text = "Lecture du ciel…",
@@ -749,8 +821,9 @@ RunService.RenderStepped:Connect(function(dt: number)
 	end
 end)
 
--- Weather countdown (4 Hz is plenty).
+-- Weather countdown (4 Hz is plenty) + Golden Hour micro-indicator tick (~1 Hz).
 task.spawn(function()
+	local ghTick = 0
 	while screenGui.Parent do
 		local state = currentWeather
 		if state then
@@ -762,6 +835,11 @@ task.spawn(function()
 				weatherTimer.Text = "bientôt…"
 				weatherTimer.TextColor3 = Colors.InkMuted
 			end
+		end
+		ghTick += 1
+		if ghTick >= 4 then
+			ghTick = 0
+			updateGoldenHour()
 		end
 		task.wait(0.25)
 	end
@@ -1050,26 +1128,38 @@ local function setButtonActive(entry: SideButton, active: boolean)
 	})
 end
 
+local activePanel: UIBus.PanelName? = nil
+
+local function toggleMenuPanel(target: UIBus.PanelName)
+	if UIBus.IsFocused() then
+		return
+	end
+	if activePanel ~= nil and activePanel ~= target then
+		UIBus.CloseAllPanels:Fire()
+	end
+	UIBus.TogglePanel:Fire(target)
+end
+
 UIUtil.bindButton(inventoryButton.button, function()
-	UIBus.TogglePanel:Fire("Inventory")
+	toggleMenuPanel("Inventory")
 end)
 UIUtil.bindButton(indexButton.button, function()
-	UIBus.TogglePanel:Fire("Index")
+	toggleMenuPanel("Index")
 end)
 UIUtil.bindButton(gachaButton.button, function()
-	UIBus.TogglePanel:Fire("Gacha")
+	toggleMenuPanel("Gacha")
 end)
 UIUtil.bindButton(shopButton.button, function()
-	UIBus.TogglePanel:Fire("Shop")
+	toggleMenuPanel("Shop")
 end)
 UIUtil.bindButton(forgeButton.button, function()
-	UIBus.TogglePanel:Fire("Forge")
+	toggleMenuPanel("Forge")
 end)
 UIUtil.bindButton(rankButton.button, function()
-	UIBus.TogglePanel:Fire("Leaderboards")
+	toggleMenuPanel("Leaderboards")
 end)
 UIUtil.bindButton(robuxButton.button, function()
-	UIBus.TogglePanel:Fire("RobuxShop")
+	toggleMenuPanel("RobuxShop")
 end)
 UIUtil.bindButton(musicButton.button, function()
 	Audio.ToggleMusicMuted()
@@ -1081,6 +1171,12 @@ Audio.MusicMutedChanged:Connect(function(muted: boolean)
 end)
 
 UIBus.PanelStateChanged:Connect(function(panel: UIBus.PanelName, isOpen: boolean)
+	if isOpen then
+		activePanel = panel
+	elseif activePanel == panel then
+		activePanel = nil
+	end
+
 	if panel == "Inventory" then
 		setButtonActive(inventoryButton, isOpen)
 	elseif panel == "Index" then
@@ -1103,23 +1199,28 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 	if gameProcessed or UserInputService:GetFocusedTextBox() then
 		return
 	end
+	if input.KeyCode == Enum.KeyCode.M then
+		Audio.ToggleMusicMuted()
+		return
+	end
+	if UIBus.IsFocused() then
+		return
+	end
 	if input.KeyCode == Enum.KeyCode.I then
 		Audio.PlayUI("Click")
-		UIBus.TogglePanel:Fire("Inventory")
+		toggleMenuPanel("Inventory")
 	elseif input.KeyCode == Enum.KeyCode.C then
 		Audio.PlayUI("Click")
-		UIBus.TogglePanel:Fire("Index")
+		toggleMenuPanel("Index")
 	elseif input.KeyCode == Enum.KeyCode.G then
 		Audio.PlayUI("Click")
-		UIBus.TogglePanel:Fire("Gacha")
+		toggleMenuPanel("Gacha")
 	elseif input.KeyCode == Enum.KeyCode.B then
 		Audio.PlayUI("Click")
-		UIBus.TogglePanel:Fire("Shop")
+		toggleMenuPanel("Shop")
 	elseif input.KeyCode == Enum.KeyCode.F then
 		Audio.PlayUI("Click")
-		UIBus.TogglePanel:Fire("Forge")
-	elseif input.KeyCode == Enum.KeyCode.M then
-		Audio.ToggleMusicMuted()
+		toggleMenuPanel("Forge")
 	end
 end)
 
@@ -1171,7 +1272,9 @@ local function applyProfile(profile: Types.PlayerProfile, reason: string)
 		bumpBadge(indexButton.badge)
 		setButtonActive(indexButton, true)
 		task.delay(1.2, function()
-			setButtonActive(indexButton, false)
+			if activePanel ~= "Index" then
+				setButtonActive(indexButton, false)
+			end
 		end)
 	end
 	lastDiscovered = discovered

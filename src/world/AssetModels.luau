@@ -21,7 +21,10 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+
+local ServerStorage: ServerStorage? = if RunService:IsServer() then game:GetService("ServerStorage") else nil
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")) :: any
 
@@ -159,6 +162,206 @@ local function weldToCore(model: Model)
 			end
 		end
 	end
+end
+
+-- ============================================================================
+-- Performance & imported 3D asset auto-mount (ReplicatedStorage/ServerStorage)
+-- ============================================================================
+
+local function applyPerfToPart(part: BasePart, keepCollide: boolean?)
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	if not keepCollide and part:GetAttribute("AstreiaSolid") ~= true then
+		part.CanCollide = false
+	end
+end
+
+-- Disables raycast queries, touch events, shadows (and collisions on
+-- non-solid decor) for all BaseParts under `root` to preserve 60 FPS.
+function AssetModels.ApplyDecorPerf(root: Instance, keepCollide: boolean?)
+	if root:IsA("BasePart") then
+		applyPerfToPart(root, keepCollide)
+	end
+	for _, d in root:GetDescendants() do
+		if d:IsA("BasePart") then
+			applyPerfToPart(d, keepCollide)
+		end
+	end
+end
+
+-- FBX imports lose their Blender colours: every mesh is named
+-- "<Part>_<RobloxMaterial>" by assets/blender, so material and colour are
+-- restored from the name (and the model name for the net tiers).
+local IMPORT_MATERIALS: { [string]: Enum.Material } = {
+	Metal = Enum.Material.Metal,
+	Wood = Enum.Material.Wood,
+	Neon = Enum.Material.Neon,
+	Glass = Enum.Material.Glass,
+	Fabric = Enum.Material.Fabric,
+	SmoothPlastic = Enum.Material.SmoothPlastic,
+}
+local BRASS = Color3.fromRGB(214, 168, 96)
+local IMPORT_COLORS: { [string]: Color3 } = {
+	-- Telescope
+	Tube = BRASS,
+	Mount = BRASS,
+	Bands = Color3.fromRGB(120, 90, 180),
+	Dial = Color3.fromRGB(36, 28, 64),
+	Tripod = Color3.fromRGB(122, 86, 66),
+	Lens = Color3.fromRGB(88, 232, 214),
+	Stars = Color3.fromRGB(255, 204, 122),
+	-- Lantern
+	Base = Color3.fromRGB(84, 58, 48),
+	Frame = BRASS,
+	Cap = BRASS,
+	Star = Color3.fromRGB(255, 204, 122),
+	Trim = Color3.fromRGB(88, 232, 214),
+	-- Nets (tier overrides below)
+	Handle = Color3.fromRGB(122, 86, 66),
+	Hoop = BRASS,
+	Grip = Color3.fromRGB(120, 90, 180),
+	Charm = Color3.fromRGB(255, 204, 122),
+	Crescent = Color3.fromRGB(150, 210, 255),
+	Crystals = Color3.fromRGB(88, 232, 214),
+	Net = Color3.fromRGB(230, 214, 186),
+	-- Companion
+	Body = Color3.fromRGB(108, 238, 212),
+	Belly = Color3.fromRGB(255, 242, 224),
+	Eyes = Color3.fromRGB(30, 20, 50),
+	Shine = Color3.new(1, 1, 1),
+	Blush = Color3.fromRGB(255, 140, 200),
+	Ears = Color3.fromRGB(108, 238, 212),
+	Antenna = Color3.fromRGB(108, 238, 212),
+	Bud = Color3.fromRGB(255, 204, 122),
+	Tail = Color3.fromRGB(108, 238, 212),
+}
+local NET_TIER_COLORS: { [string]: { [string]: Color3 } } = {
+	T1 = { Hoop = Color3.fromRGB(84, 58, 48), Net = Color3.fromRGB(230, 214, 186) },
+	T2 = { Hoop = Color3.fromRGB(196, 206, 228), Net = Color3.fromRGB(168, 212, 255), Handle = Color3.fromRGB(84, 58, 48) },
+	T3 = { Hoop = BRASS, Net = Color3.fromRGB(108, 238, 212), Handle = Color3.fromRGB(36, 28, 64) },
+}
+
+function AssetModels.StyleImported(model: Instance)
+	local tier = string.match(model.Name, "_(T%d)_")
+	local overrides = if tier then NET_TIER_COLORS[tier] else nil
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			local prefix, suffix = string.match(d.Name, "^([%a]+)_([%a]+)")
+			if prefix and suffix then
+				local material = IMPORT_MATERIALS[suffix]
+				if material then
+					d.Material = material
+					local color = (overrides and overrides[prefix]) or IMPORT_COLORS[prefix]
+					if color then
+						d.Color = color
+					end
+					if suffix == "Glass" then
+						d.Transparency = 0.5
+					end
+					if d:IsA("MeshPart") then
+						-- Imported Blender FBX texture maps would override the restored colour.
+						(d :: MeshPart).TextureID = ""
+					end
+					local appearance = d:FindFirstChildOfClass("SurfaceAppearance")
+					if appearance then
+						appearance:Destroy()
+					end
+				end
+			end
+		end
+	end
+end
+
+local function appendIfPresent(list: { Instance }, inst: Instance?)
+	if inst then
+		table.insert(list, inst)
+	end
+end
+
+local function findImportedSource(assetName: string): Instance?
+	if assetName == "" then
+		return nil
+	end
+	local recursiveContainers: { Instance } = {}
+	appendIfPresent(recursiveContainers, ReplicatedStorage:FindFirstChild("AstreiaAssets"))
+	if ServerStorage then
+		appendIfPresent(recursiveContainers, ServerStorage:FindFirstChild("AstreiaAssets"))
+	end
+	appendIfPresent(recursiveContainers, ReplicatedStorage:FindFirstChild("AstreiaMeshes"))
+	if ServerStorage then
+		appendIfPresent(recursiveContainers, ServerStorage:FindFirstChild("AstreiaMeshes"))
+	end
+	for _, container in recursiveContainers do
+		local found = container:FindFirstChild(assetName, true)
+		if found and (found:IsA("Model") or found:IsA("BasePart")) then
+			return found
+		end
+	end
+
+	local directContainers: { Instance } = {}
+	appendIfPresent(directContainers, ReplicatedStorage:FindFirstChild("AstreiaWorld"))
+	table.insert(directContainers, ReplicatedStorage)
+	for _, container in directContainers do
+		local found = container:FindFirstChild(assetName)
+		if found and (found:IsA("Model") or found:IsA("BasePart")) then
+			return found
+		end
+	end
+	return nil
+end
+
+-- Universal auto-mount: searches ReplicatedStorage.AstreiaAssets (and
+-- ServerStorage.AstreiaAssets on the server, plus legacy AstreiaMeshes/World),
+-- applies StyleImported + decor performance optimisation, and ensures a Core pivot.
+function AssetModels.TryCloneImported(assetName: string): Model?
+	local source = findImportedSource(assetName)
+	if not source then
+		return nil
+	end
+
+	local clone: Model
+	if source:IsA("Model") then
+		clone = source:Clone()
+	else
+		clone = Instance.new("Model")
+		clone.Name = source.Name
+		for attrName, attrVal in source:GetAttributes() do
+			clone:SetAttribute(attrName, attrVal)
+		end
+		local partClone = source:Clone()
+		partClone.Parent = clone
+		clone.WorldPivot = (partClone :: BasePart).CFrame
+	end
+
+	-- Remove any embedded scripts for safety.
+	for _, d in clone:GetDescendants() do
+		if d:IsA("Script") or d:IsA("LocalScript") then
+			d:Destroy()
+		end
+	end
+
+	AssetModels.StyleImported(clone)
+	AssetModels.ApplyDecorPerf(clone)
+	for _, d in clone:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.Massless = true
+		end
+	end
+
+	-- Give it a Core at the model pivot so it welds/pivots like procedural models.
+	local pivot = clone:GetPivot()
+	local core = make("Part", {
+		Name = "Core",
+		Transparency = 1,
+		Size = Vector3.one * 0.2,
+		CFrame = pivot,
+		Parent = clone,
+	})
+	clone.PrimaryPart = core
+	clone:PivotTo(CFrame.identity)
+	return clone
 end
 
 -- ============================================================================
@@ -718,9 +921,159 @@ export type Companion = {
 	Destroy: () -> (),
 }
 
-function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Instance?): Companion
+local function createImportedCompanion(
+	imported: Model,
+	mainColor: Color3,
+	accentColor: Color3,
+	parent: Instance?,
+	starId: string?
+): Companion
+	imported.Name = if starId and starId ~= "" then "CompanionSpirit_" .. starId else "CompanionSpirit"
+	local core = imported.PrimaryPart
+	if not core then
+		core = make("Part", {
+			Name = "Core",
+			Shape = Enum.PartType.Ball,
+			Transparency = 1,
+			Size = Vector3.one * 0.5,
+			CFrame = imported:GetPivot(),
+			Parent = imported,
+		})
+		imported.PrimaryPart = core
+	end
+	local corePart = core :: BasePart
+
+	-- Respect optional manual Scale attribute; gently normalise extreme import sizes.
+	local customScale = imported:GetAttribute("Scale")
+	if type(customScale) == "number" and customScale > 0 then
+		imported:ScaleTo(imported:GetScale() * customScale)
+	else
+		local _, boxSize = imported:GetBoundingBox()
+		local maxDim = math.max(boxSize.X, boxSize.Y, boxSize.Z)
+		if maxDim > 0 and (maxDim < 0.8 or maxDim > 5.0) then
+			imported:ScaleTo(imported:GetScale() * (2.6 / maxDim))
+		end
+	end
+
+	-- Only recolour Blender convention parts (<Part>_<Material>) so custom textured
+	-- per-star models (e.g. AstreiaCompanion_<StarId>) preserve their own artwork.
+	local function applyImportedTint(newMain: Color3, newAccent: Color3)
+		for _, d in imported:GetDescendants() do
+			if d:IsA("BasePart") then
+				local prefix, suffix = string.match(d.Name, "^([%a]+)_([%a]+)")
+				if prefix and suffix and IMPORT_MATERIALS[suffix] then
+					if prefix == "Body" or prefix == "Ears" or prefix == "Antenna" or prefix == "Tail" then
+						d.Color = newMain
+					elseif prefix == "Bud" then
+						d.Color = newAccent
+					end
+				end
+			elseif d:IsA("Trail") then
+				d.Color = ColorSequence.new(newMain, newAccent)
+			elseif d:IsA("ParticleEmitter") and d.Name == "Sparkle" then
+				d.Color = ColorSequence.new(newAccent, newMain)
+			elseif d:IsA("PointLight") and d.Parent == corePart then
+				d.Color = newMain
+			end
+		end
+	end
+
+	local t0 = make("Attachment", { Name = "TailTop", Position = Vector3.new(0, 0.25, 0.6), Parent = corePart })
+	local t1 = make("Attachment", { Name = "TailBottom", Position = Vector3.new(0, -0.45, 0.6), Parent = corePart })
+	make("Trail", {
+		Name = "Tail",
+		Attachment0 = t0,
+		Attachment1 = t1,
+		Color = ColorSequence.new(mainColor, accentColor),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Lifetime = 0.8,
+		Transparency = NumberSequence.new(0.3, 1),
+		WidthScale = NumberSequence.new(1, 0),
+		Parent = corePart,
+	})
+	local sparkle = emitter(corePart, {
+		Name = "Sparkle",
+		Color = ColorSequence.new(accentColor, mainColor),
+		Rate = 6,
+		Size = NumberSequence.new(0.18, 0),
+	})
+	light(corePart, mainColor, 16, 1.5)
+	applyImportedTint(mainColor, accentColor)
+
+	imported.Parent = parent or Workspace
+
+	local reaction: { kind: string, start: number }? = nil
+	local current: CFrame? = nil
+	local yawOffset = imported:GetAttribute("YawDegrees")
+	local baseRot = if type(yawOffset) == "number" then CFrame.Angles(0, math.rad(yawOffset), 0) else CFrame.identity
+
+	local companion: Companion = {
+		Model = imported,
+		Update = function(rootCFrame: CFrame, dt: number, t: number)
+			local now = os.clock()
+			local target = rootCFrame * CFrame.new(3.4, -0.5 + math.sin(t * 2.4) * 0.24, 1.4)
+			local pos = target.Position
+			if current == nil then
+				current = target
+			end
+			local alpha = 1 - math.exp(-dt * 4.5)
+			local newPos = (current :: CFrame).Position:Lerp(pos, alpha)
+			current = CFrame.new(newPos)
+
+			local extraY, spin, droop, shiver = 0, 0, 0, 0
+			if reaction then
+				local p = (now - reaction.start) / (if reaction.kind == "Happy" then 1.0 else 1.3)
+				if p >= 1 then
+					reaction = nil
+				elseif reaction.kind == "Happy" then
+					extraY = math.abs(math.sin(p * math.pi * 2)) * 1.1
+					spin = p * math.pi * 2
+				else
+					droop = math.sin(p * math.pi) * 0.45
+					shiver = math.sin(now * 40) * 0.07 * (1 - p)
+				end
+			end
+
+			local rawLook = rootCFrame.LookVector
+			local look = if rawLook.Magnitude > 0.01 and math.abs(rawLook.Unit.Y) < 0.999 then rawLook.Unit else Vector3.new(0, 0, -1)
+			local tilt = CFrame.Angles(math.sin(t * 1.7) * 0.15 - droop, spin, math.sin(t * 2.1) * 0.12)
+			local cf = CFrame.lookAt(newPos, newPos + look) * CFrame.new(shiver, extraY - droop * 0.4, 0) * tilt * baseRot
+			imported:PivotTo(cf)
+		end,
+		React = function(kind: string)
+			reaction = { kind = kind, start = os.clock() }
+			if kind == "Happy" and sparkle then
+				sparkle:Emit(20)
+			end
+		end,
+		SetColors = function(newMain: Color3, newAccent: Color3)
+			applyImportedTint(newMain, newAccent)
+		end,
+		Destroy = function()
+			imported:Destroy()
+		end,
+	}
+	return companion
+end
+
+function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Instance?, starId: string?): Companion
 	local mainColor = main or Color3.fromRGB(150, 240, 230)
 	local accentColor = accent or Color3.fromRGB(255, 220, 160)
+
+	-- Auto-mount priority: per-star model (AstreiaCompanion_<StarId>), then
+	-- generic AstreiaCompanion, then procedural Lumi fallback below.
+	local imported: Model? = nil
+	if type(starId) == "string" and starId ~= "" then
+		imported = AssetModels.TryCloneImported("AstreiaCompanion_" .. starId)
+	end
+	if not imported then
+		imported = AssetModels.TryCloneImported("AstreiaCompanion")
+	end
+	if imported then
+		return createImportedCompanion(imported, mainColor, accentColor, parent, starId)
+	end
+
 	local model, core = newModel("CompanionSpirit")
 
 	-- V4: tall glowing bunny-ghost (reference art), ~3.5 studs, floats beside
@@ -909,9 +1262,9 @@ end
 -- 6. Equipment: nets & lanterns (procedural, or imported Blender meshes)
 -- ============================================================================
 
--- If the Blender FBX models are imported into ReplicatedStorage.AstreiaMeshes
--- (one Model per file, pivot at the grip / hanging ring), they replace the
--- procedural versions automatically.
+-- If the Blender FBX models are imported into ReplicatedStorage.AstreiaAssets
+-- (or legacy AstreiaMeshes, one Model per file, pivot at the grip / hanging ring),
+-- they replace the procedural versions automatically via TryCloneImported.
 local NET_MESHES: { [string]: string } = {
 	StarterNet = "AstreiaNet_T1_Osier",
 	SilkweaveNet = "AstreiaNet_T2_Soie",
@@ -920,132 +1273,45 @@ local NET_MESHES: { [string]: string } = {
 }
 local LANTERN_MESH = "AstreiaLantern"
 
--- FBX imports lose their Blender colours: every mesh is named
--- "<Part>_<RobloxMaterial>" by assets/blender, so material and colour are
--- restored from the name (and the model name for the net tiers).
-local IMPORT_MATERIALS: { [string]: Enum.Material } = {
-	Metal = Enum.Material.Metal,
-	Wood = Enum.Material.Wood,
-	Neon = Enum.Material.Neon,
-	Glass = Enum.Material.Glass,
-	Fabric = Enum.Material.Fabric,
-	SmoothPlastic = Enum.Material.SmoothPlastic,
-}
-local BRASS = Color3.fromRGB(214, 168, 96)
-local IMPORT_COLORS: { [string]: Color3 } = {
-	-- Telescope
-	Tube = BRASS,
-	Mount = BRASS,
-	Bands = Color3.fromRGB(120, 90, 180),
-	Dial = Color3.fromRGB(36, 28, 64),
-	Tripod = Color3.fromRGB(122, 86, 66),
-	Lens = Color3.fromRGB(88, 232, 214),
-	Stars = Color3.fromRGB(255, 204, 122),
-	-- Lantern
-	Base = Color3.fromRGB(84, 58, 48),
-	Frame = BRASS,
-	Cap = BRASS,
-	Star = Color3.fromRGB(255, 204, 122),
-	Trim = Color3.fromRGB(88, 232, 214),
-	-- Nets (tier overrides below)
-	Handle = Color3.fromRGB(122, 86, 66),
-	Hoop = BRASS,
-	Grip = Color3.fromRGB(120, 90, 180),
-	Charm = Color3.fromRGB(255, 204, 122),
-	Crescent = Color3.fromRGB(150, 210, 255),
-	Crystals = Color3.fromRGB(88, 232, 214),
-	Net = Color3.fromRGB(230, 214, 186),
-	-- Companion
-	Body = Color3.fromRGB(108, 238, 212),
-	Belly = Color3.fromRGB(255, 242, 224),
-	Eyes = Color3.fromRGB(30, 20, 50),
-	Shine = Color3.new(1, 1, 1),
-	Blush = Color3.fromRGB(255, 140, 200),
-	Ears = Color3.fromRGB(108, 238, 212),
-	Antenna = Color3.fromRGB(108, 238, 212),
-	Bud = Color3.fromRGB(255, 204, 122),
-	Tail = Color3.fromRGB(108, 238, 212),
-}
-local NET_TIER_COLORS: { [string]: { [string]: Color3 } } = {
-	T1 = { Hoop = Color3.fromRGB(84, 58, 48), Net = Color3.fromRGB(230, 214, 186) },
-	T2 = { Hoop = Color3.fromRGB(196, 206, 228), Net = Color3.fromRGB(168, 212, 255), Handle = Color3.fromRGB(84, 58, 48) },
-	T3 = { Hoop = BRASS, Net = Color3.fromRGB(108, 238, 212), Handle = Color3.fromRGB(36, 28, 64) },
-}
-
-function AssetModels.StyleImported(model: Instance)
-	local tier = string.match(model.Name, "_(T%d)_")
-	local overrides = if tier then NET_TIER_COLORS[tier] else nil
-	for _, d in model:GetDescendants() do
-		if d:IsA("BasePart") then
-			local prefix, suffix = string.match(d.Name, "^([%a]+)_([%a]+)")
-			if prefix and suffix then
-				local material = IMPORT_MATERIALS[suffix]
-				if material then
-					d.Material = material
-				end
-				local color = (overrides and overrides[prefix]) or IMPORT_COLORS[prefix]
-				if color then
-					d.Color = color
-				end
-				if suffix == "Glass" then
-					d.Transparency = 0.5
-				end
-				if d:IsA("MeshPart") then
-					-- Imported texture maps would override the colour.
-					(d :: MeshPart).TextureID = ""
-				end
-				local appearance = d:FindFirstChildOfClass("SurfaceAppearance")
-				if appearance then
-					appearance:Destroy()
-				end
-			end
-		end
+local function attachSwingTrail(core: BasePart, topPos: Vector3, bottomPos: Vector3, color: Color3)
+	if core:FindFirstChild("SwingTrail") then
+		return
 	end
-end
-
-local function importedModel(name: string): Model?
-	local source: Instance? = nil
-	for _, container in { ReplicatedStorage:FindFirstChild("AstreiaMeshes"), ReplicatedStorage:FindFirstChild("AstreiaWorld"), ReplicatedStorage } do
-		local found = container and container:FindFirstChild(name)
-		if found and found:IsA("Model") then
-			source = found
-			break
-		end
-	end
-	if not source then
-		return nil
-	end
-	local clone = (source :: Model):Clone()
-	AssetModels.StyleImported(clone)
-	for _, d in clone:GetDescendants() do
-		if d:IsA("BasePart") then
-			d.Anchored = true
-			d.CanCollide = false
-			d.CanQuery = false
-			d.CanTouch = false
-			d.Massless = true
-		end
-	end
-	-- Give it a Core at the model pivot so it welds like the procedural ones.
-	local core = make("Part", {
-		Name = "Core",
-		Transparency = 1,
-		Size = Vector3.one * 0.2,
-		CFrame = clone:GetPivot(),
-		Parent = clone,
+	local top = make("Attachment", { Name = "TrailTop", Position = topPos, Parent = core })
+	local bottom = make("Attachment", { Name = "TrailBottom", Position = bottomPos, Parent = core })
+	make("Trail", {
+		Name = "SwingTrail",
+		Attachment0 = top,
+		Attachment1 = bottom,
+		Color = ColorSequence.new(color, Color3.new(1, 1, 1)),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Lifetime = 0.3,
+		Transparency = NumberSequence.new(0.3, 1),
+		Enabled = false,
+		Parent = core,
 	})
-	clone.PrimaryPart = core
-	clone:PivotTo(CFrame.identity)
-	return clone
 end
 
 -- Net: grip at the origin, handle along +Y, hoop opening facing -Z.
 function AssetModels.BuildNet(equipmentId: string): Model
 	local item = Config.EquipmentById[equipmentId] or Config.EquipmentById.StarterNet
 	local tier = item.Tier
-	local imported = importedModel(NET_MESHES[item.Id] or "")
+	local imported = AssetModels.TryCloneImported(NET_MESHES[item.Id] or "")
 	if imported then
 		imported.Name = "Net_" .. item.Id
+		local core = imported.PrimaryPart
+		if core then
+			local boxCf, boxSize = imported:GetBoundingBox()
+			local topWorld = boxCf.Position + Vector3.new(0, boxSize.Y * 0.5, 0)
+			local span = math.clamp(boxSize.Y * 0.35, 1.0, 2.0)
+			local topLocal = core.CFrame:PointToObjectSpace(topWorld)
+			local bottomLocal = core.CFrame:PointToObjectSpace(topWorld - Vector3.new(0, span, 0))
+			attachSwingTrail(core, topLocal, bottomLocal, item.Color)
+			if tier >= 2 then
+				light(core, item.Color, 6 + tier * 2, 0.5 + tier * 0.15)
+			end
+		end
 		return imported
 	end
 
@@ -1112,20 +1378,7 @@ function AssetModels.BuildNet(equipmentId: string): Model
 	end
 
 	-- Swing trail across the hoop (enabled during a catch swing)
-	local top = make("Attachment", { Name = "TrailTop", Position = hoopCenter + Vector3.new(0, hoopR, 0), Parent = core })
-	local bottom = make("Attachment", { Name = "TrailBottom", Position = hoopCenter - Vector3.new(0, hoopR, 0), Parent = core })
-	make("Trail", {
-		Name = "SwingTrail",
-		Attachment0 = top,
-		Attachment1 = bottom,
-		Color = ColorSequence.new(item.Color, Color3.new(1, 1, 1)),
-		LightEmission = 1,
-		LightInfluence = 0,
-		Lifetime = 0.3,
-		Transparency = NumberSequence.new(0.3, 1),
-		Enabled = false,
-		Parent = core,
-	})
+	attachSwingTrail(core, hoopCenter + Vector3.new(0, hoopR, 0), hoopCenter - Vector3.new(0, hoopR, 0), item.Color)
 	return model
 end
 
@@ -1133,7 +1386,7 @@ end
 function AssetModels.BuildLantern(equipmentId: string): Model
 	local item = Config.EquipmentById[equipmentId] or Config.EquipmentById.StarterLantern
 	local tier = item.Tier
-	local imported = importedModel(LANTERN_MESH)
+	local imported = AssetModels.TryCloneImported(LANTERN_MESH)
 	if imported then
 		imported.Name = "Lantern_" .. item.Id
 		for _, d in imported:GetDescendants() do

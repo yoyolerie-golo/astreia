@@ -834,14 +834,18 @@ local function freeze(on: boolean)
 end
 
 local close: () -> ()
+local emittingOwnState = false
 
 local function open()
 	if isOpen or UIBus.IsFocused() then
 		return
 	end
+	UIBus.CloseAllPanels:Fire()
 	openGen += 1
 	isOpen = true
-	UIBus.CloseAllPanels:Fire()
+	emittingOwnState = true
+	UIBus.PanelStateChanged:Fire("Shop", true)
+	emittingOwnState = false
 	UIBus.SetFocus("CelestialShop", true)
 	Audio.PlayUI("Open", 1.1)
 
@@ -915,6 +919,9 @@ close = function()
 		end
 	end)
 	UIBus.SetFocus("CelestialShop", false)
+	emittingOwnState = true
+	UIBus.PanelStateChanged:Fire("Shop", false)
+	emittingOwnState = false
 end
 
 -- ============================================================================
@@ -1118,8 +1125,20 @@ ClientState.ProfileChanged:Connect(function()
 	render()
 end)
 
-UIBus.PanelStateChanged:Connect(function(_, panelOpen)
-	if panelOpen and isOpen then
+UIBus.PanelStateChanged:Connect(function(_otherName: UIBus.PanelName, panelOpen: boolean)
+	if panelOpen and isOpen and not emittingOwnState then
+		close()
+	end
+end)
+
+UIBus.CloseAllPanels:Connect(function()
+	if isOpen then
+		close()
+	end
+end)
+
+UIBus.TogglePanel:Connect(function(name: UIBus.PanelName)
+	if isOpen and name == "Shop" then
 		close()
 	end
 end)

@@ -131,8 +131,9 @@ local function enter()
 	if active or UIBus.IsFocused() then
 		return
 	end
-	active = true
 	UIBus.CloseAllPanels:Fire()
+	active = true
+	UIBus.PanelStateChanged:Fire("Photo", true)
 	UIBus.SetFocus("Photo", true)
 	Audio.PlayUI("Open")
 
@@ -210,6 +211,7 @@ local function exit()
 
 	photoGui.Enabled = false
 	UIBus.SetFocus("Photo", false)
+	UIBus.PanelStateChanged:Fire("Photo", false)
 end
 
 local function toggle()
@@ -268,9 +270,27 @@ UserInputService.InputBegan:Connect(function(input, processed)
 end)
 
 -- Other scripts (Settings panel) can open it through the bus.
-UIBus.TogglePanel:Connect(function(name)
+UIBus.TogglePanel:Connect(function(name: UIBus.PanelName)
 	if name == "Photo" then
 		toggle()
+	end
+end)
+
+UIBus.OpenPanel:Connect(function(name: UIBus.PanelName)
+	if name == "Photo" then
+		enter()
+	end
+end)
+
+UIBus.PanelStateChanged:Connect(function(otherName: UIBus.PanelName, isOpen: boolean)
+	if isOpen and otherName ~= "Photo" and active then
+		exit()
+	end
+end)
+
+UIBus.CloseAllPanels:Connect(function()
+	if active then
+		exit()
 	end
 end)
 
