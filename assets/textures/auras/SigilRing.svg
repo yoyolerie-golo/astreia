@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <filter id="aura" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="6"/></filter>
+    <g id="cartouche" fill="none" stroke="white" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M343 124Q407 96 472 90M552 90Q617 96 681 124" stroke-width="3" opacity=".77"/>
+      <path d="M352 153Q407 127 449 130L474 112M550 112L575 130Q617 127 672 153" stroke-width="3.5" opacity=".79"/>
+      <path d="M445 166Q476 157 488 126Q508 127 512 151Q516 127 536 126Q548 157 579 166" stroke-width="3.3" opacity=".64"/>
+      <path d="M512 39Q514 75 539 93Q514 107 512 137Q510 107 485 93Q510 75 512 39Z" stroke-width="4.7"/>
+      <path d="M512 70Q515 87 529 93Q515 97 512 114Q509 97 495 93Q509 87 512 70Z" fill="white" stroke="none"/>
+      <path d="M381 116l8 13 13-7-8-12zm242 6 13 7 8-13-13-6zM422 110l-2 17 20-8 9 14m153-23 2 17-20-8-9 14" stroke-width="3.1" opacity=".82"/>
+      <path d="M459 144l-5 8m115-8 5 8M401 94l-2 8m224-8 2 8M480 60l3 13m61-13-3 13" stroke-width="2.8" opacity=".78"/>
+      <g fill="white" stroke="none"><circle cx="449" cy="133" r="4"/><circle cx="575" cy="133" r="4"/><circle cx="544" cy="60" r="3"/><circle cx="480" cy="60" r="3"/><circle cx="422" cy="110" r="3.3"/><circle cx="602" cy="110" r="3.3"/></g>
+    </g>
+    <g id="ring">
+      <g fill="none" stroke="white">
+        <circle cx="512" cy="512" r="452" stroke-width="2.2" opacity=".36"/>
+        <circle cx="512" cy="512" r="375" stroke-width="2.8" opacity=".62"/>
+        <circle cx="512" cy="512" r="362" stroke-width="3.7" stroke-dasharray="1 8.477" stroke-linecap="round" opacity=".52"/>
+      </g>
+      <use href="#cartouche"/><use href="#cartouche" transform="rotate(45 512 512)"/><use href="#cartouche" transform="rotate(90 512 512)"/><use href="#cartouche" transform="rotate(135 512 512)"/><use href="#cartouche" transform="rotate(180 512 512)"/><use href="#cartouche" transform="rotate(225 512 512)"/><use href="#cartouche" transform="rotate(270 512 512)"/><use href="#cartouche" transform="rotate(315 512 512)"/>
+    </g>
+  </defs>
+  <use href="#ring" filter="url(#aura)" opacity=".88"/>
+  <use href="#ring"/>
+</svg>

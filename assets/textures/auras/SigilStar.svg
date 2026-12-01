@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <filter id="glow" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="7"/></filter>
+    <linearGradient id="blade" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop offset="0" stop-color="white" stop-opacity=".37"/><stop offset=".8" stop-color="white" stop-opacity=".09"/><stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+    <g id="point">
+      <path d="M512 63Q516 267 614 407L564 445 512 415Z" fill="url(#blade)"/>
+      <path d="M512 63Q515 266 614 407L564 445M512 63Q509 266 410 407L460 445" fill="none" stroke="white" stroke-width="5" stroke-linejoin="round"/>
+      <path d="M512 120L512 389M512 233Q490 328 443 392L463 405M512 233Q534 328 581 392L561 405" fill="none" stroke="white" stroke-width="3" opacity=".65" stroke-linecap="round"/>
+      <path d="M512 360l13 22-13 22-13-22z" fill="white" opacity=".85"/>
+    </g>
+    <g id="glint" fill="white"><path d="M512 175Q515 199 534 201Q515 204 512 228Q509 204 490 201Q509 199 512 175Z"/><circle cx="512" cy="246" r="3.3"/></g>
+    <g id="design">
+      <use href="#point"/><use href="#point" transform="rotate(90 512 512)"/><use href="#point" transform="rotate(180 512 512)"/><use href="#point" transform="rotate(270 512 512)"/>
+      <g opacity=".72">
+        <use href="#point" transform="rotate(45 512 512) translate(92.16 92.16) scale(.82)"/><use href="#point" transform="rotate(135 512 512) translate(92.16 92.16) scale(.82)"/><use href="#point" transform="rotate(225 512 512) translate(92.16 92.16) scale(.82)"/><use href="#point" transform="rotate(315 512 512) translate(92.16 92.16) scale(.82)"/>
+      </g>
+      <g fill="none" stroke="white" stroke-linecap="round">
+        <circle cx="512" cy="512" r="96" stroke-width="3.3" opacity=".72"/><circle cx="512" cy="512" r="310" stroke-width="3.5" stroke-dasharray="33 36 4 15 4 36 33 82.473" opacity=".66"/>
+        <path d="M512 437Q540 472 587 512Q540 552 512 587Q484 552 437 512Q484 472 512 437Z" stroke-width="3.2" opacity=".52"/>
+      </g>
+      <use href="#glint" transform="rotate(22.5 512 512)"/><use href="#glint" transform="rotate(112.5 512 512)"/><use href="#glint" transform="rotate(202.5 512 512)"/><use href="#glint" transform="rotate(292.5 512 512)"/>
+      <use href="#glint" transform="rotate(67.5 512 512)"/><use href="#glint" transform="rotate(157.5 512 512)"/><use href="#glint" transform="rotate(247.5 512 512)"/><use href="#glint" transform="rotate(337.5 512 512)"/>
+    </g>
+  </defs>
+  <use href="#design" filter="url(#glow)" opacity=".9"/>
+  <use href="#design"/>
+</svg>

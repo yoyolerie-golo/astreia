@@ -31,7 +31,7 @@ En place locale non publiée, tous les DataStores basculent automatiquement en *
 
 Pour changer une icône : modifier le SVG, le rendre (`rsvg-convert -w 256 -h 256`), envoyer le PNG, remplacer son identifiant dans `Icons.luau`.
 
-Les 9 icônes de la page Roblox (`assets/icons/<Clé>.png`, 512x512) sont redessinées dans le même style mais **pas encore envoyées** sur les passes et produits.
+Les 9 icônes de la page Roblox (`assets/icons/<Clé>.png`, 512x512) sont redessinées dans le même style et envoyées sur les 4 passes et les 5 produits.
 
 ## 2. IDs à remplir dans `src/shared/Config.luau`
 
