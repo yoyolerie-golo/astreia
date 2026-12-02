@@ -485,6 +485,7 @@ export type PlayerProfile = {
 	GroupWelcomeClaimed: boolean?,
 	Tutorial: PlayerTutorialState?,
 	UnlockedBadges: { [BadgeKey]: boolean }?,
+	IntroSeen: boolean?,
 }
 
 export type WeatherState = {

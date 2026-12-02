@@ -106,6 +106,12 @@ local canvas: Frame = create("Frame", {
 })
 local hudScale = UIUtil.attachAutoScale(canvas)
 
+local COMPACT_BREAKPOINT = 900
+local isCompact = false
+local weatherMinW = 230
+local weatherMaxW = 540
+local centerShiftX = 0
+
 local activePanel: UIBus.PanelName? = nil
 
 local function toggleMenuPanel(target: UIBus.PanelName)
@@ -401,6 +407,15 @@ local weatherWrapper: Frame = create("Frame", {
 	Parent = canvas,
 })
 
+local weatherSizeConstraint: UISizeConstraint = create("UISizeConstraint", {
+	MinSize = Vector2.new(230, WEATHER_H),
+	MaxSize = Vector2.new(540, WEATHER_H),
+})
+local weatherPadding: UIPadding = create("UIPadding", {
+	PaddingLeft = UDim.new(0, 14),
+	PaddingRight = UDim.new(0, 14),
+})
+
 local weatherFace: Frame = create("Frame", {
 	Name = "Face",
 	BackgroundColor3 = NIGHT_BG,
@@ -409,13 +424,11 @@ local weatherFace: Frame = create("Frame", {
 	Position = UDim2.new(0.5, 0, 0, 0),
 	Size = UDim2.fromOffset(0, WEATHER_H),
 	AutomaticSize = Enum.AutomaticSize.X,
+	ClipsDescendants = true,
 	ZIndex = 6,
 	Parent = weatherWrapper,
 }, {
-	create("UISizeConstraint", {
-		MinSize = Vector2.new(230, WEATHER_H),
-		MaxSize = Vector2.new(540, WEATHER_H),
-	}),
+	weatherSizeConstraint,
 	create("UICorner", { CornerRadius = UDim.new(0, 8) }),
 	create("UIStroke", {
 		Name = "OuterStroke",
@@ -424,10 +437,7 @@ local weatherFace: Frame = create("Frame", {
 		Transparency = 0.12,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 	}),
-	create("UIPadding", {
-		PaddingLeft = UDim.new(0, 14),
-		PaddingRight = UDim.new(0, 14),
-	}),
+	weatherPadding,
 	create("UIListLayout", {
 		FillDirection = Enum.FillDirection.Horizontal,
 		VerticalAlignment = Enum.VerticalAlignment.Center,
@@ -500,6 +510,10 @@ local weatherOrb = Icons.new(weatherFace, WEATHER_ICONS.TwilightCalm, {
 	ZIndex = 8,
 })
 
+local weatherLineConstraint: UISizeConstraint = create("UISizeConstraint", {
+	MinSize = Vector2.new(0, WEATHER_H),
+	MaxSize = Vector2.new(480, WEATHER_H),
+})
 local weatherLine: TextLabel = create("TextLabel", {
 	Name = "WeatherLine",
 	BackgroundTransparency = 1,
@@ -510,11 +524,12 @@ local weatherLine: TextLabel = create("TextLabel", {
 	Text = "LECTURE DU CIEL…",
 	TextColor3 = IVORY_TEXT,
 	TextSize = 12,
+	TextTruncate = Enum.TextTruncate.AtEnd,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	LayoutOrder = 2,
 	ZIndex = 8,
 	Parent = weatherFace,
-})
+}, { weatherLineConstraint })
 
 local weatherButton: TextButton = create("TextButton", {
 	Name = "Hit",
@@ -528,7 +543,7 @@ local weatherButton: TextButton = create("TextButton", {
 
 local function syncWeatherWrapperWidth()
 	local scale = math.max(hudScale.Scale, 0.01)
-	local width = math.clamp(math.round(weatherFace.AbsoluteSize.X / scale), 230, 540)
+	local width = math.clamp(math.round(weatherFace.AbsoluteSize.X / scale), weatherMinW, weatherMaxW)
 	weatherWrapper.Size = UDim2.fromOffset(width, WEATHER_H)
 end
 
@@ -641,7 +656,8 @@ local function formatWeatherPillText()
 	table.insert(parts, string.format('<font color="#F5F0E6">%s</font>', UIUtil.upperFrench(cfg.DisplayName)))
 
 	if state.LuckMultiplier > 1.001 then
-		table.insert(parts, string.format('<font color="#84EEC4">CHANCE %s</font>', fmtMultCompact(state.LuckMultiplier)))
+		local luckTag = if isCompact then fmtMultCompact(state.LuckMultiplier) else ("CHANCE " .. fmtMultCompact(state.LuckMultiplier))
+		table.insert(parts, string.format('<font color="#84EEC4">%s</font>', luckTag))
 	end
 
 	local remaining = state.EndsAt - ClientState.Now()
@@ -675,7 +691,8 @@ local function formatWeatherPillText()
 	end
 
 	weatherLine.Text = table.concat(parts, ' <font color="#7D8DB3">•</font> ')
-	tooltipWrapper.Size = UDim2.fromOffset(340, if tooltipGolden.Text ~= "" then 92 else 74)
+	local tooltipW = if isCompact then math.min(290, weatherMaxW) else 340
+	tooltipWrapper.Size = UDim2.fromOffset(tooltipW, if tooltipGolden.Text ~= "" then 92 else 74)
 end
 
 local function applyWeather(state: Types.WeatherState, isInitial: boolean)
@@ -862,7 +879,7 @@ local function layoutTopStack(animate: boolean)
 	for _, entry in ipairs(entries) do
 		local gui = entry[1] :: GuiObject
 		local posY = entry[2] :: number
-		local target = UDim2.new(0.5, 0, 0, posY)
+		local target = UDim2.new(0.5, centerShiftX, 0, posY)
 		if animate and not Settings.reducedMotion() then
 			UIUtil.tween(gui, Theme.Motion.Normal, { Position = target })
 		else
@@ -879,7 +896,7 @@ local function layoutTopStack(animate: boolean)
 	local tooltipY = if type(stackBottom) == "number" and stackBottom > 0
 		then math.round((stackBottom - inset) / scale) + 8
 		else compassY + COMPASS_H + 8
-	tooltipWrapper.Position = UDim2.new(0.5, 0, 0, tooltipY)
+	tooltipWrapper.Position = UDim2.new(0.5, centerShiftX, 0, tooltipY)
 end
 
 layoutTopStack(false)
@@ -891,7 +908,7 @@ playerGui:GetAttributeChangedSignal("AstreiaTopStackBottom"):Connect(function()
 	local inset = GuiService:GetGuiInset().Y
 	local stackBottom = playerGui:GetAttribute("AstreiaTopStackBottom")
 	if type(stackBottom) == "number" and stackBottom > 0 then
-		tooltipWrapper.Position = UDim2.new(0.5, 0, 0, math.round((stackBottom - inset) / scale) + 8)
+		tooltipWrapper.Position = UDim2.new(0.5, centerShiftX, 0, math.round((stackBottom - inset) / scale) + 8)
 	end
 end)
 hudScale:GetPropertyChangedSignal("Scale"):Connect(function()
@@ -1029,6 +1046,26 @@ local DOCK_COUNT = 8
 local DOCK_W = DOCK_BTN_SIZE + DOCK_PAD_X * 2 -- 60
 local DOCK_H = DOCK_BTN_SIZE * DOCK_COUNT + DOCK_GAP * (DOCK_COUNT - 1) + DOCK_PAD_Y * 2 -- 426
 
+local DOCK_COMPACT_BTN_SIZE = 40
+local DOCK_COMPACT_GAP = 4
+local DOCK_COMPACT_PAD_Y = 8
+local DOCK_COMPACT_PAD_X = 6
+local DOCK_COMPACT_W = DOCK_COMPACT_BTN_SIZE + DOCK_COMPACT_PAD_X * 2 -- 52
+local DOCK_COMPACT_H = DOCK_COMPACT_BTN_SIZE * DOCK_COUNT + DOCK_COMPACT_GAP * (DOCK_COUNT - 1) + DOCK_COMPACT_PAD_Y * 2 -- 364
+
+local sideMenuPadding: UIPadding = create("UIPadding", {
+	PaddingTop = UDim.new(0, DOCK_PAD_Y),
+	PaddingBottom = UDim.new(0, DOCK_PAD_Y),
+	PaddingLeft = UDim.new(0, DOCK_PAD_X),
+	PaddingRight = UDim.new(0, DOCK_PAD_X),
+})
+local sideMenuLayout: UIListLayout = create("UIListLayout", {
+	SortOrder = Enum.SortOrder.LayoutOrder,
+	Padding = UDim.new(0, DOCK_GAP),
+	HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	VerticalAlignment = Enum.VerticalAlignment.Center,
+})
+
 local sideMenu: Frame = create("Frame", {
 	Name = "SideMenu",
 	BackgroundColor3 = NIGHT_BG,
@@ -1046,18 +1083,8 @@ local sideMenu: Frame = create("Frame", {
 		Transparency = 0.22,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 	}),
-	create("UIPadding", {
-		PaddingTop = UDim.new(0, DOCK_PAD_Y),
-		PaddingBottom = UDim.new(0, DOCK_PAD_Y),
-		PaddingLeft = UDim.new(0, DOCK_PAD_X),
-		PaddingRight = UDim.new(0, DOCK_PAD_X),
-	}),
-	create("UIListLayout", {
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		Padding = UDim.new(0, DOCK_GAP),
-		HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		VerticalAlignment = Enum.VerticalAlignment.Center,
-	}),
+	sideMenuPadding,
+	sideMenuLayout,
 })
 
 type SideButton = {
@@ -1069,6 +1096,7 @@ type SideButton = {
 	defaultStrokeColor: Color3?,
 	defaultStrokeTrans: number,
 }
+local dockButtons: { SideButton } = {}
 
 local function makeSideButton(name: string, caption: string, order: number, key: string?, iconKey: string): SideButton
 	local button: TextButton = create("TextButton", {
@@ -1177,7 +1205,7 @@ local function makeSideButton(name: string, caption: string, order: number, key:
 		tipPill.Visible = false
 	end)
 
-	return {
+	local entry: SideButton = {
 		button = button,
 		tooltipText = tipPill,
 		stroke = stroke,
@@ -1186,6 +1214,8 @@ local function makeSideButton(name: string, caption: string, order: number, key:
 		defaultStrokeColor = nil,
 		defaultStrokeTrans = 0.45,
 	}
+	table.insert(dockButtons, entry)
+	return entry
 end
 
 local robuxButton = makeSideButton("RobuxButton", "Boutique", 0, nil, "Shop")
@@ -1429,6 +1459,105 @@ UIBus.FocusModeChanged:Connect(function(focused: boolean)
 end)
 
 refreshVisibility()
+
+-- ============================================================================
+-- 8. Responsive Layout (Mobile / Tablet: ViewportSize.X < 900)
+-- ============================================================================
+
+local function applyResponsiveLayout()
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	local compact = viewport.X < COMPACT_BREAKPOINT
+	isCompact = compact
+
+	local scale = math.max(hudScale.Scale, 0.01)
+	local virtualW = viewport.X / scale
+
+	-- Right Dock: lift anchor to Y = 0.42 and tighten to 52x364 (40x40 buttons, gap 4)
+	-- so bottom stays strictly above the tactile Jump button and top stays clear of TopBar.
+	local btnSize = if compact then DOCK_COMPACT_BTN_SIZE else DOCK_BTN_SIZE
+	local iconSize = if compact then 24 else 28
+	local gap = if compact then DOCK_COMPACT_GAP else DOCK_GAP
+	local padX = if compact then DOCK_COMPACT_PAD_X else DOCK_PAD_X
+	local padY = if compact then DOCK_COMPACT_PAD_Y else DOCK_PAD_Y
+	local dockW = if compact then DOCK_COMPACT_W else DOCK_W
+	local dockH = if compact then DOCK_COMPACT_H else DOCK_H
+	local dockMarginRight = if compact then 8 else 12
+
+	sideMenu.Size = UDim2.fromOffset(dockW, dockH)
+	sideMenu.Position = UDim2.new(1, -dockMarginRight, if compact then 0.42 else 0.5, 0)
+	sideMenuPadding.PaddingTop = UDim.new(0, padY)
+	sideMenuPadding.PaddingBottom = UDim.new(0, padY)
+	sideMenuPadding.PaddingLeft = UDim.new(0, padX)
+	sideMenuPadding.PaddingRight = UDim.new(0, padX)
+	sideMenuLayout.Padding = UDim.new(0, gap)
+
+	for _, entry in ipairs(dockButtons) do
+		entry.button.Size = UDim2.fromOffset(btnSize, btnSize)
+		entry.icon.Size = UDim2.fromOffset(iconSize, iconSize)
+	end
+
+	-- Top-Center Weather pill + Compass: never touch top-left Stardust (+ Settings) or right Dock.
+	local leftSafeEdge = Theme.EDGE_MARGIN + STARDUST_W + 6 + 34 + 12 -- 256 px
+	local rightSafeEdge = dockW + dockMarginRight + 12
+	local availSpan = math.max(180, math.floor(virtualW - leftSafeEdge - rightSafeEdge))
+	local centeredSafeW = math.floor(math.min(virtualW - 2 * leftSafeEdge, virtualW - 2 * rightSafeEdge))
+
+	if compact then
+		local maxCap = math.min(300, availSpan)
+		weatherMaxW = math.clamp(if centeredSafeW >= 180 then centeredSafeW else maxCap, 170, 300)
+		weatherMinW = math.min(170, weatherMaxW)
+		local compassW = math.clamp(if centeredSafeW >= 180 then centeredSafeW else maxCap, 170, 280)
+		compassWrapper.Size = UDim2.fromOffset(compassW, COMPASS_H)
+		weatherPadding.PaddingLeft = UDim.new(0, 10)
+		weatherPadding.PaddingRight = UDim.new(0, 10)
+		weatherLine.TextSize = 11
+		weatherOrb.Size = UDim2.fromOffset(18, 18)
+	else
+		weatherMaxW = math.clamp(if centeredSafeW >= 230 then centeredSafeW else availSpan, 230, 540)
+		weatherMinW = 230
+		local compassW = math.clamp(if centeredSafeW >= 240 then centeredSafeW else availSpan, 240, COMPASS_W)
+		compassWrapper.Size = UDim2.fromOffset(compassW, COMPASS_H)
+		weatherPadding.PaddingLeft = UDim.new(0, 14)
+		weatherPadding.PaddingRight = UDim.new(0, 14)
+		weatherLine.TextSize = 12
+		weatherOrb.Size = UDim2.fromOffset(22, 22)
+	end
+
+	-- Shift center slightly into the safe corridor only if the centered pill would ever touch Stardust.
+	if centeredSafeW < weatherMaxW then
+		local safeMidX = leftSafeEdge + (virtualW - leftSafeEdge - rightSafeEdge) * 0.5
+		centerShiftX = math.round(safeMidX - virtualW * 0.5)
+	else
+		centerShiftX = 0
+	end
+
+	weatherSizeConstraint.MinSize = Vector2.new(weatherMinW, WEATHER_H)
+	weatherSizeConstraint.MaxSize = Vector2.new(weatherMaxW, WEATHER_H)
+	weatherLineConstraint.MaxSize = Vector2.new(math.max(110, weatherMaxW - 44), WEATHER_H)
+
+	formatWeatherPillText()
+	layoutTopStack(false)
+	task.defer(syncWeatherWrapperWidth)
+end
+
+do
+	local viewportConn: RBXScriptConnection? = nil
+	local function bindCameraViewport()
+		if viewportConn then
+			viewportConn:Disconnect()
+			viewportConn = nil
+		end
+		local camera = Workspace.CurrentCamera
+		if camera then
+			viewportConn = camera:GetPropertyChangedSignal("ViewportSize"):Connect(applyResponsiveLayout)
+		end
+		applyResponsiveLayout()
+	end
+	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCameraViewport)
+	hudScale:GetPropertyChangedSignal("Scale"):Connect(applyResponsiveLayout)
+	bindCameraViewport()
+end
 
 -- ============================================================================
 -- Boot

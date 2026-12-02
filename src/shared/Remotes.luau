@@ -68,6 +68,7 @@ local EventNames = table.freeze({
 	AfkRewardTick = "AfkRewardTick",
 	RitualStateChanged = "RitualStateChanged",
 	BadgeUnlocked = "BadgeUnlocked",
+	RequestMarkIntroSeen = "RequestMarkIntroSeen",
 })
 
 export type FunctionName =
@@ -127,6 +128,7 @@ export type EventName =
 	| "AfkRewardTick"
 	| "RitualStateChanged"
 	| "BadgeUnlocked"
+	| "RequestMarkIntroSeen"
 
 local function getRemotesFolder(timeoutSeconds: number?): Folder
 	local timeout = timeoutSeconds or DEFAULT_WAIT_TIMEOUT
@@ -219,6 +221,7 @@ local function getAllEvents(timeoutSeconds: number?): { [EventName]: RemoteEvent
 		AfkRewardTick = getRemoteEvent("AfkRewardTick", timeoutSeconds),
 		RitualStateChanged = getRemoteEvent("RitualStateChanged", timeoutSeconds),
 		BadgeUnlocked = getRemoteEvent("BadgeUnlocked", timeoutSeconds),
+		RequestMarkIntroSeen = getRemoteEvent("RequestMarkIntroSeen", timeoutSeconds),
 	}
 	return table.freeze(result)
 end

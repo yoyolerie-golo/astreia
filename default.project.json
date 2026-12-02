@@ -177,6 +177,9 @@
         },
         "BadgeUnlocked": {
           "$className": "RemoteEvent"
+        },
+        "RequestMarkIntroSeen": {
+          "$className": "RemoteEvent"
         }
       }
     },

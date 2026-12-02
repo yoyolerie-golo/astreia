@@ -13,6 +13,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
@@ -50,10 +51,20 @@ local AfkRewardTickEvent = Remotes.GetEvent("AfkRewardTick")
 -- Constants & State
 -- ============================================================================
 
-local BAR_W = 320
-local BAR_H = 44
+local COMPACT_BREAKPOINT = 900
+local BAR_W_DESKTOP = 320
+local BAR_H_DESKTOP = 44
+local BAR_W_COMPACT = 264
+local BAR_H_COMPACT = 40
+local TOUCH_LEFT_SAFE_PX = 165
+local TOUCH_RIGHT_SAFE_PX = 145
 local BOTTOM_OFFSET = -16
 local DEFAULT_SESSION_CAP = Config.AfkZone.MaxSessionStardustCap
+
+local currentBarW = BAR_W_DESKTOP
+local currentBarH = BAR_H_DESKTOP
+local centerOffsetX = 0
+local isCompact = false
 
 local afkActive = false
 local afkSeated = false
@@ -86,14 +97,14 @@ local canvas: Frame = create("Frame", {
 	BackgroundTransparency = 1,
 	Parent = screenGui,
 })
-UIUtil.attachAutoScale(canvas)
+local afkScale = UIUtil.attachAutoScale(canvas)
 
 local rootGroup: CanvasGroup = create("CanvasGroup", {
 	Name = "AfkRoot",
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(0.5, 1),
 	Position = UDim2.new(0.5, 0, 1, BOTTOM_OFFSET),
-	Size = UDim2.fromOffset(BAR_W, BAR_H),
+	Size = UDim2.fromOffset(BAR_W_DESKTOP, BAR_H_DESKTOP),
 	GroupTransparency = 1,
 	Visible = false,
 	ZIndex = 4,
@@ -136,7 +147,7 @@ create("Frame", {
 	}),
 })
 
-Icons.new(shell, "Stardust", {
+local afkIcon = Icons.new(shell, "Stardust", {
 	Name = "Icon",
 	AnchorPoint = Vector2.new(0, 0.5),
 	Position = UDim2.new(0, 10, 0.5, -1),
@@ -184,6 +195,7 @@ local sessionFill: Frame = create("Frame", {
 	}),
 })
 
+local multChipPadding: UIPadding = create("UIPadding", { PaddingLeft = UDim.new(0, 7), PaddingRight = UDim.new(0, 7) })
 local multChip: TextLabel = create("TextLabel", {
 	Name = "Multiplier",
 	BackgroundColor3 = D.CardBg,
@@ -201,7 +213,7 @@ local multChip: TextLabel = create("TextLabel", {
 }, {
 	create("UICorner", { CornerRadius = UDim.new(0, 6) }),
 	create("UIStroke", { Color = GOLD_BORDER, Thickness = 1, Transparency = 0.35 }),
-	create("UIPadding", { PaddingLeft = UDim.new(0, 7), PaddingRight = UDim.new(0, 7) }),
+	multChipPadding,
 })
 
 local leaveButton: TextButton = create("TextButton", {
@@ -236,12 +248,12 @@ local function spawnRewardPopup(amount: number)
 	if focusHidden or modalOpen or not afkActive then
 		return
 	end
-	local baseY = BOTTOM_OFFSET - BAR_H - 8
+	local baseY = BOTTOM_OFFSET - currentBarH - 8
 	local popup: TextLabel = create("TextLabel", {
 		Name = "AfkRewardPopup",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, baseY),
+		Position = UDim2.new(0.5, centerOffsetX, 1, baseY),
 		Size = UDim2.fromOffset(200, 24),
 		FontFace = DSF.TitleBold,
 		Text = string.format("+%s Stardust", UIUtil.formatNumber(amount)),
@@ -256,7 +268,7 @@ local function spawnRewardPopup(amount: number)
 
 	local riseDist = if Settings.reducedMotion() then -8 else -24
 	local rise = UIUtil.tween(popup, TweenInfo.new(1.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-		Position = UDim2.new(0.5, 0, 1, baseY + riseDist),
+		Position = UDim2.new(0.5, centerOffsetX, 1, baseY + riseDist),
 	})
 	task.delay(0.7, function()
 		if popup.Parent then
@@ -306,6 +318,68 @@ local function refreshTimerAndSession()
 end
 
 local shown = false
+local function applyResponsiveLayout()
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	local compact = viewport.X < COMPACT_BREAKPOINT
+	isCompact = compact
+
+	local scale = math.max(afkScale.Scale, 0.01)
+	if compact then
+		local maxSafeRealW = math.max(120, viewport.X - TOUCH_LEFT_SAFE_PX - TOUCH_RIGHT_SAFE_PX)
+		local maxSafeVirtualW = math.floor(maxSafeRealW / scale)
+		currentBarW = math.clamp(BAR_W_COMPACT, 210, math.max(210, math.min(BAR_W_COMPACT, maxSafeVirtualW)))
+		currentBarH = BAR_H_COMPACT
+
+		-- Center strictly inside the safe zone between bottom-left joystick (~165 px)
+		-- and bottom-right jump button (~145 px).
+		local safeCenterRealX = TOUCH_LEFT_SAFE_PX + (viewport.X - TOUCH_LEFT_SAFE_PX - TOUCH_RIGHT_SAFE_PX) * 0.5
+		centerOffsetX = math.round((safeCenterRealX - viewport.X * 0.5) / scale)
+
+		afkIcon.Position = UDim2.new(0, 8, 0.5, 0)
+		afkIcon.Size = UDim2.fromOffset(18, 18)
+		leaveButton.Position = UDim2.new(1, -7, 0.5, 0)
+		leaveButton.Size = UDim2.fromOffset(56, 26)
+		leaveButton.TextSize = 11
+		multChip.Position = UDim2.new(1, -67, 0.5, 0)
+		multChip.Size = UDim2.fromOffset(0, 20)
+		multChip.TextSize = 10
+		multChipPadding.PaddingLeft = UDim.new(0, 5)
+		multChipPadding.PaddingRight = UDim.new(0, 5)
+		local textW = math.max(80, currentBarW - 156)
+		timerLabel.Position = UDim2.fromOffset(30, 5)
+		timerLabel.Size = UDim2.fromOffset(textW, 16)
+		timerLabel.TextSize = 11
+		sessionTrack.Position = UDim2.fromOffset(30, 26)
+		sessionTrack.Size = UDim2.fromOffset(math.max(76, textW - 2), 4)
+	else
+		currentBarW = BAR_W_DESKTOP
+		currentBarH = BAR_H_DESKTOP
+		centerOffsetX = 0
+
+		afkIcon.Position = UDim2.new(0, 10, 0.5, -1)
+		afkIcon.Size = UDim2.fromOffset(20, 20)
+		leaveButton.Position = UDim2.new(1, -9, 0.5, 0)
+		leaveButton.Size = UDim2.fromOffset(64, 26)
+		leaveButton.TextSize = 11
+		multChip.Position = UDim2.new(1, -80, 0.5, 0)
+		multChip.Size = UDim2.fromOffset(0, 22)
+		multChip.TextSize = 11
+		multChipPadding.PaddingLeft = UDim.new(0, 7)
+		multChipPadding.PaddingRight = UDim.new(0, 7)
+		timerLabel.Position = UDim2.fromOffset(36, 7)
+		timerLabel.Size = UDim2.fromOffset(148, 17)
+		timerLabel.TextSize = 12
+		sessionTrack.Position = UDim2.fromOffset(36, 28)
+		sessionTrack.Size = UDim2.fromOffset(144, 4)
+	end
+
+	rootGroup.Size = UDim2.fromOffset(currentBarW, currentBarH)
+	if shown then
+		rootGroup.Position = UDim2.new(0.5, centerOffsetX, 1, BOTTOM_OFFSET)
+	end
+end
+
 local function updateVisibility(animate: boolean)
 	local shouldShow = afkActive and (not focusHidden) and (not modalOpen)
 	if shouldShow == shown then
@@ -320,20 +394,20 @@ local function updateVisibility(animate: boolean)
 		rootGroup.Visible = true
 		refreshTimerAndSession()
 		if animate and not Settings.reducedMotion() then
-			rootGroup.Position = UDim2.new(0.5, 0, 1, BOTTOM_OFFSET + 14)
+			rootGroup.Position = UDim2.new(0.5, centerOffsetX, 1, BOTTOM_OFFSET + 14)
 			rootGroup.GroupTransparency = 1
 			UIUtil.tween(rootGroup, Theme.Motion.Normal, {
-				Position = UDim2.new(0.5, 0, 1, BOTTOM_OFFSET),
+				Position = UDim2.new(0.5, centerOffsetX, 1, BOTTOM_OFFSET),
 				GroupTransparency = 0,
 			})
 		else
-			rootGroup.Position = UDim2.new(0.5, 0, 1, BOTTOM_OFFSET)
+			rootGroup.Position = UDim2.new(0.5, centerOffsetX, 1, BOTTOM_OFFSET)
 			rootGroup.GroupTransparency = 0
 		end
 	else
 		if animate and not Settings.reducedMotion() then
 			local outTween = UIUtil.tween(rootGroup, Theme.Motion.Normal, {
-				Position = UDim2.new(0.5, 0, 1, BOTTOM_OFFSET + 12),
+				Position = UDim2.new(0.5, centerOffsetX, 1, BOTTOM_OFFSET + 12),
 				GroupTransparency = 1,
 			})
 			outTween.Completed:Once(function()
@@ -489,6 +563,24 @@ do
 			updateVisibility(true)
 		end)
 	end
+end
+
+do
+	local viewportConn: RBXScriptConnection? = nil
+	local function bindCameraViewport()
+		if viewportConn then
+			viewportConn:Disconnect()
+			viewportConn = nil
+		end
+		local camera = Workspace.CurrentCamera
+		if camera then
+			viewportConn = camera:GetPropertyChangedSignal("ViewportSize"):Connect(applyResponsiveLayout)
+		end
+		applyResponsiveLayout()
+	end
+	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCameraViewport)
+	afkScale:GetPropertyChangedSignal("Scale"):Connect(applyResponsiveLayout)
+	bindCameraViewport()
 end
 
 readPlayerAttributes(false)

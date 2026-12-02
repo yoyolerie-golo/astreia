@@ -16,7 +16,7 @@ ReplicatedStorage
 │   ├── Config                     # ModuleScript (--!strict, table.freeze profond)
 │   └── Remotes                    # ModuleScript (--!strict, registre + getters typés)
 ├── AstreiaWorld                   # -> src/world/ (optionnel : Rojo 7.4+ "$path": { "optional": "src/world" })
-└── Remotes                        # Folder (33 RemoteFunctions + 21 RemoteEvents = 54 Remotes)
+└── Remotes                        # Folder (33 RemoteFunctions + 22 RemoteEvents = 55 Remotes)
     ├── [RemoteFunction] GetPlayerProfile
     ├── [RemoteFunction] GetWorldState
     ├── [RemoteFunction] RequestCatchStart
@@ -70,7 +70,8 @@ ReplicatedStorage
     ├── [RemoteEvent]    ForgeCompleted
     ├── [RemoteEvent]    AfkRewardTick
     ├── [RemoteEvent]    RitualStateChanged
-    └── [RemoteEvent]    BadgeUnlocked
+    ├── [RemoteEvent]    BadgeUnlocked
+    └── [RemoteEvent]    RequestMarkIntroSeen
 
 Workspace
 ├── FloatingIslands                # Folder (modèles d'îles créés dans Studio)
@@ -152,6 +153,10 @@ export type ApiResponse<T> = {
       GroupWelcomeClaimed: boolean?,                                -- true une fois le bonus de bienvenue Groupe Roblox (+500 Stardust) crédité (V3 Phase 8, optionnel)
       -- Champ ajouté en V4 Phase 10 (100 % rétrocompatible, optionnel) :
       Tutorial: Types.PlayerTutorialState?,                         -- { Steps: { [TutorialStepId]: boolean }, Completed: boolean, Skipped: boolean, RewardClaimed: boolean }
+      -- Champ ajouté en V5 Phase 13 (100 % rétrocompatible, optionnel) :
+      UnlockedBadges: { [Types.BadgeKey]: boolean }?,               -- badges Roblox débloqués par le joueur
+      -- Champ ajouté en V6 Phase 1 (100 % rétrocompatible, optionnel) :
+      IntroSeen: boolean?,                                          -- true une fois l'intro cinématique vue (migration douce : true si TotalStarsCaught > 0 ou TotalGachaRolls > 0)
   }
   ```
 - **Validation & Cooldown :** Attend jusqu'à 10 s que le DataStore termine le chargement au join ; retourne `ERR_PROFILE_NOT_LOADED` sinon. Cooldown : `1.0 s`.
@@ -1249,6 +1254,20 @@ Remotes.GetEvent("TutorialUpdated").OnClientEvent:Connect(function(payload: Type
 end)
 ```
 
+#### K4. `RequestMarkIntroSeen`
+- **Type :** `RemoteEvent`
+- **Direction :** `Client -> Server`
+- **Payload :** aucun (`nil`)
+- **Validation serveur & Idempotence :**
+  - Protégé par `SecurityGuard.CheckRateLimit(player, "RequestMarkIntroSeen", 5)`.
+  - Idempotent : si `profile.IntroSeen == true`, l'événement est ignoré silencieusement ; sinon le serveur appelle `MutateProfile(player, "IntroSeen", ...)` pour persister `profile.IntroSeen = true`, réplique l'attribut `Player.IntroSeen = true` et émet `ProfileUpdated` (`reason = "IntroSeen"`).
+  - Migration douce des profils existants (sans champ `IntroSeen`) : initialisé automatiquement à `true` si `profile.Stats.TotalStarsCaught > 0` ou `profile.Stats.TotalGachaRolls > 0`, sinon `false`.
+  - En Studio, `/testv3 tutorial` réinitialise également `profile.IntroSeen = false` (et l'attribut `Player.IntroSeen = false`) afin de permettre de retester l'intro cinématique avec le tutoriel.
+- **Exemple client :**
+```luau
+Remotes.GetEvent("RequestMarkIntroSeen"):FireServer()
+```
+
 ---
 
 ### Domaine L — Forge Stellaire & Zone AFK (V5 Phase 12)
@@ -1516,6 +1535,7 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
   - *(Trading & Groupe Roblox — V3 Phase 8)* `GroupLuckMultiplier: number` — multiplicateur de chance Groupe (`1.10` si membre, `1.0` sinon)
   - *(Tutoriel d'Onboarding — V4 Phase 10)* `TutorialCompleted: boolean` — `true` lorsque le tutoriel 3 étapes est terminé ou passé
   - *(Tutoriel d'Onboarding — V4 Phase 10)* `TutorialCurrentStep: number` — étape courante du tutoriel (`1..3`, ou `4` si terminé/passé)
+  - *(Intro Cinématique — V6 Phase 1)* `IntroSeen: boolean` — `true` lorsque le joueur a déjà vu l'intro cinématique (ou a été migré depuis un profil existant ayant déjà capturé/tiré)
   - *(Zone AFK Feu du Crépuscule — V5 Phase 12)* `AfkZoneActive: boolean`, `AfkZoneSeated: boolean`, `AfkZoneMinutes: number`, `AfkZoneMultiplier: number`, `AfkZoneNextTickAt: number`, `AfkZoneSessionEarned: number`, `AfkZoneCapReached: boolean`, `AfkZoneVipBonus: boolean`
 - Sur `Workspace` *(météo live, file d'attente & Semaine de Lancement)* :
   - `CurrentWeather: Types.WeatherId`, `WeatherStartedAt: number`, `WeatherEndsAt: number`

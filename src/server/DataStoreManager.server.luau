@@ -87,6 +87,7 @@ local ProfileUpdatedEvent = Remotes.GetEvent("ProfileUpdated")
 local PlayerAuraChangedEvent = Remotes.GetEvent("PlayerAuraChanged")
 local PlayerTitleChangedEvent = Remotes.GetEvent("PlayerTitleChanged")
 local PlayerCompanionChangedEvent = Remotes.GetEvent("PlayerCompanionChanged")
+local RequestMarkIntroSeenEvent = Remotes.GetEvent("RequestMarkIntroSeen")
 
 -- ============================================================================
 -- State
@@ -240,6 +241,7 @@ local function createDefaultProfile(): Types.PlayerProfile
 			RewardClaimed = false,
 		},
 		UnlockedBadges = {},
+		IntroSeen = false,
 	}
 end
 
@@ -620,6 +622,13 @@ local function sanitizeProfile(rawData: any): Types.PlayerProfile
 	end
 	profile.UnlockedBadges = unlockedBadges
 
+	-- V6 Phase 1: IntroSeen (optional boolean with gentle migration for existing players)
+	if type(raw.IntroSeen) == "boolean" then
+		profile.IntroSeen = raw.IntroSeen == true
+	else
+		profile.IntroSeen = (profile.Stats.TotalStarsCaught > 0 or profile.Stats.TotalGachaRolls > 0)
+	end
+
 	return profile
 end
 
@@ -837,6 +846,7 @@ local function syncPlayerAttributes(player: Player, profile: Types.PlayerProfile
 	end
 	player:SetAttribute("TutorialCompleted", tutorialDone)
 	player:SetAttribute("TutorialCurrentStep", tutorialStep)
+	player:SetAttribute("IntroSeen", profile.IntroSeen == true)
 
 	local social = Services.GetOptional("SocialManager") :: ServerTypes.SocialManagerApi?
 	if social then
@@ -1661,3 +1671,22 @@ RequestToggleStarLockRemote.OnServerInvoke = function(player: Player, payload: a
 		locked = locked,
 	})
 end
+
+RequestMarkIntroSeenEvent.OnServerEvent:Connect(function(player: Player)
+	if not SecurityGuard.CheckRateLimit(player, "RequestMarkIntroSeen", 5) then
+		return
+	end
+
+	local profile = getProfile(player)
+	if not profile or profile.IntroSeen == true then
+		return
+	end
+
+	mutateProfile(player, "IntroSeen", function(p: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
+		if p.IntroSeen then
+			return false, nil, nil
+		end
+		p.IntroSeen = true
+		return true, nil, nil
+	end)
+end)

@@ -41,20 +41,31 @@ local compassTrack = canvas:WaitForChild("Compass"):WaitForChild("Face"):WaitFor
 ClientState.Start()
 
 local STREAK_DAYS = 7
-local ROW2_Y = Theme.EDGE_MARGIN + 48 + 8 -- 72 (aligned with Quests pill)
-local QUEST_OFFSET_X = Theme.EDGE_MARGIN + 122 + 6 -- 144 (right edge 244 matches Row 1)
-local CARD_W = 100
-local CARD_H = 34
+local COMPACT_BREAKPOINT = 900
+local ROW2_Y_DESKTOP = Theme.EDGE_MARGIN + 48 + 8 -- 72 (aligned with Quests pill)
+local ROW2_Y_COMPACT = Theme.EDGE_MARGIN + 48 + 6 -- 70 (tighter top-left quadrant on compact)
+local QUEST_OFFSET_X_DESKTOP = Theme.EDGE_MARGIN + 122 + 6 -- 144 (right edge 244 matches Row 1)
+local QUEST_OFFSET_X_COMPACT = Theme.EDGE_MARGIN + 116 + 6 -- 138 (right edge 234 fits under Row 1)
+local CARD_W_DESKTOP = 100
+local CARD_W_COMPACT = 96
+local CARD_H_DESKTOP = 34
+local CARD_H_COMPACT = 32
+
+local isCompact = false
+local currentRow2Y = ROW2_Y_DESKTOP
+local currentQuestOffsetX = QUEST_OFFSET_X_DESKTOP
+local currentCardW = CARD_W_DESKTOP
+local currentCardH = CARD_H_DESKTOP
 
 local focusActive = UIBus.IsFocused()
 local modalOpen = false
 
 -- ============================================================================
--- Compact Chest Button (100x34)
+-- Compact Chest Button (100x34 desktop / 96x32 compact)
 -- ============================================================================
 
 local function resolvedCardX(): number
-	return if playerGui:GetAttribute("AstreiaQuestPillVisible") == true then QUEST_OFFSET_X else Theme.EDGE_MARGIN
+	return if playerGui:GetAttribute("AstreiaQuestPillVisible") == true then currentQuestOffsetX else Theme.EDGE_MARGIN
 end
 
 local card: TextButton = create("TextButton", {
@@ -63,8 +74,8 @@ local card: TextButton = create("TextButton", {
 	BackgroundTransparency = 0.16,
 	Text = "",
 	AutoButtonColor = false,
-	Position = UDim2.fromOffset(resolvedCardX(), ROW2_Y),
-	Size = UDim2.fromOffset(CARD_W, CARD_H),
+	Position = UDim2.fromOffset(resolvedCardX(), currentRow2Y),
+	Size = UDim2.fromOffset(currentCardW, currentCardH),
 	Visible = false,
 	ZIndex = 6,
 	Parent = canvas,
@@ -152,7 +163,7 @@ local tooltip: Frame = create("Frame", {
 	Name = "DailyChestTooltip",
 	BackgroundColor3 = NIGHT_BG,
 	BackgroundTransparency = 0.08,
-	Position = UDim2.fromOffset(resolvedCardX(), ROW2_Y + CARD_H + 6),
+	Position = UDim2.fromOffset(resolvedCardX(), currentRow2Y + currentCardH + 6),
 	Size = UDim2.fromOffset(196, 0),
 	AutomaticSize = Enum.AutomaticSize.Y,
 	Visible = false,
@@ -204,8 +215,55 @@ local tipBody: TextLabel = create("TextLabel", {
 
 local function syncCardPosition()
 	local x = resolvedCardX()
-	card.Position = UDim2.fromOffset(x, ROW2_Y)
-	tooltip.Position = UDim2.fromOffset(x, ROW2_Y + CARD_H + 6)
+	card.Position = UDim2.fromOffset(x, currentRow2Y)
+	card.Size = UDim2.fromOffset(currentCardW, currentCardH)
+	tooltip.Position = UDim2.fromOffset(x, currentRow2Y + currentCardH + 5)
+	tooltip.Size = UDim2.fromOffset(if isCompact then 184 else 196, 0)
+end
+
+local function applyResponsiveLayout()
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	local compact = viewport.X < COMPACT_BREAKPOINT
+	isCompact = compact
+
+	if compact then
+		currentRow2Y = ROW2_Y_COMPACT
+		currentQuestOffsetX = QUEST_OFFSET_X_COMPACT
+		currentCardW = CARD_W_COMPACT
+		currentCardH = CARD_H_COMPACT
+		icon.Position = UDim2.new(0, 6, 0.5, -1)
+		icon.Size = UDim2.fromOffset(18, 18)
+		label.Position = UDim2.fromOffset(28, 3)
+		label.Size = UDim2.new(1, -34, 0, 18)
+	else
+		currentRow2Y = ROW2_Y_DESKTOP
+		currentQuestOffsetX = QUEST_OFFSET_X_DESKTOP
+		currentCardW = CARD_W_DESKTOP
+		currentCardH = CARD_H_DESKTOP
+		icon.Position = UDim2.new(0, 7, 0.5, -1)
+		icon.Size = UDim2.fromOffset(20, 20)
+		label.Position = UDim2.fromOffset(31, 4)
+		label.Size = UDim2.new(1, -37, 0, 18)
+	end
+	syncCardPosition()
+end
+
+do
+	local viewportConn: RBXScriptConnection? = nil
+	local function bindCameraViewport()
+		if viewportConn then
+			viewportConn:Disconnect()
+			viewportConn = nil
+		end
+		local camera = Workspace.CurrentCamera
+		if camera then
+			viewportConn = camera:GetPropertyChangedSignal("ViewportSize"):Connect(applyResponsiveLayout)
+		end
+		applyResponsiveLayout()
+	end
+	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCameraViewport)
+	bindCameraViewport()
 end
 
 playerGui:GetAttributeChangedSignal("AstreiaQuestPillVisible"):Connect(syncCardPosition)

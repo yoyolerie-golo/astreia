@@ -12,6 +12,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config")) :: any
@@ -43,12 +44,18 @@ local isTouchOnly = UserInputService.TouchEnabled and not UserInputService.Keybo
 
 ClientState.Start()
 
+local COMPACT_BREAKPOINT = 900
 local STRIP_W_DESKTOP = 524
-local STRIP_W_COMPACT = 388
 local STRIP_H = 56
 local BASE_BOTTOM_Y = -16
-local AFK_CLEARANCE_Y = -70 -- above 44px AfkZoneHUD + 10px gap
+local AFK_CLEARANCE_Y_DESKTOP = -70 -- above 44px AfkZoneHUD + 10px gap
+local AFK_CLEARANCE_Y_COMPACT = -66 -- above 40px AfkZoneHUD + 10px gap
+local TOUCH_LEFT_SAFE_PX = 165
+local TOUCH_RIGHT_SAFE_PX = 145
 local CONFIRM_SECONDS = 3
+
+local isCompact = false
+local centerOffsetX = 0
 
 local SHORT: { [string]: string } = {
 	FirstCatch = "Capture ta première étoile",
@@ -87,7 +94,10 @@ local canvas: Frame = create("Frame", {
 local canvasScale = UIUtil.attachAutoScale(canvas)
 
 local function targetBottomY(): number
-	return if player:GetAttribute("AfkZoneActive") == true then AFK_CLEARANCE_Y else BASE_BOTTOM_Y
+	if player:GetAttribute("AfkZoneActive") == true then
+		return if isCompact then AFK_CLEARANCE_Y_COMPACT else AFK_CLEARANCE_Y_DESKTOP
+	end
+	return BASE_BOTTOM_Y
 end
 
 local holder: CanvasGroup = create("CanvasGroup", {
@@ -139,6 +149,12 @@ create("Frame", {
 })
 
 -- Left: compact 3-step indicator row
+local stepsLayout: UIListLayout = create("UIListLayout", {
+	FillDirection = Enum.FillDirection.Horizontal,
+	VerticalAlignment = Enum.VerticalAlignment.Center,
+	Padding = UDim.new(0, 4),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+})
 local stepsRow: Frame = create("Frame", {
 	Name = "StepsRow",
 	BackgroundTransparency = 1,
@@ -148,12 +164,7 @@ local stepsRow: Frame = create("Frame", {
 	ZIndex = 8,
 	Parent = strip,
 }, {
-	create("UIListLayout", {
-		FillDirection = Enum.FillDirection.Horizontal,
-		VerticalAlignment = Enum.VerticalAlignment.Center,
-		Padding = UDim.new(0, 4),
-		SortOrder = Enum.SortOrder.LayoutOrder,
-	}),
+	stepsLayout,
 })
 
 type StepView = {
@@ -164,10 +175,11 @@ type StepView = {
 	check: ImageLabel,
 }
 local views: { StepView } = {}
+local connectors: { Frame } = {}
 
 for i, step in ipairs(steps) do
 	if i > 1 then
-		create("Frame", {
+		local connBar: Frame = create("Frame", {
 			Name = "Connector" .. i,
 			BackgroundColor3 = GOLD_BORDER,
 			BackgroundTransparency = 0.45,
@@ -177,6 +189,7 @@ for i, step in ipairs(steps) do
 			ZIndex = 8,
 			Parent = stepsRow,
 		})
+		table.insert(connectors, connBar)
 	end
 
 	local badge: TextLabel = create("TextLabel", {
@@ -292,7 +305,7 @@ local rewardRow: Frame = create("Frame", {
 	}),
 })
 
-Icons.new(rewardRow, "Stardust", {
+local rewardIcon = Icons.new(rewardRow, "Stardust", {
 	Size = UDim2.fromOffset(15, 15),
 	LayoutOrder = 1,
 	ZIndex = 9,
@@ -359,15 +372,94 @@ local function stepInfoFor(stepId: string?): (string, string)
 end
 
 local function layoutStrip()
+	local camera = Workspace.CurrentCamera
+	local viewportWidth = if camera and camera.ViewportSize.X > 0
+		then camera.ViewportSize.X
+		else math.max(screenGui.AbsoluteSize.X, 1280)
 	local scale = math.max(canvasScale.Scale, 0.01)
-	local virtualW = screenGui.AbsoluteSize.X / scale
-	local compact = isTouchOnly or virtualW < 820
-	local width = if compact then STRIP_W_COMPACT else STRIP_W_DESKTOP
+	local compact = viewportWidth < COMPACT_BREAKPOINT
+	isCompact = compact
+
+	local width: number
+	if compact then
+		-- Dynamically capped to [260, 360] with 310 px reserved for joystick (165) + jump button (145)
+		width = math.clamp(math.floor(viewportWidth - 310), 260, 360)
+		local safeCenterRealX = TOUCH_LEFT_SAFE_PX + (viewportWidth - TOUCH_LEFT_SAFE_PX - TOUCH_RIGHT_SAFE_PX) * 0.5
+		centerOffsetX = math.round((safeCenterRealX - viewportWidth * 0.5) / scale)
+
+		local tight = width < 310
+		local badgeSz = if tight then 18 else 20
+		local checkSz = if tight then 12 else 14
+		local connW = if tight then 4 else 6
+		local stepGap = if tight then 2 else 3
+		local stepsW = if tight then 68 else 82
+		local rightW = if tight then 62 else 70
+		local edgePad = if tight then 8 else 10
+
+		stepsRow.Position = UDim2.new(0, edgePad, 0.5, 0)
+		stepsRow.Size = UDim2.fromOffset(stepsW, 24)
+		stepsLayout.Padding = UDim.new(0, stepGap)
+		for _, v in ipairs(views) do
+			v.badge.Size = UDim2.fromOffset(badgeSz, badgeSz)
+			v.badge.TextSize = if tight then 10 else 11
+			v.check.Size = UDim2.fromOffset(checkSz, checkSz)
+		end
+		for _, connBar in ipairs(connectors) do
+			connBar.Size = UDim2.fromOffset(connW, 2)
+		end
+
+		rightColumn.Position = UDim2.new(1, -edgePad, 0.5, 0)
+		rightColumn.Size = UDim2.fromOffset(rightW, 36)
+		rewardRow.Size = UDim2.fromOffset(rightW, 16)
+		skipButton.Size = UDim2.fromOffset(rightW, 18)
+		rewardIcon.Size = UDim2.fromOffset(if tight then 12 else 13, if tight then 12 else 13)
+		rewardLabel.TextSize = 11
+		skipButton.TextSize = 10
+
+		local centerLeft = edgePad + stepsW + 6
+		local centerRight = edgePad + rightW + 6
+		centerColumn.Position = UDim2.fromOffset(centerLeft, 9)
+		centerColumn.Size = UDim2.new(1, -(centerLeft + centerRight), 1, -18)
+		stepTitle.TextSize = if tight then 11 else 12
+		stepHint.TextSize = 10
+	else
+		width = STRIP_W_DESKTOP
+		centerOffsetX = 0
+
+		stepsRow.Position = UDim2.new(0, 14, 0.5, 0)
+		stepsRow.Size = UDim2.fromOffset(102, 28)
+		stepsLayout.Padding = UDim.new(0, 4)
+		for _, v in ipairs(views) do
+			v.badge.Size = UDim2.fromOffset(24, 24)
+			v.badge.TextSize = 12
+			v.check.Size = UDim2.fromOffset(16, 16)
+		end
+		for _, connBar in ipairs(connectors) do
+			connBar.Size = UDim2.fromOffset(10, 2)
+		end
+
+		rightColumn.Position = UDim2.new(1, -14, 0.5, 0)
+		rightColumn.Size = UDim2.fromOffset(88, 38)
+		rewardRow.Size = UDim2.fromOffset(88, 18)
+		skipButton.Size = UDim2.fromOffset(88, 18)
+		rewardIcon.Size = UDim2.fromOffset(15, 15)
+		rewardLabel.TextSize = 12
+		skipButton.TextSize = 11
+
+		centerColumn.Position = UDim2.fromOffset(124, 9)
+		centerColumn.Size = UDim2.new(1, -228, 1, -18)
+		stepTitle.TextSize = 13
+		stepHint.TextSize = 11
+	end
+
 	holder.Size = UDim2.fromOffset(width, STRIP_H)
+	if visible then
+		holder.Position = UDim2.new(0.5, centerOffsetX, 1, targetBottomY())
+	end
 end
 
 local function syncVerticalPosition(animate: boolean)
-	local pos = UDim2.new(0.5, 0, 1, targetBottomY())
+	local pos = UDim2.new(0.5, centerOffsetX, 1, targetBottomY())
 	if animate and visible and not Settings.reducedMotion() then
 		UIUtil.tween(holder, Theme.Motion.Normal, { Position = pos })
 	else
@@ -406,13 +498,13 @@ local function setVisible(show: boolean)
 	if show then
 		screenGui.Enabled = true
 		if Settings.reducedMotion() then
-			holder.Position = UDim2.new(0.5, 0, 1, y)
+			holder.Position = UDim2.new(0.5, centerOffsetX, 1, y)
 			holder.GroupTransparency = 0
 		else
-			holder.Position = UDim2.new(0.5, 0, 1, y + 18)
+			holder.Position = UDim2.new(0.5, centerOffsetX, 1, y + 18)
 			holder.GroupTransparency = 1
 			UIUtil.tween(holder, Theme.Motion.Normal, {
-				Position = UDim2.new(0.5, 0, 1, y),
+				Position = UDim2.new(0.5, centerOffsetX, 1, y),
 				GroupTransparency = 0,
 			})
 		end
@@ -422,7 +514,7 @@ local function setVisible(show: boolean)
 			screenGui.Enabled = false
 		else
 			local t = UIUtil.tween(holder, Theme.Motion.Normal, {
-				Position = UDim2.new(0.5, 0, 1, y + 18),
+				Position = UDim2.new(0.5, centerOffsetX, 1, y + 18),
 				GroupTransparency = 1,
 			})
 			t.Completed:Once(function()
@@ -443,6 +535,23 @@ player:GetAttributeChangedSignal("AfkZoneActive"):Connect(function()
 end)
 screenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutStrip)
 canvasScale:GetPropertyChangedSignal("Scale"):Connect(layoutStrip)
+
+do
+	local viewportConn: RBXScriptConnection? = nil
+	local function bindCameraViewport()
+		if viewportConn then
+			viewportConn:Disconnect()
+			viewportConn = nil
+		end
+		local camera = Workspace.CurrentCamera
+		if camera then
+			viewportConn = camera:GetPropertyChangedSignal("ViewportSize"):Connect(layoutStrip)
+		end
+		layoutStrip()
+	end
+	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCameraViewport)
+	bindCameraViewport()
+end
 
 local function burstOn(target: GuiObject)
 	if Settings.reducedMotion() then

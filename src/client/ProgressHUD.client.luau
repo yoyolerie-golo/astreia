@@ -40,11 +40,27 @@ local compassTrack = canvas:WaitForChild("Compass"):WaitForChild("Face"):WaitFor
 
 ClientState.Start()
 
-local ROW2_Y = Theme.EDGE_MARGIN + 48 + 8 -- 72 (directly under 188x48 Stardust block)
-local QUEST_W = 122
-local QUEST_H = 34
-local BUFF_ROW_BASE_Y = ROW2_Y + QUEST_H + 6 -- 112
-local BUFF_H = 26
+local COMPACT_BREAKPOINT = 900
+local ROW2_Y_DESKTOP = Theme.EDGE_MARGIN + 48 + 8 -- 72 (directly under 188x48 Stardust block)
+local ROW2_Y_COMPACT = Theme.EDGE_MARGIN + 48 + 6 -- 70 (tighter top-left quadrant on compact)
+local QUEST_W_DESKTOP = 122
+local QUEST_W_COMPACT = 116
+local QUEST_H_DESKTOP = 34
+local QUEST_H_COMPACT = 32
+local BUFF_H_DESKTOP = 26
+local BUFF_H_COMPACT = 24
+local DRAWER_W_DESKTOP = 228
+local DRAWER_W_COMPACT = 218
+local DRAWER_MAX_H_DESKTOP = 220
+local DRAWER_MAX_H_COMPACT = 116 -- strictly <= 120 px with scroll, clear of bottom-left joystick
+
+local isCompact = false
+local currentRow2Y = ROW2_Y_DESKTOP
+local currentQuestW = QUEST_W_DESKTOP
+local currentQuestH = QUEST_H_DESKTOP
+local currentBuffBaseY = ROW2_Y_DESKTOP + QUEST_H_DESKTOP + 6 -- 112
+local currentBuffH = BUFF_H_DESKTOP
+local questRowCount = 0
 
 local focusActive = UIBus.IsFocused()
 local modalOpen = false
@@ -52,7 +68,7 @@ local drawerExpanded = false
 local hasQuestData = false
 
 -- ============================================================================
--- 1. Compact Collapsible Quests Pill (122x34) + Mini-Drawer
+-- 1. Compact Collapsible Quests Pill (122x34 desktop / 116x32 compact) + Mini-Drawer
 -- ============================================================================
 
 local trackerButton: TextButton = create("TextButton", {
@@ -61,8 +77,8 @@ local trackerButton: TextButton = create("TextButton", {
 	BackgroundTransparency = 0.16,
 	Text = "",
 	AutoButtonColor = false,
-	Position = UDim2.fromOffset(Theme.EDGE_MARGIN, ROW2_Y),
-	Size = UDim2.fromOffset(QUEST_W, QUEST_H),
+	Position = UDim2.fromOffset(Theme.EDGE_MARGIN, currentRow2Y),
+	Size = UDim2.fromOffset(currentQuestW, currentQuestH),
 	Visible = false,
 	ZIndex = 6,
 	Parent = canvas,
@@ -79,7 +95,7 @@ local trackerStroke: UIStroke = create("UIStroke", {
 	Parent = trackerButton,
 })
 
-Icons.new(trackerButton, "Quests", {
+local trackerIcon = Icons.new(trackerButton, "Quests", {
 	Name = "QuestIcon",
 	AnchorPoint = Vector2.new(0, 0.5),
 	Position = UDim2.new(0, 7, 0.5, -1),
@@ -170,16 +186,16 @@ local claimDot: Frame = create("Frame", {
 	create("UIStroke", { Color = NIGHT_BG, Thickness = 1.5 }),
 })
 
--- Optional collapsible mini-drawer showing individual quest progress
+-- Optional collapsible mini-drawer with capped max height + scroll (never overlaps joystick)
 local questDrawer: Frame = create("Frame", {
 	Name = "QuestMiniDrawer",
 	BackgroundColor3 = NIGHT_BG,
 	BackgroundTransparency = 0.12,
-	Position = UDim2.fromOffset(Theme.EDGE_MARGIN, ROW2_Y + QUEST_H + 5),
-	Size = UDim2.fromOffset(228, 0),
-	AutomaticSize = Enum.AutomaticSize.Y,
+	Position = UDim2.fromOffset(Theme.EDGE_MARGIN, currentRow2Y + currentQuestH + 5),
+	Size = UDim2.fromOffset(DRAWER_W_DESKTOP, 0),
+	ClipsDescendants = true,
 	Visible = false,
-	ZIndex = 15,
+	ZIndex = 20,
 	Parent = canvas,
 }, {
 	create("UICorner", { CornerRadius = UDim.new(0, 8) }),
@@ -189,6 +205,23 @@ local questDrawer: Frame = create("Frame", {
 		Transparency = 0.25,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 	}),
+})
+
+local questDrawerScroll: ScrollingFrame = create("ScrollingFrame", {
+	Name = "QuestScroll",
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	Size = UDim2.fromScale(1, 1),
+	CanvasSize = UDim2.fromOffset(0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ScrollBarThickness = 3,
+	ScrollBarImageColor3 = GOLD_BORDER,
+	ScrollBarImageTransparency = 0.25,
+	ScrollingDirection = Enum.ScrollingDirection.Y,
+	ScrollingEnabled = false,
+	ZIndex = 21,
+	Parent = questDrawer,
+}, {
 	create("UIPadding", {
 		PaddingLeft = UDim.new(0, 10),
 		PaddingRight = UDim.new(0, 10),
@@ -203,14 +236,15 @@ local questDrawer: Frame = create("Frame", {
 })
 
 -- ============================================================================
--- 2. Single Horizontal Row of Mini-Buff Badges (Height = 26 px) + Hover Tooltip
+-- 2. Single Horizontal Row of Mini-Buff Badges (Height = 26/24 px) + Hover Tooltip
 -- ============================================================================
 
 local buffBar: Frame = create("Frame", {
 	Name = "BuffBar",
 	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(Theme.EDGE_MARGIN, BUFF_ROW_BASE_Y),
-	Size = UDim2.fromOffset(420, BUFF_H),
+	Position = UDim2.fromOffset(Theme.EDGE_MARGIN, currentBuffBaseY),
+	Size = UDim2.fromOffset(420, currentBuffH),
+	ClipsDescendants = true,
 	ZIndex = 6,
 	Parent = canvas,
 }, {
@@ -229,7 +263,7 @@ local buffTooltip: Frame = create("Frame", {
 	Name = "BuffTooltip",
 	BackgroundColor3 = NIGHT_BG,
 	BackgroundTransparency = 0.08,
-	Position = UDim2.fromOffset(Theme.EDGE_MARGIN, BUFF_ROW_BASE_Y + BUFF_H + 6),
+	Position = UDim2.fromOffset(Theme.EDGE_MARGIN, currentBuffBaseY + currentBuffH + 6),
 	Size = UDim2.fromOffset(230, 0),
 	AutomaticSize = Enum.AutomaticSize.Y,
 	Visible = false,
@@ -296,17 +330,34 @@ type BuffBadgeEntry = {
 local buffEntries: { BuffBadgeEntry } = {}
 local hoveredBuffId: string? = nil
 
+local function updateQuestDrawerSize()
+	local count = math.max(1, questRowCount)
+	local naturalH = 14 + count * 18 + math.max(0, count - 1) * 5
+	local maxH = if isCompact then DRAWER_MAX_H_COMPACT else DRAWER_MAX_H_DESKTOP
+	local drawerW = if isCompact then DRAWER_W_COMPACT else DRAWER_W_DESKTOP
+	local clampedH = math.min(naturalH, maxH)
+	local needsScroll = naturalH > maxH
+
+	questDrawer.Position = UDim2.fromOffset(Theme.EDGE_MARGIN, currentRow2Y + currentQuestH + 5)
+	questDrawer.Size = UDim2.fromOffset(drawerW, clampedH)
+	questDrawerScroll.ScrollingEnabled = needsScroll
+	questDrawerScroll.ScrollBarThickness = if needsScroll then 3 else 0
+end
+
 local function updateBuffRowPosition()
 	local extraY = 0
-	if questDrawer.Visible then
+	-- On compact screens (< 900), keep the horizontal buff row locked strictly inside
+	-- the top-left quadrant (Y <= 148 px); questDrawer overlays neatly at ZIndex 20.
+	if (not isCompact) and questDrawer.Visible then
 		local drawerH = math.max(questDrawer.AbsoluteSize.Y, 0)
 		local uiScale = canvas:FindFirstChildOfClass("UIScale")
 		local scale = if uiScale and uiScale.Scale > 0.01 then uiScale.Scale else 1
 		extraY = math.round(drawerH / scale) + 8
 	end
-	local rowY = BUFF_ROW_BASE_Y + extraY
+	local rowY = currentBuffBaseY + extraY
 	buffBar.Position = UDim2.fromOffset(Theme.EDGE_MARGIN, rowY)
-	buffTooltip.Position = UDim2.fromOffset(Theme.EDGE_MARGIN, rowY + BUFF_H + 6)
+	buffBar.Size = UDim2.fromOffset(if isCompact then 284 else 420, currentBuffH)
+	buffTooltip.Position = UDim2.fromOffset(Theme.EDGE_MARGIN, rowY + currentBuffH + 5)
 end
 
 questDrawer:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateBuffRowPosition)
@@ -344,7 +395,7 @@ local function makeBuffBadge(
 		Text = "",
 		AutoButtonColor = false,
 		AutomaticSize = Enum.AutomaticSize.X,
-		Size = UDim2.fromOffset(0, BUFF_H),
+		Size = UDim2.fromOffset(0, currentBuffH),
 		LayoutOrder = order,
 		ZIndex = 7,
 		Parent = buffBar,
@@ -357,8 +408,8 @@ local function makeBuffBadge(
 			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 		}),
 		create("UIPadding", {
-			PaddingLeft = UDim.new(0, 6),
-			PaddingRight = UDim.new(0, 7),
+			PaddingLeft = UDim.new(0, if isCompact then 5 else 6),
+			PaddingRight = UDim.new(0, if isCompact then 6 else 7),
 		}),
 		create("UIListLayout", {
 			FillDirection = Enum.FillDirection.Horizontal,
@@ -368,9 +419,10 @@ local function makeBuffBadge(
 		}),
 	})
 
+	local iconSz = if isCompact then 14 else 15
 	Icons.new(btn, iconKey, {
 		Name = "Icon",
-		Size = UDim2.fromOffset(15, 15),
+		Size = UDim2.fromOffset(iconSz, iconSz),
 		LayoutOrder = 1,
 		ZIndex = 8,
 	})
@@ -379,11 +431,11 @@ local function makeBuffBadge(
 		Name = "Value",
 		BackgroundTransparency = 1,
 		AutomaticSize = Enum.AutomaticSize.X,
-		Size = UDim2.fromOffset(0, BUFF_H),
+		Size = UDim2.fromOffset(0, currentBuffH),
 		FontFace = DSF.BodyBold,
 		Text = shortText,
 		TextColor3 = IVORY_TEXT,
-		TextSize = 11,
+		TextSize = if isCompact then 10 else 11,
 		LayoutOrder = 2,
 		ZIndex = 8,
 		Parent = btn,
@@ -440,15 +492,18 @@ local function dailyQuests(): any
 end
 
 local function rebuildQuestDrawer(state: any?)
-	for _, child in ipairs(questDrawer:GetChildren()) do
+	for _, child in ipairs(questDrawerScroll:GetChildren()) do
 		if child:IsA("GuiObject") then
 			child:Destroy()
 		end
 	end
+	questRowCount = 0
 	if not state or type(state.Quests) ~= "table" then
+		updateQuestDrawerSize()
 		return
 	end
 	for i, q in ipairs(state.Quests) do
+		questRowCount += 1
 		local prog = math.floor(q.Progress or 0)
 		local target = math.max(1, math.floor(q.Target or 1))
 		local complete = prog >= target
@@ -457,8 +512,8 @@ local function rebuildQuestDrawer(state: any?)
 			BackgroundTransparency = 1,
 			Size = UDim2.new(1, 0, 0, 18),
 			LayoutOrder = i,
-			ZIndex = 16,
-			Parent = questDrawer,
+			ZIndex = 22,
+			Parent = questDrawerScroll,
 		})
 		create("TextLabel", {
 			BackgroundTransparency = 1,
@@ -469,7 +524,7 @@ local function rebuildQuestDrawer(state: any?)
 			TextSize = 11,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			TextXAlignment = Enum.TextXAlignment.Left,
-			ZIndex = 16,
+			ZIndex = 22,
 			Parent = rowFrame,
 		})
 		create("TextLabel", {
@@ -482,10 +537,11 @@ local function rebuildQuestDrawer(state: any?)
 			TextColor3 = if complete then D.GoldBright else D.Secondary,
 			TextSize = 11,
 			TextXAlignment = Enum.TextXAlignment.Right,
-			ZIndex = 16,
+			ZIndex = 22,
 			Parent = rowFrame,
 		})
 	end
+	updateQuestDrawerSize()
 end
 
 local function updateVisibility()
@@ -988,6 +1044,74 @@ UIUtil.bindButton(trackerButton, function()
 	highlightUntil = os.clock() + 6
 	Toast.show("Le Tableau des Vœux est au Sanctuaire : suis le parchemin sur la boussole.", "Info", 3.5)
 end)
+
+local function applyResponsiveLayout()
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	local compact = viewport.X < COMPACT_BREAKPOINT
+	isCompact = compact
+
+	if compact then
+		currentRow2Y = ROW2_Y_COMPACT
+		currentQuestW = QUEST_W_COMPACT
+		currentQuestH = QUEST_H_COMPACT
+		currentBuffBaseY = ROW2_Y_COMPACT + QUEST_H_COMPACT + 5 -- 107 (bottom 131 <= 148 px)
+		currentBuffH = BUFF_H_COMPACT
+
+		trackerIcon.Position = UDim2.new(0, 6, 0.5, -1)
+		trackerIcon.Size = UDim2.fromOffset(16, 16)
+		trackerTitle.Position = UDim2.fromOffset(25, 3)
+		trackerTitle.Size = UDim2.fromOffset(42, 18)
+		trackerCount.Position = UDim2.new(1, -20, 0, 3)
+		trackerCount.Size = UDim2.fromOffset(28, 18)
+		chevronBtn.Size = UDim2.fromOffset(18, 22)
+		buffTooltip.Size = UDim2.fromOffset(216, 0)
+	else
+		currentRow2Y = ROW2_Y_DESKTOP
+		currentQuestW = QUEST_W_DESKTOP
+		currentQuestH = QUEST_H_DESKTOP
+		currentBuffBaseY = ROW2_Y_DESKTOP + QUEST_H_DESKTOP + 6 -- 112
+		currentBuffH = BUFF_H_DESKTOP
+
+		trackerIcon.Position = UDim2.new(0, 7, 0.5, -1)
+		trackerIcon.Size = UDim2.fromOffset(18, 18)
+		trackerTitle.Position = UDim2.fromOffset(28, 4)
+		trackerTitle.Size = UDim2.fromOffset(44, 18)
+		trackerCount.Position = UDim2.new(1, -22, 0, 4)
+		trackerCount.Size = UDim2.fromOffset(30, 18)
+		chevronBtn.Size = UDim2.fromOffset(20, 24)
+		buffTooltip.Size = UDim2.fromOffset(230, 0)
+	end
+
+	trackerButton.Position = UDim2.fromOffset(Theme.EDGE_MARGIN, currentRow2Y)
+	trackerButton.Size = UDim2.fromOffset(currentQuestW, currentQuestH)
+	updateQuestDrawerSize()
+	updateBuffRowPosition()
+	for _, entry in ipairs(buffEntries) do
+		if entry.button.Parent then
+			entry.button.Size = UDim2.fromOffset(0, currentBuffH)
+			entry.valueLabel.Size = UDim2.fromOffset(0, currentBuffH)
+			entry.valueLabel.TextSize = if compact then 10 else 11
+		end
+	end
+end
+
+do
+	local viewportConn: RBXScriptConnection? = nil
+	local function bindCameraViewport()
+		if viewportConn then
+			viewportConn:Disconnect()
+			viewportConn = nil
+		end
+		local camera = Workspace.CurrentCamera
+		if camera then
+			viewportConn = camera:GetPropertyChangedSignal("ViewportSize"):Connect(applyResponsiveLayout)
+		end
+		applyResponsiveLayout()
+	end
+	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCameraViewport)
+	bindCameraViewport()
+end
 
 refreshQuests()
 refreshBuffs()
