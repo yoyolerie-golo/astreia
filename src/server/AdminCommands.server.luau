@@ -17,6 +17,8 @@
 	  /adminperf
 	  /adminritual [amount|trigger]
 	  /admingoldenhour [durationSeconds=900]
+	  /adminaura [SilverMoth|BloodPetals|GreatCometWake|MidnightMantle|AuroraWhale|AstralClock|FirmamentWolf|next|off]
+	  /adminauraquality [high|medium|low|auto]
 	  /prelaunch (audit live complet pre-lancement : DataStore, Remotes, Services, Config IDs, Assets 3D & Fallback)
 	  /testv3 [all|trade|mythic|daily|tutorial] (Studio uniquement : test rapide V3/V4)
 	  /testv5 [all|forge|afk|ritual|badge] (Studio uniquement : test rapide V5)
@@ -106,6 +108,8 @@ local ADMIN_COMMAND_NAMES: { [string]: boolean } = {
 	adminperf = true,
 	adminritual = true,
 	admingoldenhour = true,
+	adminaura = true,
+	adminauraquality = true,
 	prelaunch = true,
 	testv3 = true,
 	testv5 = true,
@@ -684,6 +688,100 @@ local function loadAssetModelsForAudit(): any
 	return result
 end
 
+local AURA_SHOW_IDS: { string } = {
+	"SilverMoth",
+	"BloodPetals",
+	"GreatCometWake",
+	"MidnightMantle",
+	"AuroraWhale",
+	"AstralClock",
+	"FirmamentWolf",
+}
+
+local AURA_ALIAS_LOOKUP: { [string]: string } = {
+	silvermoth = "SilverMoth",
+	moth = "SilverMoth",
+	phalene = "SilverMoth",
+	bloodpetals = "BloodPetals",
+	petals = "BloodPetals",
+	lotus = "BloodPetals",
+	greatcometwake = "GreatCometWake",
+	comet = "GreatCometWake",
+	comete = "GreatCometWake",
+	midnightmantle = "MidnightMantle",
+	mantle = "MidnightMantle",
+	manteau = "MidnightMantle",
+	aurorawhale = "AuroraWhale",
+	whale = "AuroraWhale",
+	baleine = "AuroraWhale",
+	astralclock = "AstralClock",
+	clock = "AstralClock",
+	horloge = "AstralClock",
+	firmamentwolf = "FirmamentWolf",
+	wolf = "FirmamentWolf",
+	loup = "FirmamentWolf",
+}
+
+local function handleAdminAura(player: Player, rawAura: string?)
+	local key = if rawAura and #rawAura > 0 then string.lower(rawAura) else "next"
+
+	if key == "off" or key == "none" or key == "clear" or key == "reset" then
+		player:SetAttribute("AstreiaAuraPreview", nil)
+		print(string.format("[ASTREIA.AdminCommands] /adminaura par %s -> apercu desactive", player.Name))
+		return
+	end
+
+	local chosen: string? = nil
+	if key == "next" then
+		local current = player:GetAttribute("AstreiaAuraPreview")
+		local nextIndex = 1
+		if type(current) == "string" then
+			local idx = table.find(AURA_SHOW_IDS, current)
+			if idx then
+				nextIndex = (idx % #AURA_SHOW_IDS) + 1
+			end
+		end
+		chosen = AURA_SHOW_IDS[nextIndex]
+	else
+		chosen = AURA_ALIAS_LOOKUP[key]
+		if not chosen then
+			local starId = starLookupByLower[key]
+			if starId then
+				chosen = starId
+			end
+		end
+	end
+
+	if not chosen then
+		warn(string.format(
+			"[ASTREIA.AdminCommands] /adminaura: aura inconnue '%s' (options: %s, next, off)",
+			tostring(rawAura),
+			table.concat(AURA_SHOW_IDS, ", ")
+		))
+		return
+	end
+
+	player:SetAttribute("AstreiaAuraPreview", chosen)
+	print(string.format("[ASTREIA.AdminCommands] /adminaura par %s -> %s", player.Name, chosen))
+end
+
+local function handleAdminAuraQuality(player: Player, rawQuality: string?)
+	local key = if rawQuality and #rawQuality > 0 then string.lower(rawQuality) else "auto"
+	if key == "auto" or key == "reset" or key == "off" or key == "none" then
+		player:SetAttribute("AstreiaAuraQuality", nil)
+		print(string.format("[ASTREIA.AdminCommands] /adminauraquality par %s -> auto", player.Name))
+		return
+	end
+
+	if key ~= "high" and key ~= "medium" and key ~= "low" then
+		warn(string.format("[ASTREIA.AdminCommands] /adminauraquality: valeur invalide '%s' (high|medium|low|auto)", tostring(rawQuality)))
+		return
+	end
+
+	player:SetAttribute("AstreiaAuraQuality", key)
+	print(string.format("[ASTREIA.AdminCommands] /adminauraquality par %s -> %s", player.Name, key))
+end
+
 local function handlePrelaunch(player: Player)
 	local lines: { string } = {}
 	local criticalErrors = 0
@@ -1258,6 +1356,10 @@ local function onAdminMessage(player: Player, message: string)
 		handleAdminRitual(player, tokens[2])
 	elseif lowerCmd == "admingoldenhour" then
 		handleAdminGoldenHour(player, tokens[2])
+	elseif lowerCmd == "adminaura" then
+		handleAdminAura(player, tokens[2])
+	elseif lowerCmd == "adminauraquality" then
+		handleAdminAuraQuality(player, tokens[2])
 	elseif lowerCmd == "prelaunch" then
 		handlePrelaunch(player)
 	elseif lowerCmd == "testv3" then
@@ -1288,6 +1390,8 @@ local function registerTextChatCommands()
 		{ name = "AstreiaAdminPerf", primary = "/adminperf", secondary = "!adminperf" },
 		{ name = "AstreiaAdminRitual", primary = "/adminritual", secondary = "!adminritual" },
 		{ name = "AstreiaAdminGoldenHour", primary = "/admingoldenhour", secondary = "!admingoldenhour" },
+		{ name = "AstreiaAdminAura", primary = "/adminaura", secondary = "!adminaura" },
+		{ name = "AstreiaAdminAuraQuality", primary = "/adminauraquality", secondary = "!adminauraquality" },
 		{ name = "AstreiaAdminPrelaunch", primary = "/prelaunch", secondary = "!prelaunch" },
 		{ name = "AstreiaAdminTestV3", primary = "/testv3", secondary = "!testv3" },
 		{ name = "AstreiaAdminTestV5", primary = "/testv5", secondary = "!testv5" },
@@ -1341,4 +1445,4 @@ for _, existingPlayer in ipairs(Players:GetPlayers()) do
 	hookPlayer(existingPlayer)
 end
 
-print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /adminritual | /admingoldenhour | /prelaunch | /testv3 | /testv5")
+print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /adminritual | /admingoldenhour | /adminaura | /adminauraquality | /prelaunch | /testv3 | /testv5")
