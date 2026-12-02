@@ -147,7 +147,8 @@ end
 -- ============================================================================
 
 local heartbeatConn: RBXScriptConnection? = nil
-local updateHeartbeatState: () -> ()
+-- No-op until the real one is assigned below: the first scan of the map calls it before that line runs.
+local updateHeartbeatState: () -> () = function() end
 
 -- ============================================================================
 -- 1. Star Forge Prompt ("AstreiaForgePrompt" / "StarForgePrompt")
