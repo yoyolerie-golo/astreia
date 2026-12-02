@@ -312,56 +312,137 @@ local function findImportedSource(assetName: string): Instance?
 	return nil
 end
 
+local MIN_IMPORTED_EXTENT = 0.001
+
+local function isFiniteNumber(n: number): boolean
+	return n == n and n ~= math.huge and n ~= -math.huge
+end
+
+local function isValidExtentsSize(size: Vector3): boolean
+	if not (isFiniteNumber(size.X) and isFiniteNumber(size.Y) and isFiniteNumber(size.Z)) then
+		return false
+	end
+	if size.X < 0 or size.Y < 0 or size.Z < 0 then
+		return false
+	end
+	return math.max(size.X, size.Y, size.Z) > MIN_IMPORTED_EXTENT
+end
+
+local function isValidCFrame(cf: CFrame): boolean
+	local pos = cf.Position
+	local look = cf.LookVector
+	return isFiniteNumber(pos.X)
+		and isFiniteNumber(pos.Y)
+		and isFiniteNumber(pos.Z)
+		and isFiniteNumber(look.X)
+		and isFiniteNumber(look.Y)
+		and isFiniteNumber(look.Z)
+end
+
+local function destroySafe(instance: Instance?)
+	if instance then
+		pcall(function()
+			instance:Destroy()
+		end)
+	end
+end
+
 -- Universal auto-mount: searches ReplicatedStorage.AstreiaAssets (and
 -- ServerStorage.AstreiaAssets on the server, plus legacy AstreiaMeshes/World),
--- applies StyleImported + decor performance optimisation, and ensures a Core pivot.
+-- validates geometry/extents, applies StyleImported + decor performance
+-- optimisation, and ensures a Core pivot. Always returns nil (and destroys any
+-- partial clone) if the asset is missing, empty, degenerate, or errors.
 function AssetModels.TryCloneImported(assetName: string): Model?
-	local source = findImportedSource(assetName)
-	if not source then
+	if type(assetName) ~= "string" or assetName == "" then
 		return nil
 	end
 
-	local clone: Model
-	if source:IsA("Model") then
-		clone = source:Clone()
-	else
-		clone = Instance.new("Model")
-		clone.Name = source.Name
-		for attrName, attrVal in source:GetAttributes() do
-			clone:SetAttribute(attrName, attrVal)
-		end
-		local partClone = source:Clone()
-		partClone.Parent = clone
-		clone.WorldPivot = (partClone :: BasePart).CFrame
+	local findOk, source = pcall(findImportedSource, assetName)
+	if not findOk or not source then
+		return nil
 	end
 
-	-- Remove any embedded scripts for safety.
-	for _, d in clone:GetDescendants() do
-		if d:IsA("Script") or d:IsA("LocalScript") then
-			d:Destroy()
+	local clone: Model? = nil
+	local ok = pcall(function()
+		local built: Model
+		if source:IsA("Model") then
+			local clonedSource = source:Clone()
+			if not clonedSource or not clonedSource:IsA("Model") then
+				destroySafe(clonedSource)
+				error("clone returned nil")
+			end
+			built = clonedSource
+		elseif source:IsA("BasePart") then
+			local partClone = source:Clone()
+			if not partClone or not partClone:IsA("BasePart") then
+				destroySafe(partClone)
+				error("part clone returned nil")
+			end
+			built = Instance.new("Model")
+			built.Name = source.Name
+			for attrName, attrVal in source:GetAttributes() do
+				built:SetAttribute(attrName, attrVal)
+			end
+			partClone.Parent = built
+			built.WorldPivot = partClone.CFrame
+		else
+			error("unsupported source class")
 		end
-	end
+		clone = built
 
-	AssetModels.StyleImported(clone)
-	AssetModels.ApplyDecorPerf(clone)
-	for _, d in clone:GetDescendants() do
-		if d:IsA("BasePart") then
-			d.Anchored = true
-			d.Massless = true
+		-- Remove any embedded scripts for safety before inspection.
+		for _, d in built:GetDescendants() do
+			if d:IsA("BaseScript") then
+				d:Destroy()
+			end
 		end
-	end
 
-	-- Give it a Core at the model pivot so it welds/pivots like procedural models.
-	local pivot = clone:GetPivot()
-	local core = make("Part", {
-		Name = "Core",
-		Transparency = 1,
-		Size = Vector3.one * 0.2,
-		CFrame = pivot,
-		Parent = clone,
-	})
-	clone.PrimaryPart = core
-	clone:PivotTo(CFrame.identity)
+		-- Reject empty models (0 BaseParts) or degenerate/non-finite extents
+		-- BEFORE attaching the synthetic Core part.
+		local basePartCount = 0
+		for _, d in built:GetDescendants() do
+			if d:IsA("BasePart") then
+				basePartCount += 1
+			end
+		end
+		if basePartCount == 0 then
+			error("empty imported model")
+		end
+
+		local extents = built:GetExtentsSize()
+		if not isValidExtentsSize(extents) then
+			error("invalid imported extents")
+		end
+
+		AssetModels.StyleImported(built)
+		AssetModels.ApplyDecorPerf(built)
+		for _, d in built:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.Anchored = true
+				d.Massless = true
+			end
+		end
+
+		-- Give it a Core at the model pivot so it welds/pivots like procedural models.
+		local pivot = built:GetPivot()
+		if not isValidCFrame(pivot) then
+			error("invalid imported pivot")
+		end
+		local core = make("Part", {
+			Name = "Core",
+			Transparency = 1,
+			Size = Vector3.one * 0.2,
+			CFrame = pivot,
+			Parent = built,
+		})
+		built.PrimaryPart = core
+		built:PivotTo(CFrame.identity)
+	end)
+
+	if not ok or not clone then
+		destroySafe(clone)
+		return nil
+	end
 	return clone
 end
 
@@ -965,14 +1046,25 @@ local function createImportedCompanion(
 	local corePart = core :: BasePart
 
 	-- Respect optional manual Scale attribute; gently normalise extreme import sizes.
+	local currentScale = imported:GetScale()
+	if not isFiniteNumber(currentScale) or currentScale <= 0 then
+		error("invalid current scale")
+	end
 	local customScale = imported:GetAttribute("Scale")
-	if type(customScale) == "number" and customScale > 0 then
-		imported:ScaleTo(imported:GetScale() * customScale)
+	if type(customScale) == "number" and isFiniteNumber(customScale) and customScale > 0 then
+		local targetScale = currentScale * customScale
+		if not isFiniteNumber(targetScale) or targetScale <= 0 then
+			error("invalid custom scale")
+		end
+		imported:ScaleTo(targetScale)
 	else
 		local _, boxSize = imported:GetBoundingBox()
+		if not isValidExtentsSize(boxSize) then
+			error("invalid bounding box")
+		end
 		local maxDim = math.max(boxSize.X, boxSize.Y, boxSize.Z)
-		if maxDim > 0 and (maxDim < 0.8 or maxDim > 5.0) then
-			imported:ScaleTo(imported:GetScale() * (2.6 / maxDim))
+		if maxDim < 0.8 or maxDim > 5.0 then
+			imported:ScaleTo(currentScale * (2.6 / maxDim))
 		end
 	end
 
@@ -994,7 +1086,12 @@ local function createImportedCompanion(
 		end
 	end
 
+	local destroyed = false
+
 	local function applyImportedTint(newMain: Color3, newAccent: Color3)
+		if destroyed then
+			return
+		end
 		local newSkin = bodyTint(newMain)
 		for _, d in imported:GetDescendants() do
 			if d:IsA("BasePart") then
@@ -1038,25 +1135,32 @@ local function createImportedCompanion(
 	})
 	local glowPoint = make("Attachment", { Name = "SpiritGlow", Position = Vector3.new(0, 2.2, -1.9), Parent = corePart })
 	make("PointLight", { Name = "SpiritLight", Color = spiritLight(mainColor), Range = 9, Brightness = 0.55, Shadows = false, Parent = glowPoint })
-	applyImportedTint(mainColor, accentColor)
-
-	imported.Parent = parent or Workspace
 
 	local reaction: { kind: string, start: number }? = nil
 	local current: CFrame? = nil
 	local yawOffset = imported:GetAttribute("YawDegrees")
-	local baseRot = if type(yawOffset) == "number" then CFrame.Angles(0, math.rad(yawOffset), 0) else CFrame.identity
+	local baseRot = if type(yawOffset) == "number" and isFiniteNumber(yawOffset)
+		then CFrame.Angles(0, math.rad(yawOffset), 0)
+		else CFrame.identity
+
+	applyImportedTint(mainColor, accentColor)
+	imported.Parent = parent or Workspace
 
 	local companion: Companion = {
 		Model = imported,
 		Update = function(rootCFrame: CFrame, dt: number, t: number)
+			if destroyed or not imported.Parent or not isValidCFrame(rootCFrame) then
+				return
+			end
+			local safeDt = if isFiniteNumber(dt) and dt >= 0 then dt else 0
+			local safeT = if isFiniteNumber(t) then t else os.clock()
 			local now = os.clock()
-			local target = rootCFrame * CFrame.new(3.4, -0.7 + math.sin(t * 2.4) * 0.22, 1.4)
+			local target = rootCFrame * CFrame.new(3.4, -0.7 + math.sin(safeT * 2.4) * 0.22, 1.4)
 			local pos = target.Position
 			if current == nil then
 				current = target
 			end
-			local alpha = 1 - math.exp(-dt * 4.5)
+			local alpha = 1 - math.exp(-safeDt * 4.5)
 			local newPos = (current :: CFrame).Position:Lerp(pos, alpha)
 			current = CFrame.new(newPos)
 
@@ -1076,21 +1180,28 @@ local function createImportedCompanion(
 
 			local rawLook = rootCFrame.LookVector
 			local look = if rawLook.Magnitude > 0.01 and math.abs(rawLook.Unit.Y) < 0.999 then rawLook.Unit else Vector3.new(0, 0, -1)
-			local tilt = CFrame.Angles(math.sin(t * 1.7) * 0.15 - droop, spin, math.sin(t * 2.1) * 0.12)
+			local tilt = CFrame.Angles(math.sin(safeT * 1.7) * 0.15 - droop, spin, math.sin(safeT * 2.1) * 0.12)
 			local cf = CFrame.lookAt(newPos, newPos + look) * CFrame.new(shiver, extraY - droop * 0.4, 0) * tilt * baseRot
 			imported:PivotTo(cf)
 		end,
 		React = function(kind: string)
+			if destroyed or not imported.Parent then
+				return
+			end
 			reaction = { kind = kind, start = os.clock() }
-			if kind == "Happy" and sparkle then
+			if kind == "Happy" and sparkle and sparkle.Parent then
 				sparkle:Emit(20)
 			end
 		end,
 		SetColors = function(newMain: Color3, newAccent: Color3)
+			if destroyed or not imported.Parent then
+				return
+			end
 			applyImportedTint(newMain, newAccent)
 		end,
 		Destroy = function()
-			imported:Destroy()
+			destroyed = true
+			destroySafe(imported)
 		end,
 	}
 	return companion
@@ -1100,12 +1211,18 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 	local mainColor = main or Color3.fromRGB(150, 240, 230)
 	local accentColor = accent or Color3.fromRGB(255, 220, 160)
 
-	-- Auto-mount priority: per-star model (AstreiaCompanion_<StarId>), then
-	-- generic Blender Lumi (AstreiaCompanion), then procedural fallback below.
+	-- Auto-mount priority:
+	--   1. Per-star imported model (AstreiaCompanion_<StarId>)
+	--   2. Generic Blender Lumi (AstreiaCompanion)
+	--   3. Procedural Lumi fallback (always succeeds, 0 external dependency)
 	if type(starId) == "string" and starId ~= "" then
 		local importedStar = AssetModels.TryCloneImported("AstreiaCompanion_" .. starId)
 		if importedStar then
-			return createImportedCompanion(importedStar, mainColor, accentColor, parent, starId)
+			local ok, builtCompanion = pcall(createImportedCompanion, importedStar, mainColor, accentColor, parent, starId)
+			if ok and builtCompanion then
+				return builtCompanion
+			end
+			destroySafe(importedStar)
 		end
 	end
 
@@ -1117,41 +1234,66 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 	local skin = bodyTint(mainColor)
 	local matte = Enum.Material.SmoothPlastic
 
-	local mesh = AssetModels.TryCloneImported(COMPANION_MESH)
-	local glow: BasePart
-	local bud: BasePart?
+	local mountedMesh: Model? = nil
+	local bud: BasePart? = nil
 	local antennaPivot = CFrame.new(0, 2.2, 0.05)
-	if mesh then
-		mesh.Name = "Lumi"
-		mesh:PivotTo(CFrame.identity)
-		mesh:ScaleTo(COMPANION_MESH_SCALE)
-		local meshCore = mesh.PrimaryPart
-		if meshCore and meshCore.Name == "Core" and meshCore.Transparency == 1 then
-			meshCore:Destroy()
-		end
-		for _, d in mesh:GetDescendants() do
-			if d:IsA("BasePart") then
-				local name = string.match(d.Name, "^(%a+)_") or d.Name
-				d.Anchored = true
-				d.CanCollide = false
-				d.CanQuery = false
-				d.CanTouch = false
-				d.CastShadow = false
-				d.Massless = true
-				if not COMPANION_NEON[name] then
-					d.Material = matte
-				end
-				if name == "Tail" then
-					d.Material = matte
-					d.Transparency = 0.15
-				elseif name == "Antenna" then
-					-- Sway pivot at the antenna's base (top of the head).
-					antennaPivot = CFrame.new(d.Position - Vector3.new(0, d.Size.Y / 2, 0))
+
+	local rawMesh = AssetModels.TryCloneImported(COMPANION_MESH)
+	if rawMesh then
+		local meshOk, meshBud, meshAntennaPivot = pcall(function(): (BasePart?, CFrame)
+			rawMesh.Name = "Lumi"
+			rawMesh:PivotTo(CFrame.identity)
+			rawMesh:ScaleTo(COMPANION_MESH_SCALE)
+			local meshCore = rawMesh.PrimaryPart
+			if meshCore and meshCore.Name == "Core" and meshCore.Transparency == 1 then
+				meshCore:Destroy()
+			end
+			local foundPivot = antennaPivot
+			local remainingParts = 0
+			for _, d in rawMesh:GetDescendants() do
+				if d:IsA("BasePart") then
+					remainingParts += 1
+					local name = string.match(d.Name, "^(%a+)_") or d.Name
+					d.Anchored = true
+					d.CanCollide = false
+					d.CanQuery = false
+					d.CanTouch = false
+					d.CastShadow = false
+					d.Massless = true
+					if not COMPANION_NEON[name] then
+						d.Material = matte
+					end
+					if name == "Tail" then
+						d.Material = matte
+						d.Transparency = 0.15
+					elseif name == "Antenna" then
+						-- Sway pivot at the antenna's base (top of the head).
+						local candidate = CFrame.new(d.Position - Vector3.new(0, d.Size.Y / 2, 0))
+						if isValidCFrame(candidate) then
+							foundPivot = candidate
+						end
+					end
 				end
 			end
+			if remainingParts == 0 then
+				error("empty companion mesh after core removal")
+			end
+			local foundBud = rawMesh:FindFirstChild("Bud_Neon", true)
+			local budPart: BasePart? = if foundBud and foundBud:IsA("BasePart") then foundBud else nil
+			return budPart, foundPivot
+		end)
+		if meshOk then
+			mountedMesh = rawMesh
+			bud = meshBud
+			antennaPivot = meshAntennaPivot
+		else
+			destroySafe(rawMesh)
 		end
-		bud = mesh:FindFirstChild("Bud_Neon", true) :: BasePart?
-		mesh.Parent = model
+	end
+
+	local glow: BasePart
+	if mountedMesh then
+		mountedMesh.Parent = model
 		glow = ball(model, "Aura", Vector3.new(3.6, 3.5, 3.4), mainColor, CFrame.new(0, 0.1, 0.1), Enum.Material.ForceField, 0.75)
 	else
 		-- Body: a tall egg (head + torso in one) on a wider soft base
@@ -1214,7 +1356,7 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 			-- they follow the body instead of blinking/wiggling per side.
 			local kind = if name == "Eye" then "Eye"
 				elseif name == "EyeShine" then "Shine"
-				elseif name == "Aura" or (not mesh and (name == "Body" or name == "Base")) then "Breathe"
+				elseif name == "Aura" or (not mountedMesh and (name == "Body" or name == "Base")) then "Breathe"
 				elseif name == "Bud" or name == "Antenna" then "Antenna"
 				elseif name == "Ear" or name == "EarInner" then "Ear"
 				elseif name == "Arm" then "Arm"
@@ -1233,15 +1375,20 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 	local companion: Companion = {
 		Model = model,
 		Update = function(rootCFrame: CFrame, dt: number, t: number)
+			if not model.Parent or not isValidCFrame(rootCFrame) then
+				return
+			end
+			local safeDt = if isFiniteNumber(dt) and dt >= 0 then dt else 0
+			local safeT = if isFiniteNumber(t) then t else os.clock()
 			local now = os.clock()
 			-- Float beside the player near the ground (reference: walks at your side),
 			-- bobbing gently, lagging softly behind.
-			local target = rootCFrame * CFrame.new(3.4, -0.7 + math.sin(t * 2.4) * 0.22, 1.4)
+			local target = rootCFrame * CFrame.new(3.4, -0.7 + math.sin(safeT * 2.4) * 0.22, 1.4)
 			local pos = target.Position
 			if current == nil then
 				current = target
 			end
-			local alpha = 1 - math.exp(-dt * 4.5)
+			local alpha = 1 - math.exp(-safeDt * 4.5)
 			local newPos = (current :: CFrame).Position:Lerp(pos, alpha)
 			current = CFrame.new(newPos)
 
@@ -1265,7 +1412,7 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 
 			local rawLook = rootCFrame.LookVector
 			local look = if rawLook.Magnitude > 0.01 and math.abs(rawLook.Unit.Y) < 0.999 then rawLook.Unit else Vector3.new(0, 0, -1)
-			local tilt = CFrame.Angles(math.sin(t * 1.7) * 0.15 - droop, spin, math.sin(t * 2.1) * 0.12)
+			local tilt = CFrame.Angles(math.sin(safeT * 1.7) * 0.15 - droop, spin, math.sin(safeT * 2.1) * 0.12)
 			local cf = CFrame.lookAt(newPos, newPos + look) * CFrame.new(shiver, extraY - droop * 0.4, 0) * tilt
 			model:PivotTo(cf)
 
@@ -1275,49 +1422,59 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 				nextBlink = now + 2.5 + math.random() * 3.5
 			end
 			local eyeScale = if now < blinkUntil then 0.12 elseif reaction and reaction.kind == "Happy" then 0.55 else 1
-			local breathe = 1 + math.sin(t * 2) * 0.04
-			local sway = math.sin(t * 1.8) * 0.25 * antennaBoost
-			local earWiggle = math.sin(t * 3.1) * 0.12
+			local breathe = 1 + math.sin(safeT * 2) * 0.04
+			local sway = math.sin(safeT * 1.8) * 0.25 * antennaBoost
+			local earWiggle = math.sin(safeT * 3.1) * 0.12
 
 			for _, a in anim do
-				if a.kind == "Eye" then
-					a.part.Size = Vector3.new(a.size.X, a.size.Y * eyeScale, a.size.Z)
-					a.part.CFrame = cf * a.offset
-				elseif a.kind == "Shine" then
-					a.part.Transparency = if eyeScale < 0.5 then 1 else 0
-					a.part.CFrame = cf * a.offset
-				elseif a.kind == "Breathe" then
-					a.part.Size = a.size * breathe
-					a.part.CFrame = cf * a.offset
-				elseif a.kind == "Antenna" then
-					a.part.CFrame = cf * ANTENNA_PIVOT * CFrame.Angles(0, 0, sway) * ANTENNA_PIVOT:Inverse() * a.offset
-				elseif a.kind == "Ear" then
-					local side = if a.offset.Position.X > 0 then 1 else -1
-					-- Pivot at the ear base (just above the head).
-					local base = CFrame.new(Vector3.new(a.offset.Position.X, 1.6, a.offset.Position.Z))
-					local flop = if reaction and reaction.kind ~= "Happy" then 0.35 else 0
-					a.part.CFrame = cf * base * CFrame.Angles(0, 0, (earWiggle + flop) * side) * base:Inverse() * a.offset
-				elseif a.kind == "Arm" then
-					local side = if a.offset.Position.X > 0 then 1 else -1
-					local base = CFrame.new(Vector3.new(a.offset.Position.X * 0.8, 0.25, a.offset.Position.Z))
-					local wave = math.sin(t * 2.6 + side) * 0.12 + (if reaction and reaction.kind == "Happy" then 0.6 else 0)
-					a.part.CFrame = cf * base * CFrame.Angles(0, 0, wave * side) * base:Inverse() * a.offset
-				else
-					a.part.CFrame = cf * a.offset
+				if a.part.Parent then
+					if a.kind == "Eye" then
+						a.part.Size = Vector3.new(a.size.X, a.size.Y * eyeScale, a.size.Z)
+						a.part.CFrame = cf * a.offset
+					elseif a.kind == "Shine" then
+						a.part.Transparency = if eyeScale < 0.5 then 1 else 0
+						a.part.CFrame = cf * a.offset
+					elseif a.kind == "Breathe" then
+						a.part.Size = a.size * breathe
+						a.part.CFrame = cf * a.offset
+					elseif a.kind == "Antenna" then
+						a.part.CFrame = cf * ANTENNA_PIVOT * CFrame.Angles(0, 0, sway) * ANTENNA_PIVOT:Inverse() * a.offset
+					elseif a.kind == "Ear" then
+						local side = if a.offset.Position.X > 0 then 1 else -1
+						-- Pivot at the ear base (just above the head).
+						local base = CFrame.new(Vector3.new(a.offset.Position.X, 1.6, a.offset.Position.Z))
+						local flop = if reaction and reaction.kind ~= "Happy" then 0.35 else 0
+						a.part.CFrame = cf * base * CFrame.Angles(0, 0, (earWiggle + flop) * side) * base:Inverse() * a.offset
+					elseif a.kind == "Arm" then
+						local side = if a.offset.Position.X > 0 then 1 else -1
+						local base = CFrame.new(Vector3.new(a.offset.Position.X * 0.8, 0.25, a.offset.Position.Z))
+						local wave = math.sin(safeT * 2.6 + side) * 0.12 + (if reaction and reaction.kind == "Happy" then 0.6 else 0)
+						a.part.CFrame = cf * base * CFrame.Angles(0, 0, wave * side) * base:Inverse() * a.offset
+					else
+						a.part.CFrame = cf * a.offset
+					end
 				end
 			end
 		end,
 		-- "Happy" after a catch, "Sad" after a miss.
 		React = function(kind: string)
+			if not model.Parent then
+				return
+			end
 			reaction = { kind = kind, start = os.clock() }
-			if kind == "Happy" and sparkle then
+			if kind == "Happy" and sparkle and sparkle.Parent then
 				sparkle:Emit(20)
 			end
 		end,
 		SetColors = function(newMain: Color3, newAccent: Color3)
+			if not model.Parent then
+				return
+			end
 			local newSkin = bodyTint(newMain)
-			glow.Color = newMain
-			if bud then
+			if glow.Parent then
+				glow.Color = newMain
+			end
+			if bud and bud.Parent then
 				bud.Color = newAccent
 			end
 			for _, d in model:GetDescendants() do
@@ -1331,7 +1488,7 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 			end
 		end,
 		Destroy = function()
-			model:Destroy()
+			destroySafe(model)
 		end,
 	}
 	companion.SetColors(mainColor, accentColor)

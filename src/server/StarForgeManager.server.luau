@@ -464,9 +464,13 @@ RequestForgeCraftRemote.OnServerInvoke = function(
 				end
 			end
 
-			-- Pre-roll output before mutating so any failure leaves profile untouched
+			-- Pre-roll & pre-build all outputs BEFORE any mutation so any failure leaves profile strictly untouched
 			local rolledStar: Types.StarConfig? = nil
 			local rolledMutation: Types.MutationId? = nil
+			local preparedEntry: Types.CaughtStarEntry? = nil
+			local preparedRarityCfg: Types.RarityConfig? = nil
+			local nextTotalForges = (profile.Stats.TotalForges or 0) + 1
+
 			if recipe.Category == "Ascension" then
 				local targetRarity = recipe.OutputRarity
 				if not targetRarity then
@@ -476,45 +480,16 @@ RequestForgeCraftRemote.OnServerInvoke = function(
 				if not rolledStar then
 					return false, "ERR_INTERNAL", "Aucune étoile configurée pour cette rareté."
 				end
-				local nextTotalForges = (profile.Stats.TotalForges or 0) + 1
 				rolledMutation = rollForgeMutation(player, profile, recipe.MutationRollBonus or 0)
 				if rolledMutation == nil and (nextTotalForges % FORGE_MUTATION_PITY == 0) then
 					rolledMutation = rollGuaranteedPityMutation()
 					triggeredMutationPity = true
 				end
-			elseif recipe.Category == "Elixir" then
-				if not recipe.BoostId or not recipe.BoostLabel or not recipe.BoostDurationSeconds then
-					return false, "ERR_INTERNAL", "Configuration d'élixir incomplète."
-				end
-			else
-				return false, "ERR_INVALID_RECIPE", "Catégorie de recette inconnue."
-			end
 
-			previousDiscoveredCount = CodexRewards.CountDiscoveredStars(profile)
-
-			-- Deduct Stardust
-			profile.Stardust -= recipe.StardustCost
-			newStardustTotal = profile.Stardust
-
-			-- Remove sacrificed stars atomically
-			if countToRemove > 0 then
-				local remaining: { Types.CaughtStarEntry } = {}
-				for _, entry in ipairs(profile.StarInventory) do
-					if not selectedSet[entry.EntryId] then
-						table.insert(remaining, entry)
-					end
-				end
-				profile.StarInventory = remaining
-				sacrificedCount = countToRemove
-			end
-
-			-- Grant output
-			if recipe.Category == "Ascension" and rolledStar ~= nil then
 				local starCfg = rolledStar
-				local rarityCfg = Config.RaritiesById[starCfg.Rarity]
+				preparedRarityCfg = Config.RaritiesById[starCfg.Rarity]
 				local stardustValue = Config.CalculateStarStardustValue(starCfg.Id, rolledMutation, false)
-
-				local newEntry: Types.CaughtStarEntry = {
+				preparedEntry = {
 					EntryId = ServerUtils.GenerateId(),
 					StarId = starCfg.Id,
 					MutationId = rolledMutation,
@@ -522,7 +497,53 @@ RequestForgeCraftRemote.OnServerInvoke = function(
 					CaughtAt = os.time(),
 					Locked = false,
 				}
-				table.insert(profile.StarInventory, newEntry)
+			elseif recipe.Category == "Elixir" then
+				if
+					not recipe.BoostId
+					or not recipe.BoostLabel
+					or not recipe.BoostDurationSeconds
+					or recipe.BoostDurationSeconds <= 0
+				then
+					return false, "ERR_INTERNAL", "Configuration d'élixir incomplète."
+				end
+			else
+				return false, "ERR_INVALID_RECIPE", "Catégorie de recette inconnue."
+			end
+
+			-- Pre-build remaining inventory and assert exact sacrificed count before mutating anything
+			local remainingInventory: { Types.CaughtStarEntry }? = nil
+			if countToRemove > 0 then
+				local remaining: { Types.CaughtStarEntry } = {}
+				local removedCount = 0
+				for _, entry in ipairs(profile.StarInventory) do
+					if selectedSet[entry.EntryId] then
+						removedCount += 1
+					else
+						table.insert(remaining, entry)
+					end
+				end
+				if removedCount ~= countToRemove then
+					return false,
+						"ERR_STAR_NOT_FOUND",
+						"Certaines étoiles sélectionnées ne sont plus disponibles dans ton sac."
+				end
+				remainingInventory = remaining
+			end
+
+			previousDiscoveredCount = CodexRewards.CountDiscoveredStars(profile)
+
+			-- Atomic profile commit (all checks & pre-builds succeeded)
+			profile.Stardust -= recipe.StardustCost
+			newStardustTotal = profile.Stardust
+
+			if remainingInventory ~= nil then
+				profile.StarInventory = remainingInventory
+				sacrificedCount = countToRemove
+			end
+
+			if recipe.Category == "Ascension" and rolledStar ~= nil and preparedEntry ~= nil then
+				local starCfg = rolledStar
+				table.insert(profile.StarInventory, preparedEntry)
 
 				local prevCount = profile.UnlockedAuras[starCfg.Id] or 0
 				isNewDiscovery = prevCount == 0
@@ -532,14 +553,14 @@ RequestForgeCraftRemote.OnServerInvoke = function(
 					profile.DiscoveredMutations[rolledMutation] = (profile.DiscoveredMutations[rolledMutation] or 0) + 1
 				end
 
-				if rarityCfg then
-					forgedRarityOrder = rarityCfg.Order
-					if rarityCfg.Order > profile.Stats.BestRarityOrder then
-						profile.Stats.BestRarityOrder = rarityCfg.Order
+				if preparedRarityCfg then
+					forgedRarityOrder = preparedRarityCfg.Order
+					if preparedRarityCfg.Order > profile.Stats.BestRarityOrder then
+						profile.Stats.BestRarityOrder = preparedRarityCfg.Order
 					end
 				end
 
-				forgedEntry = ServerUtils.DeepClone(newEntry)
+				forgedEntry = ServerUtils.DeepClone(preparedEntry)
 				forgedStarCfg = starCfg
 			elseif recipe.Category == "Elixir" then
 				grantedBoost = upsertBoostEntry(
@@ -554,7 +575,7 @@ RequestForgeCraftRemote.OnServerInvoke = function(
 				)
 			end
 
-			totalForges = (profile.Stats.TotalForges or 0) + 1
+			totalForges = nextTotalForges
 			profile.Stats.TotalForges = totalForges
 			return true, nil, nil
 		end
@@ -588,7 +609,22 @@ RequestForgeCraftRemote.OnServerInvoke = function(
 
 		-- Immediate DataStore flush on high-rarity Ascensions (Epic+) for strict anti-duplication
 		if forgedRarityOrder >= IMMEDIATE_SAVE_MIN_RARITY_ORDER then
-			task.spawn(DataStoreManager.SavePlayerNow, player)
+			local forgedStarId = forgedStarCfg.Id
+			local forgedRarity = forgedStarCfg.Rarity
+			local recipeId = recipe.Id
+			task.spawn(function()
+				local saved = DataStoreManager.SavePlayerNow(player)
+				if not saved then
+					warn(string.format(
+						"[ASTREIA.StarForgeManager] SAVE_DEFERRED | player=%s(%d) | recipe=%s | star=%s (%s) | Profil conserve Dirty=true dans la file retry DataStoreManager.",
+						player.Name,
+						userId,
+						recipeId,
+						forgedStarId,
+						forgedRarity
+					))
+				end
+			end)
 		end
 
 		local rarityCfg = Config.RaritiesById[forgedStarCfg.Rarity]

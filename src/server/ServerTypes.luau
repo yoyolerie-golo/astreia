@@ -9,6 +9,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
 
+export type DataStoreDiagnosticStatus = {
+	MemoryFallbackMode: boolean,
+	ActiveSessionsCount: number,
+	PendingRetriesCount: number,
+	UpdateAsyncBudget: number,
+	BindToCloseRegistered: boolean,
+}
+
 export type DataStoreManagerApi = {
 	WaitForProfile: (player: Player, timeoutSeconds: number?) -> Types.PlayerProfile?,
 	GetProfile: (player: Player) -> Types.PlayerProfile?,
@@ -21,6 +29,7 @@ export type DataStoreManagerApi = {
 	PushProfileUpdate: (player: Player, reason: string) -> (),
 	SyncPlayerAttributes: (player: Player, profile: Types.PlayerProfile) -> (),
 	SavePlayerNow: (player: Player) -> boolean,
+	GetDiagnosticStatus: () -> DataStoreDiagnosticStatus,
 }
 
 export type StarSpawnerApi = {

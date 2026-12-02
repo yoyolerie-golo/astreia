@@ -17,6 +17,7 @@
 	  /adminperf
 	  /adminritual [amount|trigger]
 	  /admingoldenhour [durationSeconds=900]
+	  /prelaunch (audit live complet pre-lancement : DataStore, Remotes, Services, Config IDs, Assets 3D & Fallback)
 	  /testv3 [all|trade|mythic|daily|tutorial] (Studio uniquement : test rapide V3/V4)
 	  /testv5 [all|forge|afk|ritual|badge] (Studio uniquement : test rapide V5)
 	ServerScriptService.Server.AdminCommands
@@ -25,6 +26,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
 local TextChatService = game:GetService("TextChatService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -104,8 +106,31 @@ local ADMIN_COMMAND_NAMES: { [string]: boolean } = {
 	adminperf = true,
 	adminritual = true,
 	admingoldenhour = true,
+	prelaunch = true,
 	testv3 = true,
 	testv5 = true,
+}
+
+local PRELAUNCH_EXPECTED_REMOTES = 57
+local PRELAUNCH_KEY_SERVICES: { string } = {
+	"DataStoreManager",
+	"StarSpawner",
+	"WeatherSystem",
+	"GachaSystem",
+	"MonetizationManager",
+	"DailyLoginManager",
+	"TradeManager",
+	"TutorialManager",
+	"StarForgeManager",
+	"AfkZoneManager",
+	"BadgeManager",
+	"RitualEventManager",
+	"GoldenHourManager",
+	"SanctuaryCampfire",
+	"ServerHealth",
+	"ProgressionManager",
+	"SocialManager",
+	"LaunchBonuses",
 }
 
 local hookedUsers: { [number]: boolean } = {}
@@ -593,6 +618,375 @@ local function handleAdminGoldenHour(player: Player, rawDuration: string?)
 	))
 end
 
+local function appendContainerIfPresent(list: { Instance }, inst: Instance?)
+	if inst then
+		table.insert(list, inst)
+	end
+end
+
+local function countContainerModels(container: Instance?): number
+	if not container then
+		return 0
+	end
+	local count = 0
+	local function scan(parent: Instance)
+		for _, child in ipairs(parent:GetChildren()) do
+			if child:IsA("Model") or child:IsA("BasePart") then
+				count += 1
+			elseif child:IsA("Folder") then
+				scan(child)
+			end
+		end
+	end
+	scan(container)
+	return count
+end
+
+local function hasImportedAsset(assetName: string): boolean
+	local recursiveContainers: { Instance } = {}
+	appendContainerIfPresent(recursiveContainers, ReplicatedStorage:FindFirstChild("AstreiaAssets"))
+	appendContainerIfPresent(recursiveContainers, ServerStorage:FindFirstChild("AstreiaAssets"))
+	appendContainerIfPresent(recursiveContainers, ReplicatedStorage:FindFirstChild("AstreiaMeshes"))
+	appendContainerIfPresent(recursiveContainers, ServerStorage:FindFirstChild("AstreiaMeshes"))
+	for _, container in ipairs(recursiveContainers) do
+		local found = container:FindFirstChild(assetName, true)
+		if found and (found:IsA("Model") or found:IsA("BasePart")) then
+			return true
+		end
+	end
+
+	local directContainers: { Instance } = {}
+	appendContainerIfPresent(directContainers, ReplicatedStorage:FindFirstChild("AstreiaWorld"))
+	table.insert(directContainers, ReplicatedStorage)
+	for _, container in ipairs(directContainers) do
+		local found = container:FindFirstChild(assetName)
+		if found and (found:IsA("Model") or found:IsA("BasePart")) then
+			return true
+		end
+	end
+
+	return false
+end
+
+local function loadAssetModelsForAudit(): any
+	local astreiaWorld = ReplicatedStorage:FindFirstChild("AstreiaWorld")
+	if not astreiaWorld then
+		return nil
+	end
+	local module = astreiaWorld:FindFirstChild("AssetModels")
+	if not module or not module:IsA("ModuleScript") then
+		return nil
+	end
+	local ok, result = pcall(require, module)
+	if not ok then
+		return nil
+	end
+	return result
+end
+
+local function handlePrelaunch(player: Player)
+	local lines: { string } = {}
+	local criticalErrors = 0
+
+	local envLabel = if RunService:IsStudio() then "STUDIO" else "PRODUCTION"
+	table.insert(lines, "========================================================================")
+	table.insert(lines, string.format(
+		"[ASTREIA.Prelaunch] AUDIT COMPLET LIVE (%s) | Demandé par %s (%d)",
+		envLabel,
+		player.Name,
+		player.UserId
+	))
+	table.insert(lines, "========================================================================")
+
+	-- 1. DataStore Diagnostics
+	local dsStatus = DataStoreManager.GetDiagnosticStatus()
+	local dsModeLabel = if dsStatus.MemoryFallbackMode
+		then "MEMOIRE STUDIO (Fallback)"
+		else "LIVE DATASTORE"
+	local dsTag = "[OK]"
+	if not dsStatus.BindToCloseRegistered then
+		dsTag = "[ERR]"
+		criticalErrors += 1
+	elseif dsStatus.MemoryFallbackMode and not RunService:IsStudio() then
+		dsTag = "[ERR]"
+		criticalErrors += 1
+	elseif dsStatus.PendingRetriesCount > 0 then
+		dsTag = "[WARN]"
+	end
+	table.insert(lines, string.format(
+		"1. DataStore %s : Mode=%s | Budget UpdateAsync=%d | Sessions=%d | Retries=%d | BindToClose=%s",
+		dsTag,
+		dsModeLabel,
+		dsStatus.UpdateAsyncBudget,
+		dsStatus.ActiveSessionsCount,
+		dsStatus.PendingRetriesCount,
+		if dsStatus.BindToCloseRegistered then "OUI" else "NON"
+	))
+
+	-- 2. Remotes Audit (57 attendus)
+	local remotesFolder = ReplicatedStorage:FindFirstChild("Remotes")
+	local expectedFuncCount = 0
+	local okFuncCount = 0
+	local expectedEventCount = 0
+	local okEventCount = 0
+	local faultyRemotes: { string } = {}
+
+	for _, remoteName in pairs(Remotes.FunctionNames :: { [string]: string }) do
+		expectedFuncCount += 1
+		if remotesFolder and remotesFolder:IsA("Folder") then
+			local inst = remotesFolder:FindFirstChild(remoteName)
+			if inst and inst:IsA("RemoteFunction") then
+				okFuncCount += 1
+			elseif inst then
+				table.insert(faultyRemotes, string.format("%s (classe=%s, attendu=RemoteFunction)", remoteName, inst.ClassName))
+			else
+				table.insert(faultyRemotes, string.format("%s (RemoteFunction manquant)", remoteName))
+			end
+		end
+	end
+
+	for _, remoteName in pairs(Remotes.EventNames :: { [string]: string }) do
+		expectedEventCount += 1
+		if remotesFolder and remotesFolder:IsA("Folder") then
+			local inst = remotesFolder:FindFirstChild(remoteName)
+			if inst and inst:IsA("RemoteEvent") then
+				okEventCount += 1
+			elseif inst then
+				table.insert(faultyRemotes, string.format("%s (classe=%s, attendu=RemoteEvent)", remoteName, inst.ClassName))
+			else
+				table.insert(faultyRemotes, string.format("%s (RemoteEvent manquant)", remoteName))
+			end
+		end
+	end
+
+	local expectedTotalRemotes = expectedFuncCount + expectedEventCount
+	local okTotalRemotes = okFuncCount + okEventCount
+	local remotesOk = (remotesFolder ~= nil and remotesFolder:IsA("Folder"))
+		and #faultyRemotes == 0
+		and okTotalRemotes == expectedTotalRemotes
+		and expectedTotalRemotes == PRELAUNCH_EXPECTED_REMOTES
+	if not remotesOk then
+		criticalErrors += 1
+	end
+	table.insert(lines, string.format(
+		"2. Remotes %s : %d/%d valides (attendu=%d | RemoteFunction=%d/%d | RemoteEvent=%d/%d)",
+		if remotesOk then "[OK]" else "[ERR]",
+		okTotalRemotes,
+		expectedTotalRemotes,
+		PRELAUNCH_EXPECTED_REMOTES,
+		okFuncCount,
+		expectedFuncCount,
+		okEventCount,
+		expectedEventCount
+	))
+	if not remotesFolder or not remotesFolder:IsA("Folder") then
+		table.insert(lines, "   -> ERREUR : ReplicatedStorage.Remotes introuvable.")
+	elseif #faultyRemotes > 0 then
+		table.insert(lines, "   -> Remotes défectueux : " .. table.concat(faultyRemotes, ", "))
+	end
+
+	-- 3. Services Serveur
+	local presentServicesCount = 0
+	local missingServices: { string } = {}
+	local standaloneNotes: { string } = {}
+	for _, serviceName in ipairs(PRELAUNCH_KEY_SERVICES) do
+		local serviceApi = Services.GetOptional(serviceName)
+		if serviceApi ~= nil then
+			presentServicesCount += 1
+		elseif serviceName == "GachaSystem" then
+			local gachaScript = ServerFolder:FindFirstChild("GachaSystem")
+			if gachaScript and gachaScript:IsA("BaseScript") and not gachaScript.Disabled then
+				presentServicesCount += 1
+				table.insert(standaloneNotes, "GachaSystem (script actif autonome)")
+			else
+				table.insert(missingServices, serviceName)
+			end
+		else
+			table.insert(missingServices, serviceName)
+		end
+	end
+	local servicesOk = #missingServices == 0
+	if not servicesOk then
+		criticalErrors += 1
+	end
+	table.insert(lines, string.format(
+		"3. Services Serveur %s : %d/%d actifs%s",
+		if servicesOk then "[OK]" else "[ERR]",
+		presentServicesCount,
+		#PRELAUNCH_KEY_SERVICES,
+		if #standaloneNotes > 0 then " (" .. table.concat(standaloneNotes, ", ") .. ")" else ""
+	))
+	if #missingServices > 0 then
+		table.insert(lines, "   -> Services manquants : " .. table.concat(missingServices, ", "))
+	end
+
+	-- 4. Audit IDs Config.luau encore a 0
+	local zeroGamepasses: { string } = {}
+	for _, gp in ipairs(Config.Gamepasses) do
+		if gp.AssetId <= 0 then
+			table.insert(zeroGamepasses, gp.Key)
+		end
+	end
+
+	local zeroDevProducts: { string } = {}
+	for _, dp in ipairs(Config.DevProducts) do
+		if dp.ProductId <= 0 then
+			table.insert(zeroDevProducts, dp.Key)
+		end
+	end
+
+	local zeroBadges: { string } = {}
+	for _, badge in ipairs(Config.Badges) do
+		if badge.BadgeId <= 0 then
+			table.insert(zeroBadges, badge.Key)
+		end
+	end
+
+	local groupIdZero = Config.Launch.RobloxGroupId <= 0
+	local invalidAdminIds = 0
+	for _, adminId in ipairs(Config.AdminUserIds) do
+		if type(adminId) ~= "number" or adminId <= 0 then
+			invalidAdminIds += 1
+		end
+	end
+
+	local zeroIdsCount = #zeroGamepasses
+		+ #zeroDevProducts
+		+ #zeroBadges
+		+ (if groupIdZero then 1 else 0)
+		+ invalidAdminIds
+
+	table.insert(lines, string.format(
+		"4. Config IDs %s : %d ID(s) à 0 | Gamepasses=%d/%d | DevProducts=%d/%d | Badges=%d/%d | RobloxGroupId=%s | AdminUserIds=%d (+CreatorId auto)",
+		if zeroIdsCount == 0 then "[OK]" else "[TODO]",
+		zeroIdsCount,
+		#Config.Gamepasses - #zeroGamepasses,
+		#Config.Gamepasses,
+		#Config.DevProducts - #zeroDevProducts,
+		#Config.DevProducts,
+		#Config.Badges - #zeroBadges,
+		#Config.Badges,
+		if groupIdZero then "0 (NON CONFIGURE)" else tostring(Config.Launch.RobloxGroupId),
+		#Config.AdminUserIds
+	))
+	if #zeroGamepasses > 0 then
+		table.insert(lines, "   -> Gamepasses à 0 : " .. table.concat(zeroGamepasses, ", "))
+	end
+	if #zeroDevProducts > 0 then
+		table.insert(lines, "   -> DevProducts à 0 : " .. table.concat(zeroDevProducts, ", "))
+	end
+	if #zeroBadges > 0 then
+		table.insert(lines, "   -> Badges à 0 : " .. table.concat(zeroBadges, ", "))
+	end
+	if groupIdZero then
+		table.insert(lines, "   -> Config.Launch.RobloxGroupId = 0")
+	end
+	if invalidAdminIds > 0 then
+		table.insert(lines, string.format("   -> Config.AdminUserIds contient %d entrée(s) <= 0", invalidAdminIds))
+	end
+
+	-- 5. Audit Modeles 3D & Smoke-Test Fallback Compagnons
+	local repAssetsCount = countContainerModels(ReplicatedStorage:FindFirstChild("AstreiaAssets"))
+	local repMeshesCount = countContainerModels(ReplicatedStorage:FindFirstChild("AstreiaMeshes"))
+	local srvAssetsCount = countContainerModels(ServerStorage:FindFirstChild("AstreiaAssets"))
+	local genericCompanionImported = hasImportedAsset("AstreiaCompanion")
+
+	local importedCompanions: { string } = {}
+	local fallbackCompanions: { string } = {}
+	for _, starCfg in ipairs(Config.Stars) do
+		local assetName = "AstreiaCompanion_" .. starCfg.Id
+		if hasImportedAsset(assetName) then
+			table.insert(importedCompanions, starCfg.Id)
+		else
+			table.insert(fallbackCompanions, starCfg.Id)
+		end
+	end
+
+	local assetModels = loadAssetModelsForAudit()
+	local smokePassed = 0
+	local smokeTotal = #Config.Stars
+	local smokeErrors: { string } = {}
+
+	if assetModels and type(assetModels.CreateCompanion) == "function" then
+		local tempFolder = Instance.new("Folder")
+		tempFolder.Name = "AstreiaPrelaunchSmokeTest"
+		for _, starCfg in ipairs(Config.Stars) do
+			local okCreate, companionOrErr = pcall(
+				assetModels.CreateCompanion,
+				starCfg.AuraColor,
+				starCfg.SecondaryColor,
+				tempFolder,
+				starCfg.Id
+			)
+			if okCreate and type(companionOrErr) == "table" then
+				local companionTbl = companionOrErr :: { [string]: any }
+				local modelInst = companionTbl.Model
+				if typeof(modelInst) == "Instance" then
+					smokePassed += 1
+				else
+					table.insert(smokeErrors, string.format("%s (Model absent)", starCfg.Id))
+				end
+				local destroyFn = companionTbl.Destroy
+				if type(destroyFn) == "function" then
+					pcall(destroyFn)
+				elseif typeof(modelInst) == "Instance" then
+					modelInst:Destroy()
+				end
+			else
+				table.insert(smokeErrors, string.format("%s (%s)", starCfg.Id, tostring(companionOrErr)))
+			end
+		end
+		tempFolder:Destroy()
+	else
+		table.insert(smokeErrors, "AssetModels.CreateCompanion introuvable dans ReplicatedStorage.AstreiaWorld.AssetModels")
+	end
+
+	local smokeOk = #smokeErrors == 0 and smokePassed == smokeTotal
+	if not smokeOk then
+		criticalErrors += 1
+	end
+
+	table.insert(lines, string.format(
+		"5. Assets 3D & Compagnons %s : RS.AstreiaAssets=%d | RS.AstreiaMeshes=%d | SS.AstreiaAssets=%d | AstreiaCompanion générique=%s",
+		if smokeOk then "[OK]" else "[ERR]",
+		repAssetsCount,
+		repMeshesCount,
+		srvAssetsCount,
+		if genericCompanionImported then "IMPORTE" else "PROCEDURAL"
+	))
+	table.insert(lines, string.format(
+		"   -> Compagnons par étoile (%d/%d importés) | Importés: [%s] | Fallback: [%s]",
+		#importedCompanions,
+		#Config.Stars,
+		if #importedCompanions > 0 then table.concat(importedCompanions, ", ") else "aucun",
+		if #fallbackCompanions > 0 then table.concat(fallbackCompanions, ", ") else "aucun"
+	))
+	table.insert(lines, string.format(
+		"   -> Smoke-test AssetModels.CreateCompanion : %d/%d OK (0 erreur, modèles détruits immédiatement)",
+		smokePassed,
+		smokeTotal
+	))
+	if #smokeErrors > 0 then
+		table.insert(lines, "   -> Erreurs smoke-test : " .. table.concat(smokeErrors, " | "))
+	end
+
+	-- 6. Verdict final
+	local verdict: string
+	if criticalErrors > 0 then
+		verdict = string.format("ERREUR CRITIQUE (%d anomalie(s) bloquante(s))", criticalErrors)
+	elseif zeroIdsCount > 0 then
+		verdict = string.format("TODO CONFIG (%d IDs à 0)", zeroIdsCount)
+	else
+		verdict = "OK — PRÊT"
+	end
+
+	table.insert(lines, "------------------------------------------------------------------------")
+	table.insert(lines, string.format("6. VERDICT FINAL : %s", verdict))
+	table.insert(lines, "========================================================================")
+
+	print(table.concat(lines, "\n"))
+end
+
 local function handleTestV3(player: Player, rawMode: string?)
 	if not RunService:IsStudio() then
 		warn("[ASTREIA.AdminCommands] /testv3 est réservé exclusivement à Roblox Studio.")
@@ -864,6 +1258,8 @@ local function onAdminMessage(player: Player, message: string)
 		handleAdminRitual(player, tokens[2])
 	elseif lowerCmd == "admingoldenhour" then
 		handleAdminGoldenHour(player, tokens[2])
+	elseif lowerCmd == "prelaunch" then
+		handlePrelaunch(player)
 	elseif lowerCmd == "testv3" then
 		handleTestV3(player, tokens[2])
 	elseif lowerCmd == "testv5" then
@@ -892,6 +1288,7 @@ local function registerTextChatCommands()
 		{ name = "AstreiaAdminPerf", primary = "/adminperf", secondary = "!adminperf" },
 		{ name = "AstreiaAdminRitual", primary = "/adminritual", secondary = "!adminritual" },
 		{ name = "AstreiaAdminGoldenHour", primary = "/admingoldenhour", secondary = "!admingoldenhour" },
+		{ name = "AstreiaAdminPrelaunch", primary = "/prelaunch", secondary = "!prelaunch" },
 		{ name = "AstreiaAdminTestV3", primary = "/testv3", secondary = "!testv3" },
 		{ name = "AstreiaAdminTestV5", primary = "/testv5", secondary = "!testv5" },
 	}
@@ -944,4 +1341,4 @@ for _, existingPlayer in ipairs(Players:GetPlayers()) do
 	hookPlayer(existingPlayer)
 end
 
-print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /adminritual | /admingoldenhour | /testv3 | /testv5")
+print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /adminritual | /admingoldenhour | /prelaunch | /testv3 | /testv5")

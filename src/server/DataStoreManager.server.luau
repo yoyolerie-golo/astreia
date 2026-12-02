@@ -35,6 +35,10 @@ local LOCK_EXPIRY_SECONDS = 300
 local RETRY_BACKOFF_SECONDS: { number } = { 0.5, 1.5, 3.0 }
 local DEFAULT_WAIT_PROFILE_TIMEOUT = 10
 local BIND_TO_CLOSE_TIMEOUT_SECONDS = 25
+local BIND_TO_CLOSE_STUDIO_TIMEOUT_SECONDS = 5
+local AUTOSAVE_MIN_UPDATE_ASYNC_BUDGET = 5
+local RETRY_WORKER_INTERVAL_SECONDS = 10
+local RETRY_MIN_UPDATE_ASYNC_BUDGET = 3
 
 local COOLDOWN_GET_PROFILE = 1.0
 local COOLDOWN_EQUIP_AURA = 0.5
@@ -102,8 +106,10 @@ local loadingUsers: { [number]: boolean } = {}
 local loadFailedUsers: { [number]: boolean } = {}
 local profileWaiters: { [number]: { ProfileWaiter } } = {}
 local activeSaveLocks: { [number]: SaveLockEntry } = {}
+local pendingRetryUsers: { [number]: boolean } = {}
 local activeSaveCount = 0
 local isShuttingDown = false
+local bindToCloseRegistered = false
 
 local cooldowns = ServerUtils.CreateCooldownTracker()
 
@@ -1079,10 +1085,21 @@ local function releaseDanglingLock(userId: number, profileSnapshot: Types.Player
 	releaseSaveLock(userId)
 end
 
+local function getUpdateAsyncBudget(): number
+	local ok, budget = pcall(function()
+		return DataStoreService:GetRequestBudgetForRequestType(Enum.DataStoreRequestType.UpdateAsync)
+	end)
+	if ok and type(budget) == "number" and ServerUtils.IsFiniteNumber(budget) then
+		return math.max(0, math.floor(budget))
+	end
+	return 0
+end
+
 local function saveSession(session: PlayerSession, releaseLock: boolean): boolean
 	acquireSaveLock(session.UserId)
 
 	if session.Released then
+		pendingRetryUsers[session.UserId] = nil
 		releaseSaveLock(session.UserId)
 		return true
 	end
@@ -1095,12 +1112,21 @@ local function saveSession(session: PlayerSession, releaseLock: boolean): boolea
 
 	if not callOk then
 		warn(string.format("[ASTREIA.DataStoreManager] Exception lors de la sauvegarde pour %d: %s", session.UserId, tostring(saved)))
-	elseif success then
+	end
+
+	if success then
 		if session.MutationVersion == savedVersion then
 			session.Dirty = false
 		end
+		pendingRetryUsers[session.UserId] = nil
 		if releaseLock then
 			session.Released = true
+		end
+	else
+		-- Preserve Dirty flag and enqueue in rescue retry queue while session remains active
+		session.Dirty = true
+		if not releaseLock and not isShuttingDown and sessions[session.UserId] == session then
+			pendingRetryUsers[session.UserId] = true
 		end
 	end
 
@@ -1227,6 +1253,28 @@ local function savePlayerNow(player: Player): boolean
 	return saveSession(session, false)
 end
 
+local function getDiagnosticStatus(): ServerTypes.DataStoreDiagnosticStatus
+	local activeCount = 0
+	for _ in pairs(sessions) do
+		activeCount += 1
+	end
+
+	local pendingRetriesCount = 0
+	for _, isPending in pairs(pendingRetryUsers) do
+		if isPending then
+			pendingRetriesCount += 1
+		end
+	end
+
+	return {
+		MemoryFallbackMode = memoryFallbackMode,
+		ActiveSessionsCount = activeCount,
+		PendingRetriesCount = pendingRetriesCount,
+		UpdateAsyncBudget = getUpdateAsyncBudget(),
+		BindToCloseRegistered = bindToCloseRegistered,
+	}
+end
+
 local api: ServerTypes.DataStoreManagerApi = {
 	WaitForProfile = waitForProfile,
 	GetProfile = getProfile,
@@ -1235,6 +1283,7 @@ local api: ServerTypes.DataStoreManagerApi = {
 	PushProfileUpdate = pushProfileUpdate,
 	SyncPlayerAttributes = syncPlayerAttributes,
 	SavePlayerNow = savePlayerNow,
+	GetDiagnosticStatus = getDiagnosticStatus,
 }
 
 Services.Register("DataStoreManager", api)
@@ -1320,6 +1369,7 @@ local function onPlayerRemoving(player: Player)
 
 	-- Detach immediately so no further mutations can happen after departure
 	sessions[userId] = nil
+	pendingRetryUsers[userId] = nil
 	saveSession(session, true)
 end
 
@@ -1330,7 +1380,7 @@ for _, existingPlayer in ipairs(Players:GetPlayers()) do
 	task.spawn(onPlayerAdded, existingPlayer)
 end
 
--- Periodic Auto-Save Loop (dirty profiles only)
+-- Periodic Auto-Save Loop (dirty profiles only, throttled to preserve budget for critical saves)
 task.spawn(function()
 	local interval = Config.Gameplay.ProfileAutoSaveIntervalSeconds
 	while not isShuttingDown do
@@ -1346,8 +1396,28 @@ task.spawn(function()
 			end
 		end
 
+		if #dirtySessions == 0 then
+			continue
+		end
+
+		if not memoryFallbackMode and getUpdateAsyncBudget() < AUTOSAVE_MIN_UPDATE_ASYNC_BUDGET then
+			warn(string.format(
+				"[ASTREIA.DataStoreManager] Autosave reporté au cycle suivant : budget UpdateAsync < %d (%d session(s) en attente).",
+				AUTOSAVE_MIN_UPDATE_ASYNC_BUDGET,
+				#dirtySessions
+			))
+			continue
+		end
+
 		for _, session in ipairs(dirtySessions) do
 			if isShuttingDown then
+				break
+			end
+			if not memoryFallbackMode and getUpdateAsyncBudget() < AUTOSAVE_MIN_UPDATE_ASYNC_BUDGET then
+				warn(string.format(
+					"[ASTREIA.DataStoreManager] Autosave interrompu pour préserver le budget critique (UpdateAsync < %d).",
+					AUTOSAVE_MIN_UPDATE_ASYNC_BUDGET
+				))
 				break
 			end
 			if sessions[session.UserId] == session and session.Dirty then
@@ -1357,30 +1427,95 @@ task.spawn(function()
 	end
 end)
 
--- Reliable Server Shutdown Flush (parallel saves, max 25s)
+-- Rescue Retry Worker (retries failed saves every 10s when UpdateAsync budget >= 3)
+task.spawn(function()
+	while not isShuttingDown do
+		task.wait(RETRY_WORKER_INTERVAL_SECONDS)
+		if isShuttingDown then
+			break
+		end
+
+		local retryUserIds: { number } = {}
+		for userId, isPending in pairs(pendingRetryUsers) do
+			if isPending then
+				table.insert(retryUserIds, userId)
+			end
+		end
+
+		if #retryUserIds == 0 then
+			continue
+		end
+
+		if not memoryFallbackMode and getUpdateAsyncBudget() < RETRY_MIN_UPDATE_ASYNC_BUDGET then
+			continue
+		end
+
+		for _, userId in ipairs(retryUserIds) do
+			if isShuttingDown then
+				break
+			end
+
+			local session = sessions[userId]
+			if not session or session.Released or session.Player.Parent ~= Players or not session.Dirty then
+				pendingRetryUsers[userId] = nil
+				continue
+			end
+
+			if not memoryFallbackMode and getUpdateAsyncBudget() < RETRY_MIN_UPDATE_ASYNC_BUDGET then
+				break
+			end
+
+			saveSession(session, false)
+		end
+	end
+end)
+
+-- Reliable Server Shutdown Flush (parallel saves, bounded 25s max in prod, fast flush in Studio)
 game:BindToClose(function()
 	isShuttingDown = true
 
 	local pendingSessions: { PlayerSession } = {}
 	for userId, session in pairs(sessions) do
 		sessions[userId] = nil
+		pendingRetryUsers[userId] = nil
 		resolveProfileWaiters(userId, nil)
 		table.insert(pendingSessions, session)
 	end
+	table.clear(pendingRetryUsers)
 
 	local remainingCloseTasks = #pendingSessions
 	for _, session in ipairs(pendingSessions) do
 		task.spawn(function()
-			saveSession(session, true)
+			local ok, err = pcall(saveSession, session, true)
+			if not ok then
+				warn(string.format(
+					"[ASTREIA.DataStoreManager] Erreur BindToClose lors de la sauvegarde pour %d: %s",
+					session.UserId,
+					tostring(err)
+				))
+			end
 			remainingCloseTasks -= 1
 		end)
 	end
 
-	local deadline = os.clock() + BIND_TO_CLOSE_TIMEOUT_SECONDS
+	local maxWaitSeconds = if RunService:IsStudio()
+		then BIND_TO_CLOSE_STUDIO_TIMEOUT_SECONDS
+		else BIND_TO_CLOSE_TIMEOUT_SECONDS
+	local deadline = os.clock() + maxWaitSeconds
 	while (remainingCloseTasks > 0 or activeSaveCount > 0) and os.clock() < deadline do
-		task.wait(0.1)
+		task.wait(0.05)
+	end
+
+	if remainingCloseTasks > 0 or activeSaveCount > 0 then
+		warn(string.format(
+			"[ASTREIA.DataStoreManager] BindToClose expiré après %.1fs (%d tâche(s) restante(s), %d sauvegarde(s) active(s)).",
+			maxWaitSeconds,
+			remainingCloseTasks,
+			activeSaveCount
+		))
 	end
 end)
+bindToCloseRegistered = true
 
 -- ============================================================================
 -- Remotes Handled Directly by DataStoreManager

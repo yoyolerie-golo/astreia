@@ -1,12 +1,22 @@
-# ASTREIA — Checklist de Mise en Production Roblox (V5 Production-Ready)
+# ASTREIA — Checklist de Mise en Production Roblox (V6 Production-Ready)
 
-Ce guide centralise **tous les identifiants, badges, assets audio/3D et vérifications** restants à remplir sur la branche **`feat/production-assets`** avant la publication publique sur Roblox (**Arch Linux + Vinegar + Rojo**).
+Ce guide centralise l'état de mise en production et les **derniers points restants** avant la publication publique sur Roblox (**Arch Linux + Vinegar + Rojo**).
 
-> **État technique V5 vérifié :** **54 Remotes** (`33 RemoteFunctions` + `21 RemoteEvents`), **100 % câblés Serveur (`src/server/`) & Client (`src/client/`)** et documentés dans [`src/shared/NetworkContract.md`](./src/shared/NetworkContract.md).
+> **État technique V6 vérifié :** **57 Remotes** (`33 RemoteFunctions` + `24 RemoteEvents`, incluant `RequestMarkIntroSeen`, `RequestSetEmote` et `PlayerEmoteChanged`), **100 % câblés Serveur (`src/server/`) & Client (`src/client/`)** et documentés dans [`src/shared/NetworkContract.md`](./src/shared/NetworkContract.md).
+>
+> **Déjà remplis & validés (merge `feat/production-assets`) :**
+> - **4/4 Gamepasses** (`Config.Gamepasses`) et **5/5 Developer Products** (`Config.DevProducts`) renseignés et en vente.
+> - **31/31 slots audio** (`src/client/Modules/SoundIds.luau`) remplis avec des sons du Creator Store sous licence Roblox.
+> - **42 icônes illustrées + 9 icônes boutique**, **6 modèles Blender `.fbx`** approuvés, textures & meshes d'auras.
+>
+> **Derniers points à finaliser avant publication (7 IDs + pack compagnons 3D) :**
+> 1. **6 Badges Roblox** dans `Config.Badges` (`FirstStar`, `FirstMythic`, `MutationHunter`, `Index100`, `DawnKeeperDay7`, `ForgeMaster` — encore à `BadgeId = 0`).
+> 2. **1 Groupe Roblox** dans `Config.Launch.RobloxGroupId` (encore à `0`).
+> 3. **Import Studio de `compagnons_astreia.zip`** dans `ReplicatedStorage.AstreiaAssets` *(optionnel / plug-and-play : repli silencieux garanti vers `AstreiaCompanion` puis Lumi procédural si un `.fbx` manque ou est invalide)*.
 >
 > **Vérification automatique en 1 commande :**
 > ```bash
-> ./scripts/prelaunch-audit.sh          # Vérifie JSON, build Rojo, 54 remotes (Serveur + Client + Contrat), casts Luau, glyphes & liste les TODOs
+> ./scripts/prelaunch-audit.sh          # Vérifie JSON, build Rojo, 57 remotes (Serveur + Client + Contrat), casts Luau, glyphes & liste les 7 TODOs restants
 > ./scripts/prelaunch-audit.sh --strict # Échoue tant qu'un ID Robux, BadgeId, GroupId ou slot audio reste vide
 > ```
 
@@ -35,22 +45,22 @@ Pour changer une icône : modifier le SVG, le rendre (`rsvg-convert -w 256 -h 25
 
 Les 9 icônes de la page Roblox (`assets/icons/<Clé>.png`, 512x512) sont redessinées dans le même style et envoyées sur les 4 passes et les 5 produits.
 
-## 2. IDs à remplir dans `src/shared/Config.luau`
+## 2. État des IDs dans `src/shared/Config.luau`
 
-### A. Gamepasses (`Config.Gamepasses` — 4 IDs renseignés)
-Créés sur l'univers `10780111314` (en vente, icônes dans `assets/icons/`) :
+### A. Gamepasses (`Config.Gamepasses` — 4/4 IDs remplis via `feat/production-assets`)
+Déjà créés sur l'univers `10780111314`, en vente et branchés (icônes dans `assets/icons/`) :
 
-| Clé (`Key`) | Champ à remplir | Nom affiché | Prix conseillé | Effet serveur |
+| Clé (`Key`) | `AssetId` configuré | Nom affiché | Prix | Effet serveur |
 | --- | --- | --- | --- | --- |
 | `DoubleLuck` | `2104774267` | Chance x2 | 249 R$ | Multiplicateur `x2.0` Chance (captures + Gacha) |
 | `VIPGolden` | `2104966276` | VIP • Gardien Doré | 399 R$ | `x1.25` Chance, `+25` slots sac, titre *Gardien Doré* |
 | `ExtraStorage50` | `2104696267` | Sac Stellaire +50 | 149 R$ | `+50` slots d'inventaire (cumulable VIP -> 275) |
 | `AutoRollGacha` | `2105278260` | Auto-Roll Gacha | 199 R$ | Débloque le mode Auto-Roll Gacha continu |
 
-### B. Developer Products (`Config.DevProducts` — 5 IDs renseignés)
-Créés sur l'univers `10780111314` (en vente, icônes dans `assets/icons/`) :
+### B. Developer Products (`Config.DevProducts` — 5/5 IDs remplis via `feat/production-assets`)
+Déjà créés sur l'univers `10780111314`, en vente et branchés (icônes dans `assets/icons/`) :
 
-| Clé (`Key`) | Champ à remplir | Nom affiché | Prix conseillé | Effet serveur |
+| Clé (`Key`) | `ProductId` configuré | Nom affiché | Prix | Effet serveur |
 | --- | --- | --- | --- | --- |
 | `ServerMeteorShower` | `3737906847` | Pluie de Météores (Serveur) | 99 R$ | Déclenche/met en file `MeteorShower` + Bénédiction Partagée + 1 tirage offert |
 | `ServerAuroraBorealis` | `3737906858` | Aurore Boréale (Serveur) | 149 R$ | Déclenche/met en file `AuroraBorealis` + Bénédiction Partagée + 1 tirage offert |
@@ -58,10 +68,10 @@ Créés sur l'univers `10780111314` (en vente, icônes dans `assets/icons/`) :
 | `StardustPouchSmall` | `3737906882` | Bourse de Stardust (1 500) | 79 R$ | `+1 500` Stardust immédiats |
 | `StardustPouchLarge` | `3737906889` | Coffre de Stardust (5 000) | 199 R$ | `+5 000` Stardust immédiats |
 
-*(Tant qu'un ID reste à `0`, le serveur retourne proprement `ERR_PRODUCT_NOT_CONFIGURED` et le client affiche « Bientôt disponible ».)*
+*(Sécurité active : si un ID repassait à `0`, le serveur retourne proprement `ERR_PRODUCT_NOT_CONFIGURED` et le client affiche « Bientôt disponible ».)*
 
-### C. Badges Roblox (`Config.Badges` — 6 IDs actuellement à `BadgeId = 0`)
-Crée ces 6 Badges dans le **Creator Dashboard** puis remplace `BadgeId = 0` dans `src/shared/Config.luau` :
+### C. [A REMPLIR] Badges Roblox (`Config.Badges` — 6 IDs restants à `BadgeId = 0`)
+Crée ces **6 Badges** dans le **Creator Dashboard** puis remplace `BadgeId = 0` dans `src/shared/Config.luau` :
 
 | Clé (`Key`) | Champ à remplir | Nom affiché | Condition serveur (`BadgeManager.server.luau`) |
 | --- | --- | --- | --- |
@@ -74,18 +84,18 @@ Crée ces 6 Badges dans le **Creator Dashboard** puis remplace `BadgeId = 0` dan
 
 *(Tant qu'un `BadgeId` vaut `0`, `BadgeService:AwardBadge` est ignoré sans erreur tout en traçant `profile.UnlockedBadges` et en synchronisant rétroactivement dès que l'ID est rempli.)*
 
-### D. Groupe Roblox, Événement de Lancement & Admins (`src/shared/Config.luau`)
+### D. [A REMPLIR] Groupe Roblox, Événement de Lancement & Admins (`src/shared/Config.luau`)
 | Paramètre | Valeur actuelle | Action avant publication |
 | --- | --- | --- |
-| `Config.Launch.RobloxGroupId` | `0` | Renseigner l'ID de ton groupe Roblox (active automatiquement `+10 %` Chance permanent + `500 Stardust` de bienvenue) |
+| `Config.Launch.RobloxGroupId` | `0` (**7e point restant**) | Renseigner l'ID de ton groupe Roblox (active automatiquement `+10 %` Chance permanent + `500 Stardust` de bienvenue) |
 | `Config.Launch.LaunchEventActive` | `true` | Laisser à `true` pour la Semaine de Lancement (`x1.5` Stardust global), passer à `false` après l'event |
 | `Config.AdminUserIds` | `{}` | Optionnel : ton compte créateur (`game.CreatorId`) et Studio sont déjà autorisés ; ajoute ici les UserIds d'éventuels co-admins / modérateurs |
 
 ---
 
-## 3. Assets Audio (`src/client/Modules/SoundIds.luau` — 31 slots remplis)
+## 3. Assets Audio (`src/client/Modules/SoundIds.luau` — 31/31 slots remplis via `feat/production-assets`)
 
-Les 31 slots sont remplis avec des sons gratuits du Creator Store issus du catalogue sous licence Roblox (musiques `APMOfficial`, effets `ProSoundEffects`) : aucun upload n'est nécessaire. Le nom de chaque asset est en commentaire dans `SoundIds.luau` pour l'écouter ou le remplacer depuis la Toolbox. Roblox ne normalise pas le volume : mesure un son de remplacement avant de l'intégrer, et ajuste `SoundIds.MusicVolume` pour une musique plus forte que les autres. Rôle des 22 slots qui étaient vides :
+Les **31/31 slots** sont remplis grâce au merge `feat/production-assets` avec des sons gratuits du Creator Store issus du catalogue sous licence Roblox (musiques `APMOfficial`, effets `ProSoundEffects`) : aucun upload supplémentaire n'est nécessaire. Le nom de chaque asset est en commentaire dans `SoundIds.luau` pour l'écouter ou le remplacer depuis la Toolbox. Roblox ne normalise pas le volume : mesure un son de remplacement avant de l'intégrer, et ajuste `SoundIds.MusicVolume` pour une musique plus forte que les autres. Détail des 22 slots complétés lors du merge :
 
 | Catégorie | Clé (`SoundIds.<Cat>.<Key>`) | Rôle |
 | --- | --- | --- |
