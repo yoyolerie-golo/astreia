@@ -17,6 +17,7 @@
 	  /adminperf
 	  /adminritual [amount|trigger]
 	  /admingoldenhour [durationSeconds=900]
+	  /adminaura [liste|<numéro ou nom>|suivante|precedente|moment|qualite <high|medium|low|auto>|off]
 	  /testv3 [all|trade|mythic|daily|tutorial] (Studio uniquement : test rapide V3/V4)
 	ServerScriptService.Server.AdminCommands
 ]]
@@ -103,6 +104,7 @@ local ADMIN_COMMAND_NAMES: { [string]: boolean } = {
 	adminperf = true,
 	adminritual = true,
 	admingoldenhour = true,
+	adminaura = true,
 	testv3 = true,
 }
 
@@ -465,6 +467,97 @@ local function handleAdminBoost(player: Player, rawLuckMult: string?, rawDuratio
 	end
 end
 
+-- Aura test bench. The attributes replicate from the server, so every player sees the admin's test aura.
+local AURA_PREVIEW_ATTRIBUTE = "AstreiaAuraPreview"
+local AURA_QUALITY_ATTRIBUTE = "AstreiaAuraQuality"
+local AURA_MOMENT_ATTRIBUTE = "AstreiaAuraMoment"
+local AURA_NOTE_ATTRIBUTE = "AstreiaAuraNote"
+local auraNoteCount = 0
+
+-- Sculpted auras are the client modules of Modules/AuraShows; a module is named after its aura id.
+local function listAuraShows(): { string }
+	local ids: { string } = {}
+	local node: Instance? = game:GetService("StarterPlayer")
+	for _, name in { "StarterPlayerScripts", "Client", "Modules", "AuraShows" } do
+		node = if node then node:FindFirstChild(name) else nil
+	end
+	for _, module in if node then node:GetChildren() else {} do
+		if module:IsA("ModuleScript") then
+			table.insert(ids, module.Name)
+		end
+	end
+	table.sort(ids)
+	return ids
+end
+
+local function auraNote(player: Player, text: string)
+	auraNoteCount += 1
+	player:SetAttribute(AURA_NOTE_ATTRIBUTE, string.format("%d|%s", auraNoteCount, text))
+	print(string.format("[ASTREIA.AdminCommands] /adminaura %s (%d) : %s", player.Name, player.UserId, text))
+end
+
+local function handleAdminAura(player: Player, rawArg: string?, rawValue: string?)
+	local ids = listAuraShows()
+	local arg = string.lower(rawArg or "liste")
+	local current = player:GetAttribute(AURA_PREVIEW_ATTRIBUTE)
+	local index = if type(current) == "string" then table.find(ids, current) else nil
+
+	if arg == "liste" or arg == "list" then
+		local lines: { string } = {}
+		for i, id in ids do
+			table.insert(lines, string.format("%d %s", i, id))
+		end
+		auraNote(player, table.concat(lines, " • ") .. " • puis : suivante, moment, qualite <high|medium|low|auto>, off")
+		return
+	elseif arg == "off" then
+		player:SetAttribute(AURA_PREVIEW_ATTRIBUTE, nil)
+		auraNote(player, "aura de test retirée")
+		return
+	elseif arg == "moment" then
+		player:SetAttribute(AURA_MOMENT_ATTRIBUTE, ((player:GetAttribute(AURA_MOMENT_ATTRIBUTE) :: number?) or 0) + 1)
+		auraNote(player, "grand moment lancé")
+		return
+	elseif arg == "qualite" or arg == "quality" then
+		local quality = string.lower(rawValue or "")
+		if quality == "high" or quality == "medium" or quality == "low" then
+			player:SetAttribute(AURA_QUALITY_ATTRIBUTE, quality)
+			auraNote(player, "qualité forcée : " .. quality)
+		elseif quality == "auto" then
+			player:SetAttribute(AURA_QUALITY_ATTRIBUTE, nil)
+			auraNote(player, "qualité automatique")
+		else
+			auraNote(player, "usage : /adminaura qualite <high|medium|low|auto>")
+		end
+		return
+	end
+
+	local chosen: string? = nil
+	if #ids > 0 and (arg == "suivante" or arg == "next") then
+		chosen = ids[(index or 0) % #ids + 1]
+	elseif #ids > 0 and (arg == "precedente" or arg == "prev") then
+		chosen = ids[((index or 1) - 2) % #ids + 1]
+	elseif tonumber(arg) then
+		chosen = ids[tonumber(arg) :: number]
+	else
+		-- Exact id first (sculpted aura or star), then the only sculpted aura whose id contains the text.
+		local matches: { string } = {}
+		for _, id in ids do
+			if string.lower(id) == arg then
+				chosen = id
+			elseif string.find(string.lower(id), arg, 1, true) then
+				table.insert(matches, id)
+			end
+		end
+		chosen = chosen or starLookupByLower[arg] or (if #matches == 1 then matches[1] else nil)
+	end
+	if not chosen then
+		auraNote(player, string.format("aura inconnue '%s' • /adminaura liste pour les voir", rawArg or ""))
+		return
+	end
+	player:SetAttribute(AURA_PREVIEW_ATTRIBUTE, chosen)
+	auraNote(player, "aura de test : " .. chosen)
+end
+
 local function handleAdminTp(player: Player, rawIslandId: string?)
 	if not rawIslandId or #rawIslandId == 0 then
 		warn("[ASTREIA.AdminCommands] Usage : /admintp <SanctuaryIsle|WhisperingAtoll|CelestialSpire>")
@@ -741,6 +834,8 @@ local function onAdminMessage(player: Player, message: string)
 		handleAdminRitual(player, tokens[2])
 	elseif lowerCmd == "admingoldenhour" then
 		handleAdminGoldenHour(player, tokens[2])
+	elseif lowerCmd == "adminaura" then
+		handleAdminAura(player, tokens[2], tokens[3])
 	elseif lowerCmd == "testv3" then
 		handleTestV3(player, tokens[2])
 	end
@@ -767,6 +862,7 @@ local function registerTextChatCommands()
 		{ name = "AstreiaAdminPerf", primary = "/adminperf", secondary = "!adminperf" },
 		{ name = "AstreiaAdminRitual", primary = "/adminritual", secondary = "!adminritual" },
 		{ name = "AstreiaAdminGoldenHour", primary = "/admingoldenhour", secondary = "!admingoldenhour" },
+		{ name = "AstreiaAdminAura", primary = "/adminaura", secondary = "!adminaura" },
 		{ name = "AstreiaAdminTestV3", primary = "/testv3", secondary = "!testv3" },
 	}
 
@@ -818,4 +914,4 @@ for _, existingPlayer in ipairs(Players:GetPlayers()) do
 	hookPlayer(existingPlayer)
 end
 
-print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /adminritual | /admingoldenhour | /testv3")
+print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /adminritual | /admingoldenhour | /adminaura | /testv3")

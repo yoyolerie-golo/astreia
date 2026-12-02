@@ -85,6 +85,12 @@ local function watchCamera()
 end
 
 player:GetAttributeChangedSignal(QUALITY_ATTRIBUTE):Connect(readOverride)
+-- /adminaura moment bumps this attribute: every signature in view then plays now instead of waiting its turn.
+local MOMENT_ATTRIBUTE = "AstreiaAuraMoment"
+local momentRequests = 0
+player:GetAttributeChangedSignal(MOMENT_ATTRIBUTE):Connect(function()
+	momentRequests += 1
+end)
 readOverride()
 gameSettings:GetPropertyChangedSignal("SavedQualityLevel"):Connect(function()
 	refreshDevice(true)
@@ -600,10 +606,18 @@ function AuraKit.signature(scene: Scene, interval: NumberRange, duration: number
 	local random = Random.new()
 	local nextAt = random:NextNumber(interval.Min, interval.Max)
 	local started = -math.huge
+	local answered = momentRequests
 	local function advance(frame: Frame): boolean
 		local eligible = not frame.calm and isNear(frame)
 		if not eligible then
 			started = -math.huge
+		end
+		if answered ~= momentRequests then
+			answered = momentRequests
+			if eligible and frame.time - started >= duration then
+				started = frame.time
+				nextAt = frame.time + duration + random:NextNumber(interval.Min, interval.Max)
+			end
 		end
 		if frame.time >= nextAt then
 			if eligible then

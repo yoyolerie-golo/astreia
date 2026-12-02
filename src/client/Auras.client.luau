@@ -17,6 +17,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TextChatService = game:GetService("TextChatService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
@@ -25,6 +26,7 @@ local Remotes = require(Shared:WaitForChild("Remotes"))
 
 local Modules = script.Parent:WaitForChild("Modules")
 local UIUtil = require(Modules:WaitForChild("UIUtil"))
+local Toast = require(Modules:WaitForChild("Toast"))
 local WorldAssets = require(Modules:WaitForChild("WorldAssets"))
 local AuraKit = require(script.Parent.Modules.AuraKit)
 
@@ -48,8 +50,9 @@ for _, module in Modules:WaitForChild("AuraShows"):GetChildren() do
 	end
 end
 
+-- Set by the server for /adminaura (admins only). A client that writes it on itself only changes its own screen.
 local PREVIEW_ATTRIBUTE = "AstreiaAuraPreview"
-local IN_STUDIO = RunService:IsStudio()
+local NOTE_ATTRIBUTE = "AstreiaAuraNote"
 local localPlayer = Players.LocalPlayer
 local ENTER_DISTANCE2 = 220 ^ 2
 local EXIT_DISTANCE2 = 240 ^ 2
@@ -260,7 +263,7 @@ local function stringAttribute(player: Player, name: string): string?
 end
 
 local function refresh(player: Player, state: PlayerAura)
-	local preview = if IN_STUDIO then stringAttribute(player, PREVIEW_ATTRIBUTE) else nil
+	local preview = stringAttribute(player, PREVIEW_ATTRIBUTE)
 	local id = preview or state.requested
 	local character = state.character
 	local child = if character and character:IsDescendantOf(workspace) then character:FindFirstChild("HumanoidRootPart") else nil
@@ -453,11 +456,9 @@ local function watchPlayer(player: Player)
 		state.requested = stringAttribute(player, "EquippedAura")
 		refresh(player, state)
 	end))
-	if IN_STUDIO then
-		table.insert(connections, player:GetAttributeChangedSignal(PREVIEW_ATTRIBUTE):Connect(function()
-			refresh(player, state)
-		end))
-	end
+	table.insert(connections, player:GetAttributeChangedSignal(PREVIEW_ATTRIBUTE):Connect(function()
+		refresh(player, state)
+	end))
 	table.insert(connections, player.CharacterAdded:Connect(function(character)
 		watchCharacter(player, state, character)
 	end))
@@ -468,6 +469,32 @@ local function watchPlayer(player: Player)
 	end))
 	watchCharacter(player, state, player.Character)
 end
+
+-- /adminaura answers with a toast and a chat line: the server writes "<counter>|<text>" on the admin's own Player.
+localPlayer:GetAttributeChangedSignal(NOTE_ATTRIBUTE):Connect(function()
+	local note = stringAttribute(localPlayer, NOTE_ATTRIBUTE)
+	local text = if note then string.match(note, "^%d+|(.+)$") else nil
+	local channels = TextChatService:FindFirstChild("TextChannels")
+	local general = if channels then channels:FindFirstChild("RBXGeneral") else nil
+	if not text then
+		return
+	end
+	for _, id in string.split(text, " ") do
+		local show = shows[id]
+		if show then
+			text = (string.gsub(text, id, show.Name .. " (" .. id .. ")", 1))
+		end
+	end
+	-- The list is too long for a toast: it goes to the chat only.
+	if #text <= 90 then
+		Toast.show(text, "Info", 4)
+	else
+		Toast.show("Liste des auras envoyée dans le chat", "Info", 4)
+	end
+	if general and general:IsA("TextChannel") then
+		general:DisplaySystemMessage("[Auras] " .. text)
+	end
+end)
 
 for _, player in Players:GetPlayers() do
 	watchPlayer(player)

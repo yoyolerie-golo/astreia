@@ -155,6 +155,15 @@ Exclusivement actif en Studio (`RunService:IsStudio()`) :
 - `/testv3 daily` — Réinitialise uniquement le timer Daily Login 7J.
 - `/testv3 tutorial` — Réinitialise le tutoriel 3 étapes à `0/3`.
 
+### Tester les auras sculptées (`/adminaura`)
+Réservé au créateur, aux `Config.AdminUserIds` et à Studio. Marche aussi dans le jeu publié ; les autres joueurs voient l'aura de test. Rien n'est écrit dans le profil.
+- `/adminaura` — Liste numérotée des auras sculptées (dans le chat).
+- `/adminaura 5` ou `/adminaura comet` — Met l'aura par son numéro ou un bout de son nom (un `StarId` marche aussi).
+- `/adminaura suivante` / `precedente` — Passe d'une aura à l'autre.
+- `/adminaura moment` — Lance le grand moment tout de suite.
+- `/adminaura qualite <high|medium|low|auto>` — Force le niveau de qualité (`low` = petit téléphone).
+- `/adminaura off` — Retire l'aura de test.
+
 ### Commandes Admin Live & Clips TikTok (Studio + Serveur Live pour `CreatorId` & `Config.AdminUserIds`)
 - `/admindrop AstreiaHeart Celestial Gacha` — Cinématique Mythique + bannière globale sur commande.
 - `/adminweather BloodMoon` *(ou `AuroraBorealis`, `MeteorShower`, `TwilightCalm`)* — Change immédiatement la météo.
