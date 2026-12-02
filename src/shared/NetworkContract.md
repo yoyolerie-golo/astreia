@@ -16,7 +16,7 @@ ReplicatedStorage
 │   ├── Config                     # ModuleScript (--!strict, table.freeze profond)
 │   └── Remotes                    # ModuleScript (--!strict, registre + getters typés)
 ├── AstreiaWorld                   # -> src/world/ (optionnel : Rojo 7.4+ "$path": { "optional": "src/world" })
-└── Remotes                        # Folder (33 RemoteFunctions + 22 RemoteEvents = 55 Remotes)
+└── Remotes                        # Folder (33 RemoteFunctions + 24 RemoteEvents = 57 Remotes)
     ├── [RemoteFunction] GetPlayerProfile
     ├── [RemoteFunction] GetWorldState
     ├── [RemoteFunction] RequestCatchStart
@@ -71,7 +71,9 @@ ReplicatedStorage
     ├── [RemoteEvent]    AfkRewardTick
     ├── [RemoteEvent]    RitualStateChanged
     ├── [RemoteEvent]    BadgeUnlocked
-    └── [RemoteEvent]    RequestMarkIntroSeen
+    ├── [RemoteEvent]    RequestMarkIntroSeen
+    ├── [RemoteEvent]    RequestSetEmote
+    └── [RemoteEvent]    PlayerEmoteChanged
 
 Workspace
 ├── FloatingIslands                # Folder (modèles d'îles créés dans Studio)
@@ -1433,6 +1435,62 @@ end
 
 ---
 
+### Domaine N — Emotes Cozy (V6 Phase 2)
+
+Le système d'**Emotes Cozy synchronisées** (`EmoteManager.server.luau`) gère 4 attitudes contemplatives (`Types.EmoteId`) répliquées à tous les clients :
+- `"SitSky"` : s'asseoir et contempler le ciel (boucle continue jusqu'à annulation).
+- `"RaiseLantern"` : lever sa lanterne stellaire (boucle continue jusqu'à annulation).
+- `"Celebrate"` : célébrer une capture/découverte (one-shot, remise automatiquement à `nil` après `2.6 s` via un compteur de génération serveur).
+- `"Meditate"` : méditer / flotter en apesanteur — **débloqué côté serveur** si le joueur a découvert au moins **5 étoiles distinctes** dans le Codex (`CodexRewards.CountDiscoveredStars(profile) >= 5`, palier 50 % Index) **OU** possède le Gamepass VIP (`MonetizationManager.GetPlayerState(player).IsVIP == true`).
+
+#### N1. `RequestSetEmote`
+- **Type :** `RemoteEvent`
+- **Direction :** `Client -> Server`
+- **Payload :** `Types.SetEmotePayload`
+  ```luau
+  {
+      emoteId: Types.EmoteId?, -- "SitSky" | "RaiseLantern" | "Celebrate" | "Meditate", ou nil pour arrêter l'emote active
+  }
+  ```
+- **Validation serveur & Anti-spam :**
+  - Protégé par `SecurityGuard.CheckRateLimit(player, "RequestSetEmote", 12)` (12 requêtes / 5 s) et un cooldown par joueur de `0.45 s` (`ServerUtils.CreateCooldownTracker()`) sur le déclenchement d'une emote.
+  - Valide que le payload est une table (`SecurityGuard.ValidateTable`) et que `emoteId` est soit `nil` (arrête immédiatement l'emote active), soit l'une des 4 valeurs de `Types.EmoteId`.
+  - Vérifie que le personnage du joueur est vivant (`Humanoid.Health > 0`) lors d'une activation.
+  - Vérifie côté serveur la condition de déblocage pour `"Meditate"` (`>= 5` étoiles découvertes au Codex ou `IsVIP == true`) ; si verrouillé, la requête est ignorée silencieusement sans modifier l'état.
+  - Réinitialise automatiquement `ActiveEmote = nil` sur `player.CharacterRemoving` et nettoie toutes les tables internes sur `Players.PlayerRemoving`.
+- **Exemple client :**
+```luau
+-- Démarrer une emote
+Remotes.GetEvent("RequestSetEmote"):FireServer({
+	emoteId = "SitSky",
+})
+
+-- Arrêter l'emote active
+Remotes.GetEvent("RequestSetEmote"):FireServer({
+	emoteId = nil,
+})
+```
+
+#### N2. `PlayerEmoteChanged`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client (All)`
+- **Payload :** `Types.PlayerEmoteChangedPayload`
+  ```luau
+  {
+      userId: number,
+      emoteId: Types.EmoteId?, -- emote active ou nil si arrêtée / expirée
+  }
+  ```
+- **Notes :** Diffusé à tous les clients via `FireAllClients` dès que l'emote active d'un joueur change (activation, arrêt manuel, expiration automatique de `"Celebrate"` après `2.6 s`, mort/respawn ou déconnexion). Synchronisé avec l'attribut répliqué `Player.ActiveEmote` (`string?`) pour permettre aux clients rejoignant en cours de session d'hydrater immédiatement la pose des joueurs déjà en emote.
+- **Exemple client :**
+```luau
+Remotes.GetEvent("PlayerEmoteChanged").OnClientEvent:Connect(function(payload: Types.PlayerEmoteChangedPayload)
+	-- Appliquer ou arrêter l'animation / les particules d'emote sur le personnage de payload.userId
+end)
+```
+
+---
+
 ## 5. Codes d'erreur standardisés (`ERR_*`)
 
 | Code d'erreur | Signification | Action UI recommandée |
@@ -1491,10 +1549,10 @@ end
 ## 6. Notes d'intégration pour Claude Code (`src/client/`)
 
 ### 6.1 Séquence de démarrage recommandée
-1. Connecter d'abord les écouteurs `OnClientEvent` (`ProfileUpdated`, `StarSpawned`, `StarDespawned`, `WeatherChanged`, `RareDiscoveryAnnounced`, `PlayerAuraChanged`, `DailyQuestUpdated`, `IndexMilestoneUnlocked`, `PlayerTitleChanged`, `PlayerCompanionChanged`, `GlobalAnnouncement`, `MonetizationUpdated`, `ActiveBoostsUpdated`, `TradeInviteReceived`, `TradeStateChanged`, `TutorialUpdated`, `ForgeCompleted`, `AfkRewardTick`, `RitualStateChanged`, `BadgeUnlocked`).
+1. Connecter d'abord les écouteurs `OnClientEvent` (`ProfileUpdated`, `StarSpawned`, `StarDespawned`, `WeatherChanged`, `RareDiscoveryAnnounced`, `PlayerAuraChanged`, `DailyQuestUpdated`, `IndexMilestoneUnlocked`, `PlayerTitleChanged`, `PlayerCompanionChanged`, `GlobalAnnouncement`, `MonetizationUpdated`, `ActiveBoostsUpdated`, `TradeInviteReceived`, `TradeStateChanged`, `TutorialUpdated`, `ForgeCompleted`, `AfkRewardTick`, `RitualStateChanged`, `BadgeUnlocked`, `PlayerEmoteChanged`).
 2. Appeler en parallèle `GetPlayerProfile:InvokeServer()`, `GetWorldState:InvokeServer()`, `GetMonetizationState:InvokeServer()`, `GetDailyLoginState:InvokeServer()`, `GetTutorialState:InvokeServer()`, `GetForgeCatalog:InvokeServer()`, `GetRitualState:InvokeServer()` et (optionnellement) `GetSocialRoster:InvokeServer()` / `GetLeaderboards:InvokeServer()`.
 3. Hydrater l'état client (HUD, inventaire et capacité effective `EffectiveMaxInventory`, équipement, quêtes journalières, paliers d'Index, titres, compagnon, Gamepasses / Auto-Roll / Bonus d'amis, Daily Login 7 jours, boosts temporaires actifs, tutoriel d'onboarding 3 étapes, météo courante, étoiles déjà actives dans `WorldStateData.ActiveStars`).
-4. Parcourir `Players:GetPlayers()` et lire `player:GetAttribute("EquippedAura")`, `player:GetAttribute("EquippedCompanion")` ainsi que `player:GetAttribute("EquippedTitle")` (ou utiliser le résultat de `GetSocialRoster`) pour afficher immédiatement les auras, compagnons et titres des joueurs déjà présents.
+4. Parcourir `Players:GetPlayers()` et lire `player:GetAttribute("EquippedAura")`, `player:GetAttribute("EquippedCompanion")`, `player:GetAttribute("EquippedTitle")` ainsi que `player:GetAttribute("ActiveEmote")` (ou utiliser le résultat de `GetSocialRoster`) pour afficher immédiatement les auras, compagnons, titres et emotes des joueurs déjà présents.
 
 ### 6.2 Conventions d'attributs répliqués par le serveur
 Pour faciliter la lecture visuelle côté client sans appels réseau supplémentaires :
@@ -1536,6 +1594,7 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
   - *(Tutoriel d'Onboarding — V4 Phase 10)* `TutorialCompleted: boolean` — `true` lorsque le tutoriel 3 étapes est terminé ou passé
   - *(Tutoriel d'Onboarding — V4 Phase 10)* `TutorialCurrentStep: number` — étape courante du tutoriel (`1..3`, ou `4` si terminé/passé)
   - *(Intro Cinématique — V6 Phase 1)* `IntroSeen: boolean` — `true` lorsque le joueur a déjà vu l'intro cinématique (ou a été migré depuis un profil existant ayant déjà capturé/tiré)
+  - *(Emotes Cozy — V6 Phase 2)* `ActiveEmote: string?` — identifiant de l'emote cozy active (`"SitSky" | "RaiseLantern" | "Celebrate" | "Meditate"`) ou `nil` si aucune emote n'est active
   - *(Zone AFK Feu du Crépuscule — V5 Phase 12)* `AfkZoneActive: boolean`, `AfkZoneSeated: boolean`, `AfkZoneMinutes: number`, `AfkZoneMultiplier: number`, `AfkZoneNextTickAt: number`, `AfkZoneSessionEarned: number`, `AfkZoneCapReached: boolean`, `AfkZoneVipBonus: boolean`
 - Sur `Workspace` *(météo live, file d'attente & Semaine de Lancement)* :
   - `CurrentWeather: Types.WeatherId`, `WeatherStartedAt: number`, `WeatherEndsAt: number`
@@ -1561,6 +1620,7 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
 | **Trading & Lancement** | Affiche invitations, fenêtre d'échange bilatérale, compte à rebours `confirmUnlockAt`, badges Groupe & Semaine de Lancement. | Verrouille les `EntryId`, applique la double validation + délai 2 s, exécute l'échange atomique sans modifier le Codex, sauvegarde immédiatement les 2 profils, attribue les bonus Groupe/Lancement. |
 | **Tutoriel d'Onboarding** | Affiche le bandeau/checklist 3 étapes depuis `Config.Tutorial`, le bouton « Passer » (`RequestSkipTutorial`) et les célébrations sur `TutorialUpdated`. | Suit de façon autoritaire les 3 jalons (`FirstCatch`, `FirstGacha`, `FirstEquipAura`), persiste `profile.Tutorial`, réplique `TutorialCompleted`/`TutorialCurrentStep` et crédite la récompense unique de `150` Stardust. |
 | **Forge, Zone AFK, Rituel & Badges (V5)** | Affiche la Forge Stellaire, le widget Feu du Crépuscule (`RequestAfkTeleport`), la jauge coopérative et les toasts de badges ; anime les POIs 3D via `CollectionService`. | Exécute les forges de façon atomique (`StarForgeManager`), verse les ticks AFK plafonnés (`AfkZoneManager`), orchestre la jauge coopérative (`RitualEventManager`) et attribue les badges (`BadgeManager`). |
+| **Emotes Cozy (V6 Phase 2)** | Affiche la roue/barre d'emotes, envoie `RequestSetEmote`, anime les poses/particules locales et distantes à partir de `PlayerEmoteChanged` et `Player.ActiveEmote`. | Valide le payload, le rate-limit (`12 / 5 s`), le cooldown (`0.45 s`), la condition de déblocage de `"Meditate"` (`>= 5` étoiles Codex ou VIP), gère l'expiration `"Celebrate"` (`2.6 s`) et réplique `Player.ActiveEmote` + `PlayerEmoteChanged`. |
 
 ### 6.4 Tags `CollectionService` 3D & Auto-mount `AstreiaAssets`
 

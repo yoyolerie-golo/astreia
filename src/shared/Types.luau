@@ -1032,4 +1032,19 @@ export type RitualStateData = {
 	TopContributorCount: number?,
 }
 
+-- ============================================================================
+-- Cozy Emotes System Types (Domain N - V6 Phase 2)
+-- ============================================================================
+
+export type EmoteId = "SitSky" | "RaiseLantern" | "Celebrate" | "Meditate"
+
+export type SetEmotePayload = {
+	emoteId: EmoteId?,
+}
+
+export type PlayerEmoteChangedPayload = {
+	userId: number,
+	emoteId: EmoteId?,
+}
+
 return {}

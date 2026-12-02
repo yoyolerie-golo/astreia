@@ -180,6 +180,12 @@
         },
         "RequestMarkIntroSeen": {
           "$className": "RemoteEvent"
+        },
+        "RequestSetEmote": {
+          "$className": "RemoteEvent"
+        },
+        "PlayerEmoteChanged": {
+          "$className": "RemoteEvent"
         }
       }
     },
