@@ -57,4 +57,6 @@ return {
 	MidnightMantleWingInlay = "rbxassetid://112985035963610",
 	MidnightMantleYoke = "rbxassetid://102104337624028",
 	MidnightMantleYokeInlay = "rbxassetid://127978278044762",
+	MidnightMantleWingLeft = "rbxassetid://137386295309075",
+	MidnightMantleWingLeftInlay = "rbxassetid://111074694969721",
 }

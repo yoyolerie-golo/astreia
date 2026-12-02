@@ -1,7 +1,9 @@
 --!strict
 local AssetService = game:GetService("AssetService")
+local ContentProvider = game:GetService("ContentProvider")
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Settings = require(script.Parent.Settings)
@@ -420,16 +422,47 @@ function AuraKit.mesh(scene: Scene, name: string, spec: MeshSpec): MeshLayer?
 	return { part = part, mesh = mesh }
 end
 
--- A sculpted piece as a real MeshPart. `size` scales the native mesh (default 1). With `map` the piece is painted and
--- self-lit: a SurfaceAppearance whose emissive mask is the map, the only textured surface that glows in this dark
--- scene (measured in game: `glow` 1 reads as a lit membrane, 6 burns to white; `color` tints it). Without `map` it is
--- plain Neon, for inlays. The part sits on the centre of the mesh's bounding box: to hinge a piece, set
--- part.CFrame = hinge * CFrame.new((centre - pivot) * size). Fade with part.Transparency; paint.EmissiveStrength and
--- paint.EmissiveTint may be written every frame. The first piece of each mesh yields while the mesh loads.
+-- A sculpted piece as a real MeshPart. `size` scales the native mesh (default 1). With `map` (a texture of
+-- AuraTextures) the piece is painted and self-lit: a SurfaceAppearance whose emissive mask is the map, the only
+-- textured surface that glows in this dark scene (measured in game: `glow` 1 reads as a lit membrane, 6 burns to
+-- white; `color` tints it). Without `map` it is plain Neon, for inlays. The part sits on the centre of the mesh's
+-- bounding box: to hinge a piece, set part.CFrame = hinge * CFrame.new((centre - pivot) * size). Fade with
+-- part.Transparency; paint.EmissiveStrength, paint.EmissiveTint and paint.Color may be written every frame. The
+-- first piece of each mesh yields while the mesh loads.
+--
+-- A live script may not give a SurfaceAppearance its textures: the paints are cloned from templates kept in the
+-- place, in ReplicatedStorage.AstreiaAuraPaints (made by scripts/aura-paints.luau). A map without its template falls
+-- back to a plain translucent glow.
 export type SculptSpec = { id: string, color: Color3, size: number?, map: string?, glow: number?, transparency: number? }
 export type SculptLayer = { part: MeshPart, paint: SurfaceAppearance? }
 
 local sculpted: { [string]: MeshPart } = {}
+local paints: { [string]: SurfaceAppearance }? = nil
+local fetched: { [string]: boolean } = {}
+
+local function paintOf(map: string): SurfaceAppearance?
+	local known = paints
+	if not known then
+		known = {}
+		local folder = ReplicatedStorage:FindFirstChild("AstreiaAuraPaints")
+		for _, child in if folder then folder:GetChildren() else {} do
+			local id = child:GetAttribute("Map")
+			if child:IsA("SurfaceAppearance") and typeof(id) == "string" then
+				known[id] = child
+			end
+		end
+		paints = known
+	end
+	local paint = known[map]
+	if paint and not fetched[map] then
+		-- A surface whose texture is not in the cache yet may fail its one fetch and stay unlit (seen in game).
+		fetched[map] = true
+		pcall(function()
+			ContentProvider:PreloadAsync({ paint })
+		end)
+	end
+	return paint
+end
 
 function AuraKit.sculpt(scene: Scene, name: string, spec: SculptSpec): SculptLayer?
 	if spec.id == "" then
@@ -456,19 +489,20 @@ function AuraKit.sculpt(scene: Scene, name: string, spec: SculptSpec): SculptLay
 	part.Transparency = spec.transparency or 0
 	local paint: SurfaceAppearance? = nil
 	local map = spec.map
-	if map and map ~= "" then
+	local blueprint = if map and map ~= "" then paintOf(map) else nil
+	if blueprint then
 		part.Material = Enum.Material.SmoothPlastic
-		local surface = Instance.new("SurfaceAppearance")
-		surface.ColorMap = map
+		local surface = blueprint:Clone()
 		surface.Color = spec.color
-		surface.AlphaMode = Enum.AlphaMode.Transparency
-		surface.EmissiveMaskContent = Content.fromUri(map)
 		surface.EmissiveStrength = spec.glow or 1
 		surface.EmissiveTint = spec.color
 		surface.Parent = part
 		paint = surface
 	else
 		part.Material = Enum.Material.Neon
+		if map and map ~= "" then
+			part.Transparency = math.max(part.Transparency, 0.55)
+		end
 	end
 	part.Parent = scene.container
 	return { part = part, paint = paint }

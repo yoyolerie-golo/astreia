@@ -77,4 +77,6 @@ return {
 	GreatCometWakeIce = "rbxassetid://76082076694056",
 	MidnightMantleCloth = "rbxassetid://135027074036558",
 	MidnightMantleWingCloth = "rbxassetid://86491147129638",
+	GreatCometWakeIcePaint = "rbxassetid://72526930587978",
+	GreatCometWakeFlowPaint = "rbxassetid://129185404127037",
 }
