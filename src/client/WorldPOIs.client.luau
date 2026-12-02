@@ -31,9 +31,11 @@ local localPlayer = Players.LocalPlayer
 -- ============================================================================
 
 local TAG_FORGE_PROMPT = "AstreiaForgePrompt"
+local TAG_GACHA_PROMPT = "AstreiaGachaPrompt"
 local TAG_FORGE_ANVIL = "AstreiaForgeAnvil"
 local TAG_RITUAL_ALTAR = "AstreiaRitualAltar"
 local FALLBACK_FORGE_PROMPT_NAME = "StarForgePrompt"
+local FALLBACK_GACHA_PROMPT_NAME = "GachaAltarPrompt"
 
 local ANVIL_MAX_DIST = 110
 local ANVIL_MAX_DIST_SQ = ANVIL_MAX_DIST * ANVIL_MAX_DIST
@@ -169,7 +171,7 @@ local function untrackForgePrompt(prompt: ProximityPrompt)
 	trackedPrompts[prompt] = nil
 end
 
-local function trackForgePrompt(prompt: ProximityPrompt)
+local function trackPanelPrompt(prompt: ProximityPrompt, panelName: UIBus.PanelName)
 	if trackedPrompts[prompt] or not prompt:IsDescendantOf(Workspace) then
 		return
 	end
@@ -179,7 +181,7 @@ local function trackForgePrompt(prompt: ProximityPrompt)
 		if triggerPlayer ~= localPlayer or UIBus.IsFocused() then
 			return
 		end
-		UIBus.OpenPanel:Fire("Forge")
+		UIBus.OpenPanel:Fire(panelName)
 	end)
 
 	local ancestryConn = prompt.AncestryChanged:Connect(function(_, parent)
@@ -194,41 +196,48 @@ local function trackForgePrompt(prompt: ProximityPrompt)
 	}
 end
 
-local function onForgePromptTagged(inst: Instance)
-	if inst:IsA("ProximityPrompt") then
-		trackForgePrompt(inst)
-		return
-	end
-	for _, desc in ipairs(inst:GetDescendants()) do
-		if desc:IsA("ProximityPrompt") then
-			trackForgePrompt(desc)
+local function makePromptTagHandlers(panelName: UIBus.PanelName): ((Instance) -> (), (Instance) -> ())
+	local function onTagged(inst: Instance)
+		if inst:IsA("ProximityPrompt") then
+			trackPanelPrompt(inst, panelName)
+			return
+		end
+		for _, desc in ipairs(inst:GetDescendants()) do
+			if desc:IsA("ProximityPrompt") then
+				trackPanelPrompt(desc, panelName)
+			end
+		end
+		if not taggedPromptContainers[inst] then
+			taggedPromptContainers[inst] = inst.DescendantAdded:Connect(function(desc: Instance)
+				if desc:IsA("ProximityPrompt") then
+					trackPanelPrompt(desc, panelName)
+				end
+			end)
 		end
 	end
-	if not taggedPromptContainers[inst] then
-		taggedPromptContainers[inst] = inst.DescendantAdded:Connect(function(desc: Instance)
+
+	local function onUntagged(inst: Instance)
+		if inst:IsA("ProximityPrompt") then
+			untrackForgePrompt(inst)
+			return
+		end
+		local conn = taggedPromptContainers[inst]
+		if conn then
+			conn:Disconnect()
+			taggedPromptContainers[inst] = nil
+		end
+		for _, desc in ipairs(inst:GetDescendants()) do
 			if desc:IsA("ProximityPrompt") then
-				trackForgePrompt(desc)
+				untrackForgePrompt(desc)
 			end
-		end)
+		end
 	end
+
+	return onTagged, onUntagged
 end
 
-local function onForgePromptUntagged(inst: Instance)
-	if inst:IsA("ProximityPrompt") then
-		untrackForgePrompt(inst)
-		return
-	end
-	local conn = taggedPromptContainers[inst]
-	if conn then
-		conn:Disconnect()
-		taggedPromptContainers[inst] = nil
-	end
-	for _, desc in ipairs(inst:GetDescendants()) do
-		if desc:IsA("ProximityPrompt") then
-			untrackForgePrompt(desc)
-		end
-	end
-end
+local onForgePromptTagged, onForgePromptUntagged = makePromptTagHandlers("Forge")
+local onGachaPromptTagged, onGachaPromptUntagged = makePromptTagHandlers("Gacha")
 
 UIBus.FocusModeChanged:Connect(function(focused: boolean)
 	for prompt in pairs(trackedPrompts) do
@@ -244,16 +253,30 @@ end
 CollectionService:GetInstanceAddedSignal(TAG_FORGE_PROMPT):Connect(onForgePromptTagged)
 CollectionService:GetInstanceRemovedSignal(TAG_FORGE_PROMPT):Connect(onForgePromptUntagged)
 
--- Fallback discovery for ProximityPrompt named "StarForgePrompt" anywhere in Workspace.
+for _, inst in ipairs(CollectionService:GetTagged(TAG_GACHA_PROMPT)) do
+	onGachaPromptTagged(inst)
+end
+CollectionService:GetInstanceAddedSignal(TAG_GACHA_PROMPT):Connect(onGachaPromptTagged)
+CollectionService:GetInstanceRemovedSignal(TAG_GACHA_PROMPT):Connect(onGachaPromptUntagged)
+
+-- Fallback discovery for ProximityPrompts named "StarForgePrompt" / "GachaAltarPrompt" anywhere in Workspace.
 Workspace.DescendantAdded:Connect(function(desc: Instance)
-	if desc:IsA("ProximityPrompt") and desc.Name == FALLBACK_FORGE_PROMPT_NAME then
-		trackForgePrompt(desc)
+	if desc:IsA("ProximityPrompt") then
+		if desc.Name == FALLBACK_FORGE_PROMPT_NAME then
+			trackPanelPrompt(desc, "Forge")
+		elseif desc.Name == FALLBACK_GACHA_PROMPT_NAME then
+			trackPanelPrompt(desc, "Gacha")
+		end
 	end
 end)
 task.spawn(function()
 	for _, desc in ipairs(Workspace:GetDescendants()) do
-		if desc:IsA("ProximityPrompt") and desc.Name == FALLBACK_FORGE_PROMPT_NAME then
-			trackForgePrompt(desc)
+		if desc:IsA("ProximityPrompt") then
+			if desc.Name == FALLBACK_FORGE_PROMPT_NAME then
+				trackPanelPrompt(desc, "Forge")
+			elseif desc.Name == FALLBACK_GACHA_PROMPT_NAME then
+				trackPanelPrompt(desc, "Gacha")
+			end
 		end
 	end
 end)

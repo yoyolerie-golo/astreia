@@ -159,38 +159,7 @@ local function findChildMatchingName(parent: Instance, exactNames: { string }, s
 end
 
 local function resolveStep2Target(): (Instance?, Vector3)
-	-- 1. Liora in Workspace.SanctuaryNPCs
-	local npcsFolder = Workspace:FindFirstChild("SanctuaryNPCs")
-	if npcsFolder then
-		local liora = findChildMatchingName(npcsFolder, { "Liora", "LioraAstronomer" }, "Liora")
-		if liora then
-			local pos = getInstancePosition(liora)
-			if pos then
-				return liora, pos + Vector3.new(0, 1.2, 0)
-			end
-		end
-	end
-
-	-- 2. WishingWell (or LioraAstronomer) in Workspace.SanctuaryProps
-	local propsFolder = Workspace:FindFirstChild("SanctuaryProps")
-	if propsFolder then
-		local well = propsFolder:FindFirstChild("WishingWell")
-		if well then
-			local pos = getInstancePosition(well)
-			if pos then
-				return well, pos + Vector3.new(0, 1.5, 0)
-			end
-		end
-		local lioraProp = findChildMatchingName(propsFolder, { "LioraAstronomer", "Liora" }, "Liora")
-		if lioraProp then
-			local pos = getInstancePosition(lioraProp)
-			if pos then
-				return lioraProp, pos + Vector3.new(0, 1.2, 0)
-			end
-		end
-	end
-
-	-- 3. GachaAltar in Workspace.FloatingIslands.SanctuaryIsle
+	-- 1. Priority: GachaAltar (Autel des Voeux) on SanctuaryIsle where players roll Gacha
 	local islandsFolder = Workspace:FindFirstChild("FloatingIslands")
 	local sanctuary = if islandsFolder then islandsFolder:FindFirstChild("SanctuaryIsle") else nil
 	if sanctuary then
@@ -211,7 +180,19 @@ local function resolveStep2Target(): (Instance?, Vector3)
 		end
 	end
 
-	-- 4. Fallback: SanctuaryIsle center + (0, 1.5, 0)
+	-- 2. Fallback: Liora in Workspace.SanctuaryNPCs
+	local npcsFolder = Workspace:FindFirstChild("SanctuaryNPCs")
+	if npcsFolder then
+		local liora = findChildMatchingName(npcsFolder, { "Liora", "LioraAstronomer" }, "Liora")
+		if liora then
+			local pos = getInstancePosition(liora)
+			if pos then
+				return liora, pos + Vector3.new(0, 1.2, 0)
+			end
+		end
+	end
+
+	-- 3. Fallback: SanctuaryIsle center + (0, 1.5, 0)
 	return nil, getSanctuaryCenter() + STEP2_FALLBACK_OFFSET
 end
 

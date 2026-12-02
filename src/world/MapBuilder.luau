@@ -835,6 +835,24 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 		Parent = altar,
 	})
 	light(core, C.WarmGold, 24, 1.3)
+
+	local gachaPromptAnchor = decor("Part", {
+		Name = "GachaPromptAnchor",
+		Transparency = 1,
+		Size = Vector3.new(2, 2, 2),
+		CFrame = CFrame.new(c + Vector3.new(0, top + 5.5, 0)),
+		Parent = altar,
+	})
+	local gachaPrompt = make("ProximityPrompt", {
+		Name = "GachaAltarPrompt",
+		ActionText = "Ouvrir les Vœux",
+		ObjectText = "Autel des Vœux (G)",
+		HoldDuration = 0,
+		MaxActivationDistance = 14,
+		RequiresLineOfSight = false,
+		Parent = gachaPromptAnchor,
+	})
+	CollectionService:AddTag(gachaPrompt, "AstreiaGachaPrompt")
 	make("ParticleEmitter", {
 		Name = "Wishes",
 		Color = ColorSequence.new(C.WarmGold, C.RosePink),
