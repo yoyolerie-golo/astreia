@@ -694,7 +694,7 @@ def export_all():
             metrics['meshes'][ob.name]['uv']='U follows nose-to-streamer flow; V follows circumference; packed 0..1, shared inner/outer shell'
         active(ob)
         # Exact ASTREIA astral_clock.py export contract. Do not substitute defaults.
-        bpy.ops.export_scene.fbx(filepath=str(OUT/(ob.name+'.fbx')),use_selection=True,object_types={'MESH'},apply_unit_scale=True,apply_scale_options='FBX_SCALE_ALL',axis_forward='-Z',axis_up='Y',mesh_smooth_type='FACE',use_triangles=True,bake_anim=False,add_leaf_bones=False)
+        bpy.ops.export_scene.fbx(filepath=str(OUT/(ob.name+'.fbx')),use_selection=True,colors_type='NONE',object_types={'MESH'},apply_unit_scale=True,apply_scale_options='FBX_SCALE_ALL',axis_forward='-Z',axis_up='Y',mesh_smooth_type='FACE',use_triangles=True,bake_anim=False,add_leaf_bones=False)
         print('ASSET',ob.name,qa,flush=True)
     metrics['joints']=[
         {'name':'OrbitRoot','position_roblox':[0,7,0],'axis_roblox':[0,1,0],'range_degrees':[0,360],'orbit_radius':11,'plane_tilt_degrees':25,'pieces':['Nucleus','NucleusInlay','Coma','ComaInlay'],'note':'Nucleus centre follows tangent; local -X faces velocity. Coma and inlay share nucleus frame; no skin/inlay relative motion.'},
