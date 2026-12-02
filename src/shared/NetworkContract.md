@@ -16,7 +16,7 @@ ReplicatedStorage
 │   ├── Config                     # ModuleScript (--!strict, table.freeze profond)
 │   └── Remotes                    # ModuleScript (--!strict, registre + getters typés)
 ├── AstreiaWorld                   # -> src/world/ (optionnel : Rojo 7.4+ "$path": { "optional": "src/world" })
-└── Remotes                        # Folder (32 RemoteFunctions + 21 RemoteEvents = 53 Remotes)
+└── Remotes                        # Folder (33 RemoteFunctions + 24 RemoteEvents = 57 Remotes)
     ├── [RemoteFunction] GetPlayerProfile
     ├── [RemoteFunction] GetWorldState
     ├── [RemoteFunction] RequestCatchStart
@@ -49,6 +49,7 @@ ReplicatedStorage
     ├── [RemoteFunction] GetForgeCatalog
     ├── [RemoteFunction] RequestForgeCraft
     ├── [RemoteFunction] GetRitualState
+    ├── [RemoteFunction] RequestAfkTeleport
     ├── [RemoteEvent]    ProfileUpdated
     ├── [RemoteEvent]    StarSpawned
     ├── [RemoteEvent]    StarDespawned
@@ -69,7 +70,10 @@ ReplicatedStorage
     ├── [RemoteEvent]    ForgeCompleted
     ├── [RemoteEvent]    AfkRewardTick
     ├── [RemoteEvent]    RitualStateChanged
-    └── [RemoteEvent]    BadgeUnlocked
+    ├── [RemoteEvent]    BadgeUnlocked
+    ├── [RemoteEvent]    RequestMarkIntroSeen
+    ├── [RemoteEvent]    RequestSetEmote
+    └── [RemoteEvent]    PlayerEmoteChanged
 
 Workspace
 ├── FloatingIslands                # Folder (modèles d'îles créés dans Studio)
@@ -151,6 +155,10 @@ export type ApiResponse<T> = {
       GroupWelcomeClaimed: boolean?,                                -- true une fois le bonus de bienvenue Groupe Roblox (+500 Stardust) crédité (V3 Phase 8, optionnel)
       -- Champ ajouté en V4 Phase 10 (100 % rétrocompatible, optionnel) :
       Tutorial: Types.PlayerTutorialState?,                         -- { Steps: { [TutorialStepId]: boolean }, Completed: boolean, Skipped: boolean, RewardClaimed: boolean }
+      -- Champ ajouté en V5 Phase 13 (100 % rétrocompatible, optionnel) :
+      UnlockedBadges: { [Types.BadgeKey]: boolean }?,               -- badges Roblox débloqués par le joueur
+      -- Champ ajouté en V6 Phase 1 (100 % rétrocompatible, optionnel) :
+      IntroSeen: boolean?,                                          -- true une fois l'intro cinématique vue (migration douce : true si TotalStarsCaught > 0 ou TotalGachaRolls > 0)
   }
   ```
 - **Validation & Cooldown :** Attend jusqu'à 10 s que le DataStore termine le chargement au join ; retourne `ERR_PROFILE_NOT_LOADED` sinon. Cooldown : `1.0 s`.
@@ -959,7 +967,7 @@ end
   - Vérifie le chargement du profil (`ERR_PROFILE_NOT_LOADED`), cooldown `1.0 s` (`ERR_COOLDOWN_ACTIVE`) et rate-limit (`ERR_RATE_LIMITED`).
   - Vérifie `serverNow - profile.DailyLogin.LastClaimAt >= Config.Gameplay.DailyLoginCooldownSeconds` (`72000 s`) ; sinon retourne `ERR_DAILY_NOT_READY`.
   - Si `serverNow - profile.DailyLogin.LastClaimAt > Config.Gameplay.DailyLoginStreakWindowSeconds` (`172800 s`) ou si le précédent cycle atteignait le Jour 7, réinitialise le jour à `1` ; sinon incrémente `StreakDay` (`1..7`).
-  - Crédite les Stardust, débloque `RewardTitleId` si présent (`"DawnKeeper"`), ajoute l'éventuel boost dans `profile.ActiveBoosts`, met à jour les attributs Daily Login & Active Boosts sur `Player`, émet `ProfileUpdated` (`reason = "ClaimDailyLogin"`) et `ActiveBoostsUpdated` si un boost est actif.
+  - Crédite les Stardust, débloque `RewardTitleId` si présent (`"DawnKeeper"`), ajoute l'éventuel boost dans `profile.ActiveBoosts`, met à jour les attributs Daily Login & Active Boosts sur `Player`, émet `ProfileUpdated` (`reason = "DailyReward"`) et `ActiveBoostsUpdated` si un boost est actif.
 - **Exemple client :**
 ```luau
 local claimDailyRes = Remotes.GetFunction("RequestClaimDailyLogin"):InvokeServer() :: Types.ApiResponse<Types.ClaimDailyLoginResultData>
@@ -1106,7 +1114,7 @@ end
 - **Validation serveur & Anti-triche :**
   - Vérifie la session (`ERR_TRADE_NOT_FOUND`) et `status == "Confirming"` (`ERR_TRADE_INVALID_STATE`).
   - Vérifie `serverNow >= session.confirmUnlockAt` (`ERR_TRADE_SAFETY_DELAY` si appelé pendant le délai anti-arnaque de `2.0 s`).
-  - Positionne `isConfirmed = true` pour le côté appelant. Si les deux côtés ont confirmé : exécute l'échange atomique, sauvegarde immédiatement les 2 profils DataStore, réinitialise `IsInTrade = false`, applique le cooldown post-trade (`5.0 s`), passe `status = "Completed"`, émet `ProfileUpdated` (`reason = "TradeCompleted"`) et `TradeStateChanged` aux deux joueurs.
+  - Positionne `isConfirmed = true` pour le côté appelant. Si les deux côtés ont confirmé : exécute l'échange atomique, sauvegarde immédiatement les 2 profils DataStore, réinitialise `IsInTrade = false`, applique le cooldown post-trade (`5.0 s`), passe `status = "Completed"`, émet `ProfileUpdated` (`reason = "TradeComplete"`) et `TradeStateChanged` aux deux joueurs.
 
 #### J6. `RequestTradeCancel`
 - **Type :** `RemoteFunction`
@@ -1214,7 +1222,7 @@ end
 - **Validation serveur & Anti-triche :**
   - Vérifie le chargement du profil (`ERR_PROFILE_NOT_LOADED`), cooldown `1.0 s` (`ERR_COOLDOWN_ACTIVE`) et rate-limit serveur (`ERR_RATE_LIMITED`).
   - Idempotent : si le tutoriel est déjà terminé ou passé, retourne simplement l'état courant sans erreur ni double crédit.
-  - Passer le tutoriel positionne `Skipped = true` et `CurrentStepId = nil` (sans attribuer la récompense de complétion si non encore obtenue), met à jour les attributs répliqués (`TutorialCompleted = true`, `TutorialCurrentStep = 4`), émet `ProfileUpdated` (`reason = "SkipTutorial"`) et `TutorialUpdated`.
+  - Passer le tutoriel positionne `Skipped = true` et `CurrentStepId = nil` (sans attribuer la récompense de complétion si non encore obtenue), met à jour les attributs répliqués (`TutorialCompleted = true`, `TutorialCurrentStep = 4`), émet `ProfileUpdated` (`reason = "TutorialSkip"`) et `TutorialUpdated`.
 - **Exemple client :**
 ```luau
 local skipRes = Remotes.GetFunction("RequestSkipTutorial"):InvokeServer() :: Types.ApiResponse<Types.TutorialStateData>
@@ -1248,6 +1256,20 @@ Remotes.GetEvent("TutorialUpdated").OnClientEvent:Connect(function(payload: Type
 end)
 ```
 
+#### K4. `RequestMarkIntroSeen`
+- **Type :** `RemoteEvent`
+- **Direction :** `Client -> Server`
+- **Payload :** aucun (`nil`)
+- **Validation serveur & Idempotence :**
+  - Protégé par `SecurityGuard.CheckRateLimit(player, "RequestMarkIntroSeen", 5)`.
+  - Idempotent : si `profile.IntroSeen == true`, l'événement est ignoré silencieusement ; sinon le serveur appelle `MutateProfile(player, "IntroSeen", ...)` pour persister `profile.IntroSeen = true`, réplique l'attribut `Player.IntroSeen = true` et émet `ProfileUpdated` (`reason = "IntroSeen"`).
+  - Migration douce des profils existants (sans champ `IntroSeen`) : initialisé automatiquement à `true` si `profile.Stats.TotalStarsCaught > 0` ou `profile.Stats.TotalGachaRolls > 0`, sinon `false`.
+  - En Studio, `/testv3 tutorial` réinitialise également `profile.IntroSeen = false` (et l'attribut `Player.IntroSeen = false`) afin de permettre de retester l'intro cinématique avec le tutoriel.
+- **Exemple client :**
+```luau
+Remotes.GetEvent("RequestMarkIntroSeen"):FireServer()
+```
+
 ---
 
 ### Domaine L — Forge Stellaire & Zone AFK (V5 Phase 12)
@@ -1267,6 +1289,8 @@ La **Zone AFK** (`AfkZoneManager.server.luau`) détecte les joueurs assis sur le
       CombinedLuckMultiplier: number,
       CombinedMutationBonus: number,
       CombinedSpeedMultiplier: number,
+      PityThreshold: number?,                    -- seuil de pity mutation sur les Ascensions (optionnel, rétrocompatible)
+      ForgesUntilGuaranteedMutation: number?,    -- nombre de forges restantes avant la prochaine mutation garantie (optionnel, rétrocompatible)
   }
   ```
 
@@ -1292,6 +1316,7 @@ La **Zone AFK** (`AfkZoneManager.server.luau`) détecte les joueurs assis sur le
       isNewDiscovery: boolean,
       grantedBoost: Types.ActiveBoostEntry?,     -- présent si category == "Elixir"
       totalForges: number,
+      triggeredMutationPity: boolean?,           -- true si la pity mutation de la Forge a garanti la mutation (optionnel, rétrocompatible)
   }
   ```
 - **Validation serveur & Anti-duplication :**
@@ -1311,6 +1336,7 @@ La **Zone AFK** (`AfkZoneManager.server.luau`) détecte les joueurs assis sur le
       isNewDiscovery: boolean,
       grantedBoost: Types.ActiveBoostEntry?,
       totalForges: number,
+      triggeredMutationPity: boolean?,           -- true si la pity mutation de la Forge s'est déclenchée (optionnel, rétrocompatible)
   }
   ```
 - **Notes :** Émis au joueur immédiatement après une forge réussie pour déclencher les VFX/sons de célébration.
@@ -1320,7 +1346,7 @@ La **Zone AFK** (`AfkZoneManager.server.luau`) détecte les joueurs assis sur le
 - **Payload :** `Types.AfkRewardTickPayload`
   ```luau
   {
-      stardustEarned: number,        -- Stardust créditée sur ce tick (12 base / 18 assis, x1.0..x1.50)
+      stardustEarned: number,        -- Stardust créditée sur ce tick (12 base / 18 assis, x1.0..x1.50, bonus VIP applicable)
       newStardustTotal: number,
       minutesPresent: number,        -- temps continu passé au Feu du Crépuscule
       multiplier: number,            -- multiplicateur actuel (1.00 .. 1.50, +0.10 toutes les 10 min)
@@ -1329,8 +1355,38 @@ La **Zone AFK** (`AfkZoneManager.server.luau`) détecte les joueurs assis sur le
       sessionStardustEarned: number, -- cumul de la session AFK courante
       sessionStardustCap: number,    -- plafond de session (2 500 Stardust)
       sessionCapReached: boolean,    -- true si le plafond est atteint (réinitialisé dès qu'une étoile est capturée)
+      vipBonusApplied: boolean?,     -- true si le bonus VIP Golden a été appliqué sur ce tick AFK (optionnel, rétrocompatible)
   }
   ```
+
+#### L5. `RequestAfkTeleport`
+- **Type :** `RemoteFunction` (`Client -> Server -> Client`)
+- **Paramètres :** `Types.AfkTeleportPayload`
+  ```luau
+  {
+      action: Types.AfkTeleportAction, -- "Enter" pour se téléporter vers le Feu du Crépuscule (Zone AFK), "Leave" pour revenir au sanctuaire / point de sortie
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.AfkTeleportResultData>`
+  ```luau
+  {
+      action: Types.AfkTeleportAction, -- "Enter" | "Leave"
+      teleported: boolean,             -- true si le personnage a bien été repositionné côté serveur
+  }
+  ```
+- **Validation serveur & Anti-triche :**
+  - Vérifie `action == "Enter" or action == "Leave"` (`ERR_INVALID_PAYLOAD`), le rate-limit (`ERR_RATE_LIMITED`) et le cooldown (`ERR_COOLDOWN_ACTIVE`).
+  - Vérifie que le joueur n'est pas engagé dans une capture active (`ERR_ALREADY_CATCHING`) ou une session de trade (`ERR_TRADE_BUSY`) et possède un `HumanoidRootPart` valide.
+  - Repositionne le personnage de façon autoritaire côté serveur autour du Feu du Crépuscule (`"Enter"`) ou vers sa position de retour / point de spawn (`"Leave"`).
+- **Exemple client :**
+```luau
+local tpRes = Remotes.GetFunction("RequestAfkTeleport"):InvokeServer({
+	action = "Enter",
+}) :: Types.ApiResponse<Types.AfkTeleportResultData>
+if tpRes.ok and tpRes.data and tpRes.data.teleported then
+	print("Téléportation Zone AFK effectuée :", tpRes.data.action)
+end
+```
 
 ---
 
@@ -1376,6 +1432,62 @@ La **Zone AFK** (`AfkZoneManager.server.luau`) détecte les joueurs assis sur le
       awardedViaRoblox: boolean,     -- true si BadgeService:AwardBadge a réussi
   }
   ```
+
+---
+
+### Domaine N — Emotes Cozy (V6 Phase 2)
+
+Le système d'**Emotes Cozy synchronisées** (`EmoteManager.server.luau`) gère 4 attitudes contemplatives (`Types.EmoteId`) répliquées à tous les clients :
+- `"SitSky"` : s'asseoir et contempler le ciel (boucle continue jusqu'à annulation).
+- `"RaiseLantern"` : lever sa lanterne stellaire (boucle continue jusqu'à annulation).
+- `"Celebrate"` : célébrer une capture/découverte (one-shot, remise automatiquement à `nil` après `2.6 s` via un compteur de génération serveur).
+- `"Meditate"` : méditer / flotter en apesanteur — **débloqué côté serveur** si le joueur a découvert au moins **5 étoiles distinctes** dans le Codex (`CodexRewards.CountDiscoveredStars(profile) >= 5`, palier 50 % Index) **OU** possède le Gamepass VIP (`MonetizationManager.GetPlayerState(player).IsVIP == true`).
+
+#### N1. `RequestSetEmote`
+- **Type :** `RemoteEvent`
+- **Direction :** `Client -> Server`
+- **Payload :** `Types.SetEmotePayload`
+  ```luau
+  {
+      emoteId: Types.EmoteId?, -- "SitSky" | "RaiseLantern" | "Celebrate" | "Meditate", ou nil pour arrêter l'emote active
+  }
+  ```
+- **Validation serveur & Anti-spam :**
+  - Protégé par `SecurityGuard.CheckRateLimit(player, "RequestSetEmote", 12)` (12 requêtes / 5 s) et un cooldown par joueur de `0.45 s` (`ServerUtils.CreateCooldownTracker()`) sur le déclenchement d'une emote.
+  - Valide que le payload est une table (`SecurityGuard.ValidateTable`) et que `emoteId` est soit `nil` (arrête immédiatement l'emote active), soit l'une des 4 valeurs de `Types.EmoteId`.
+  - Vérifie que le personnage du joueur est vivant (`Humanoid.Health > 0`) lors d'une activation.
+  - Vérifie côté serveur la condition de déblocage pour `"Meditate"` (`>= 5` étoiles découvertes au Codex ou `IsVIP == true`) ; si verrouillé, la requête est ignorée silencieusement sans modifier l'état.
+  - Réinitialise automatiquement `ActiveEmote = nil` sur `player.CharacterRemoving` et nettoie toutes les tables internes sur `Players.PlayerRemoving`.
+- **Exemple client :**
+```luau
+-- Démarrer une emote
+Remotes.GetEvent("RequestSetEmote"):FireServer({
+	emoteId = "SitSky",
+})
+
+-- Arrêter l'emote active
+Remotes.GetEvent("RequestSetEmote"):FireServer({
+	emoteId = nil,
+})
+```
+
+#### N2. `PlayerEmoteChanged`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client (All)`
+- **Payload :** `Types.PlayerEmoteChangedPayload`
+  ```luau
+  {
+      userId: number,
+      emoteId: Types.EmoteId?, -- emote active ou nil si arrêtée / expirée
+  }
+  ```
+- **Notes :** Diffusé à tous les clients via `FireAllClients` dès que l'emote active d'un joueur change (activation, arrêt manuel, expiration automatique de `"Celebrate"` après `2.6 s`, mort/respawn ou déconnexion). Synchronisé avec l'attribut répliqué `Player.ActiveEmote` (`string?`) pour permettre aux clients rejoignant en cours de session d'hydrater immédiatement la pose des joueurs déjà en emote.
+- **Exemple client :**
+```luau
+Remotes.GetEvent("PlayerEmoteChanged").OnClientEvent:Connect(function(payload: Types.PlayerEmoteChangedPayload)
+	-- Appliquer ou arrêter l'animation / les particules d'emote sur le personnage de payload.userId
+end)
+```
 
 ---
 
@@ -1437,10 +1549,10 @@ La **Zone AFK** (`AfkZoneManager.server.luau`) détecte les joueurs assis sur le
 ## 6. Notes d'intégration pour Claude Code (`src/client/`)
 
 ### 6.1 Séquence de démarrage recommandée
-1. Connecter d'abord les écouteurs `OnClientEvent` (`ProfileUpdated`, `StarSpawned`, `StarDespawned`, `WeatherChanged`, `RareDiscoveryAnnounced`, `PlayerAuraChanged`, `DailyQuestUpdated`, `IndexMilestoneUnlocked`, `PlayerTitleChanged`, `PlayerCompanionChanged`, `GlobalAnnouncement`, `MonetizationUpdated`, `ActiveBoostsUpdated`, `TradeInviteReceived`, `TradeStateChanged`, `TutorialUpdated`).
-2. Appeler en parallèle `GetPlayerProfile:InvokeServer()`, `GetWorldState:InvokeServer()`, `GetMonetizationState:InvokeServer()`, `GetDailyLoginState:InvokeServer()`, `GetTutorialState:InvokeServer()` et (optionnellement) `GetSocialRoster:InvokeServer()` / `GetLeaderboards:InvokeServer()`.
+1. Connecter d'abord les écouteurs `OnClientEvent` (`ProfileUpdated`, `StarSpawned`, `StarDespawned`, `WeatherChanged`, `RareDiscoveryAnnounced`, `PlayerAuraChanged`, `DailyQuestUpdated`, `IndexMilestoneUnlocked`, `PlayerTitleChanged`, `PlayerCompanionChanged`, `GlobalAnnouncement`, `MonetizationUpdated`, `ActiveBoostsUpdated`, `TradeInviteReceived`, `TradeStateChanged`, `TutorialUpdated`, `ForgeCompleted`, `AfkRewardTick`, `RitualStateChanged`, `BadgeUnlocked`, `PlayerEmoteChanged`).
+2. Appeler en parallèle `GetPlayerProfile:InvokeServer()`, `GetWorldState:InvokeServer()`, `GetMonetizationState:InvokeServer()`, `GetDailyLoginState:InvokeServer()`, `GetTutorialState:InvokeServer()`, `GetForgeCatalog:InvokeServer()`, `GetRitualState:InvokeServer()` et (optionnellement) `GetSocialRoster:InvokeServer()` / `GetLeaderboards:InvokeServer()`.
 3. Hydrater l'état client (HUD, inventaire et capacité effective `EffectiveMaxInventory`, équipement, quêtes journalières, paliers d'Index, titres, compagnon, Gamepasses / Auto-Roll / Bonus d'amis, Daily Login 7 jours, boosts temporaires actifs, tutoriel d'onboarding 3 étapes, météo courante, étoiles déjà actives dans `WorldStateData.ActiveStars`).
-4. Parcourir `Players:GetPlayers()` et lire `player:GetAttribute("EquippedAura")`, `player:GetAttribute("EquippedCompanion")` ainsi que `player:GetAttribute("EquippedTitle")` (ou utiliser le résultat de `GetSocialRoster`) pour afficher immédiatement les auras, compagnons et titres des joueurs déjà présents.
+4. Parcourir `Players:GetPlayers()` et lire `player:GetAttribute("EquippedAura")`, `player:GetAttribute("EquippedCompanion")`, `player:GetAttribute("EquippedTitle")` ainsi que `player:GetAttribute("ActiveEmote")` (ou utiliser le résultat de `GetSocialRoster`) pour afficher immédiatement les auras, compagnons, titres et emotes des joueurs déjà présents.
 
 ### 6.2 Conventions d'attributs répliqués par le serveur
 Pour faciliter la lecture visuelle côté client sans appels réseau supplémentaires :
@@ -1481,7 +1593,9 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
   - *(Trading & Groupe Roblox — V3 Phase 8)* `GroupLuckMultiplier: number` — multiplicateur de chance Groupe (`1.10` si membre, `1.0` sinon)
   - *(Tutoriel d'Onboarding — V4 Phase 10)* `TutorialCompleted: boolean` — `true` lorsque le tutoriel 3 étapes est terminé ou passé
   - *(Tutoriel d'Onboarding — V4 Phase 10)* `TutorialCurrentStep: number` — étape courante du tutoriel (`1..3`, ou `4` si terminé/passé)
-  - *(Zone AFK Feu du Crépuscule — V5 Phase 12)* `AfkZoneActive: boolean`, `AfkZoneSeated: boolean`, `AfkZoneMinutes: number`, `AfkZoneMultiplier: number`, `AfkZoneNextTickAt: number`, `AfkZoneSessionEarned: number`, `AfkZoneCapReached: boolean`
+  - *(Intro Cinématique — V6 Phase 1)* `IntroSeen: boolean` — `true` lorsque le joueur a déjà vu l'intro cinématique (ou a été migré depuis un profil existant ayant déjà capturé/tiré)
+  - *(Emotes Cozy — V6 Phase 2)* `ActiveEmote: string?` — identifiant de l'emote cozy active (`"SitSky" | "RaiseLantern" | "Celebrate" | "Meditate"`) ou `nil` si aucune emote n'est active
+  - *(Zone AFK Feu du Crépuscule — V5 Phase 12)* `AfkZoneActive: boolean`, `AfkZoneSeated: boolean`, `AfkZoneMinutes: number`, `AfkZoneMultiplier: number`, `AfkZoneNextTickAt: number`, `AfkZoneSessionEarned: number`, `AfkZoneCapReached: boolean`, `AfkZoneVipBonus: boolean`
 - Sur `Workspace` *(météo live, file d'attente & Semaine de Lancement)* :
   - `CurrentWeather: Types.WeatherId`, `WeatherStartedAt: number`, `WeatherEndsAt: number`
   - `WeatherLuckMultiplier: number`, `WeatherSpawnRateMultiplier: number`, `WeatherMutationMultiplier: number`
@@ -1505,3 +1619,35 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
 | **Monétisation & Amis** | Affiche le catalogue Robux depuis `Config`, appelle `RequestPromptPurchase`, affiche le badge Bonus d'Amis et l'état Auto-Roll. | Valide `MarketplaceService` (`ProcessReceipt` idempotent, `UserOwnsGamePassAsync`), calcule le bonus d'amis, applique le rate-limiting global et met en file les météos serveur. |
 | **Trading & Lancement** | Affiche invitations, fenêtre d'échange bilatérale, compte à rebours `confirmUnlockAt`, badges Groupe & Semaine de Lancement. | Verrouille les `EntryId`, applique la double validation + délai 2 s, exécute l'échange atomique sans modifier le Codex, sauvegarde immédiatement les 2 profils, attribue les bonus Groupe/Lancement. |
 | **Tutoriel d'Onboarding** | Affiche le bandeau/checklist 3 étapes depuis `Config.Tutorial`, le bouton « Passer » (`RequestSkipTutorial`) et les célébrations sur `TutorialUpdated`. | Suit de façon autoritaire les 3 jalons (`FirstCatch`, `FirstGacha`, `FirstEquipAura`), persiste `profile.Tutorial`, réplique `TutorialCompleted`/`TutorialCurrentStep` et crédite la récompense unique de `150` Stardust. |
+| **Forge, Zone AFK, Rituel & Badges (V5)** | Affiche la Forge Stellaire, le widget Feu du Crépuscule (`RequestAfkTeleport`), la jauge coopérative et les toasts de badges ; anime les POIs 3D via `CollectionService`. | Exécute les forges de façon atomique (`StarForgeManager`), verse les ticks AFK plafonnés (`AfkZoneManager`), orchestre la jauge coopérative (`RitualEventManager`) et attribue les badges (`BadgeManager`). |
+| **Emotes Cozy (V6 Phase 2)** | Affiche la roue/barre d'emotes, envoie `RequestSetEmote`, anime les poses/particules locales et distantes à partir de `PlayerEmoteChanged` et `Player.ActiveEmote`. | Valide le payload, le rate-limit (`12 / 5 s`), le cooldown (`0.45 s`), la condition de déblocage de `"Meditate"` (`>= 5` étoiles Codex ou VIP), gère l'expiration `"Celebrate"` (`2.6 s`) et réplique `Player.ActiveEmote` + `PlayerEmoteChanged`. |
+
+### 6.4 Tags `CollectionService` 3D & Auto-mount `AstreiaAssets`
+
+#### Tags `CollectionService` utilisés pour les POIs 3D
+
+Ces 4 tags garantissent le découplage entre la construction du monde (`src/world/`) et les animations/interactions locales (`src/client/WorldPOIs.client.luau`), aussi bien pour la géométrie procédurale que pour les modèles 3D importés :
+
+| Tag `CollectionService` | Posé par | Cible | Rôle côté Client (`WorldPOIs.client.luau` / rendu) |
+| --- | --- | --- | --- |
+| `AstreiaForgeAnvil` | `SocialHubBuilder.luau` | `Model` de la Forge Stellaire (`StarForgeAnvil`) | Anime le flottement/rotation de `ForgePrism` et déclenche un flash lumineux sur `ForgeCompleted`. |
+| `AstreiaForgePrompt` | `SocialHubBuilder.luau` | `ProximityPrompt` de la Forge Stellaire | Déclenche l'ouverture du panneau Forge Stellaire (touche `E` / bouton manette `X`). |
+| `AstreiaRitualAltar` | `SocialHubBuilder.luau` | `Model` de l'Autel du Rituel Coopératif (`RitualAltar`) | Anime `RitualCrystal`, `RitualRing1`, `RitualRing2`, le faisceau lumineux et met à jour `StatusLabel` sur `RitualStateChanged`. |
+| `AstreiaTelescope` | `MapBuilder.luau` | `Model` du Télescope de l'Observatoire (`Telescope`) | Identifie le télescope de l'Observatoire (supporte l'attribut optionnel `YawDegrees: number` sur le modèle source importé). |
+
+#### Noms d'auto-mount dans `ReplicatedStorage.AstreiaAssets`
+
+`AssetModels.TryCloneImported(assetName)` recherche automatiquement chaque modèle (récursivement) dans `ReplicatedStorage.AstreiaAssets` (et en secours côté serveur dans `ServerStorage.AstreiaAssets`, ainsi que dans les conteneurs legacy `AstreiaMeshes` et `AstreiaWorld`). Tout modèle absent bascule silencieusement sur son équivalent procédural :
+
+| Nom exact dans `ReplicatedStorage.AstreiaAssets` | Usage | Priorité / Détails d'auto-mount |
+| --- | --- | --- |
+| `AstreiaCompanion_<StarId>` | Compagnon 3D dédié à une étoile précise | **Prioritaire** sur `AstreiaCompanion` (préserve les matériaux/couleurs propres au modèle). 10 `StarId` valides : `DawnSpark`, `TwilightMote`, `VesperaTear`, `NimbusWhisper`, `BorealShard`, `SolsticeFlame`, `NebulaVeil`, `EclipseCrown`, `AstralSovereign`, `AstreiaHeart`. |
+| `AstreiaCompanion` | Compagnon 3D générique | Utilisé si aucun `AstreiaCompanion_<StarId>` n'existe pour l'étoile équipée (teinté selon `Config.StarsById[starId]`). |
+| `AstreiaLantern` | Lanterne équipée | Remplace la lanterne procédurale (`AssetModels.BuildLantern`). |
+| `AstreiaNet_T1_Osier` | Filet Tier 1 (`StarterNet`) | Remplace le filet procédural Tier 1 (`AssetModels.BuildNet`). |
+| `AstreiaNet_T2_Soie` | Filet Tier 2 (`SilkweaveNet`) | Remplace le filet procédural Tier 2 (`AssetModels.BuildNet`). |
+| `AstreiaNet_T3_Aurore` | Filet Tier 3 (`AuroraNet` & `AstreiaNet`) | Remplace les filets procéduraux Tier 3/4 (`AssetModels.BuildNet`). |
+| `AstreiaTelescope` | Télescope de l'Observatoire | Remplace le télescope procédural dans `MapBuilder.luau` (tagué `AstreiaTelescope` ; ajoute une lumière sur la pièce `Lens*` si présente). |
+| `AstreiaForgeAnvil` | Enclume de la Forge Stellaire *(optionnel)* | Remplace le socle/enclume dans `SocialHubBuilder.luau` (tagué `AstreiaForgeAnvil` ; conserve ou réattache `AstreiaForgePrompt`, `ForgePrism` et le billboard). |
+| `AstreiaRitualAltar` | Autel du Rituel Coopératif *(optionnel)* | Remplace le podium dans `SocialHubBuilder.luau` (tagué `AstreiaRitualAltar` ; conserve ou réattache `RitualCrystal`, `RitualRing1`, `RitualRing2` et `StatusLabel`). |
+

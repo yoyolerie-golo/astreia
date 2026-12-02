@@ -36,3 +36,11 @@ tmp/
 __pycache__/
 *.pyc
 *.pyo
+
+# Archives & heavy raw 3D source files
+*.zip
+*.rar
+*.7z
+*.blend1
+*.blend2
+

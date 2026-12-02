@@ -94,6 +94,8 @@ local claiming = false
 local redeeming = false
 local hoveredDay: number? = nil
 local autoOpened = false
+local lastClaimAt = 0
+local lastFetchAt = 0
 local playingCinematic = false
 
 local function rewards(): { any }
@@ -113,12 +115,6 @@ local function formatDuration(seconds: number): string
 		return string.format("%d min %02d", m, seconds % 60)
 	end
 	return string.format("%d s", seconds)
-end
-
-local function shortName(reward: any): string
-	local name = tostring(reward.DisplayName or "")
-	local after = string.match(name, "•%s*(.+)$")
-	return after or name
 end
 
 -- "claimed" | "ready" | "waiting" | "upcoming"
@@ -219,7 +215,7 @@ end
 -- ============================================================================
 
 local daily = modal
-addHeadingIcon(Ornate.title(daily, "DAILY LOGIN", 34, 18), "Daily", 36)
+addHeadingIcon(Ornate.title(daily, "CONNEXION QUOTIDIENNE", 30, 18), "Daily", 34)
 local closeButton = Ornate.closeButton(daily)
 
 local row: Frame = create("Frame", {
@@ -294,11 +290,11 @@ local function makeCard(reward: any, index: number)
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(1, 24, 1, 24),
+		Size = UDim2.new(1, 20, 1, 20),
 		ZIndex = 3,
 		Parent = button,
 	}, {
-		create("UICorner", { CornerRadius = UDim.new(0, 18) }),
+		create("UICorner", { CornerRadius = Theme.DS.WindowCorner }),
 		create("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.25), NumberSequenceKeypoint.new(1, 1) }) }),
 	})
 
@@ -322,7 +318,7 @@ local function makeCard(reward: any, index: number)
 		Position = UDim2.fromOffset(0, 10),
 		Size = UDim2.new(1, 0, 0, if big then 24 else 20),
 		FontFace = DSF.Title,
-		Text = "Day " .. day,
+		Text = "Jour " .. day,
 		TextColor3 = D.Title,
 		TextSize = if big then 20 else 16,
 		TextStrokeTransparency = 0.7,
@@ -399,9 +395,9 @@ local function makeCard(reward: any, index: number)
 			Position = UDim2.fromOffset(0, 115),
 			Size = UDim2.new(1, 0, 0, 14),
 			FontFace = DSF.Body,
-			Text = if reward.RewardBoostLuck then "Stardust + Luck" else "Stardust",
+			Text = if reward.RewardBoostLuck then "Stardust + Chance" else "Stardust",
 			TextColor3 = D.Secondary,
-			TextSize = 12,
+			TextSize = 11,
 			ZIndex = 6,
 			Parent = face,
 		})
@@ -438,15 +434,15 @@ local function makeCard(reward: any, index: number)
 		Position = UDim2.new(0.5, 0, 1, -8),
 		Size = UDim2.fromOffset(72, 20),
 		FontFace = DSF.BodyBold,
-		Text = "Claimed",
+		Text = "Réclamé",
 		TextColor3 = D.WindowBg,
 		TextSize = 12,
 		Visible = false,
 		ZIndex = 9,
 		Parent = button,
 	}, {
-		create("UICorner", { CornerRadius = UDim.new(1, 0) }),
-		create("UIStroke", { Color = D.Gold, Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }),
+		create("UICorner", { CornerRadius = UDim.new(0, 6) }),
+		create("UIStroke", { Color = D.Gold, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }),
 	})
 	local check = Icons.new(button, "Check", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -512,7 +508,7 @@ local codes, codesStroke = Ornate.card({
 	ZIndex = 4,
 	Parent = modal,
 }, false)
-addHeadingIcon(Ornate.heading(codes, "PROMO CODES", 22, 12), "Codes", 22)
+addHeadingIcon(Ornate.heading(codes, "CODES PROMO", 22, 12), "Codes", 22)
 
 local boxHolder: Frame = create("Frame", {
 	Name = "BoxHolder",
@@ -522,7 +518,7 @@ local boxHolder: Frame = create("Frame", {
 	Size = UDim2.new(0.75, -18, 0, 48),
 	ZIndex = 5,
 	Parent = codes,
-}, { create("UICorner", { CornerRadius = UDim.new(0, 12) }) })
+}, { create("UICorner", { CornerRadius = Theme.DS.ButtonCorner }) })
 local boxStroke: UIStroke = create("UIStroke", {
 	Color = D.CardStroke,
 	Thickness = 1.5,
@@ -536,7 +532,7 @@ local codeBox: TextBox = create("TextBox", {
 	Size = UDim2.new(1, -36, 1, 0),
 	ClearTextOnFocus = false,
 	FontFace = DSF.Body,
-	PlaceholderText = "Enter code here...",
+	PlaceholderText = "Entre un code ici...",
 	PlaceholderColor3 = D.Muted,
 	Text = "",
 	TextColor3 = D.Title,
@@ -546,12 +542,12 @@ local codeBox: TextBox = create("TextBox", {
 	Parent = boxHolder,
 })
 local redeemButton = Ornate.goldButton({
-	text = "REDEEM",
+	text = "VALIDER",
 	size = Vector2.new(150, 48),
 	position = UDim2.new(1, -24, 0, 56),
 	anchor = Vector2.new(1, 0),
 	parent = codes,
-	textSize = 21,
+	textSize = 19,
 	z = 6,
 })
 redeemButton.Size = UDim2.new(0.22, -6, 0, 48)
@@ -562,11 +558,11 @@ create("Frame", {
 	BackgroundColor3 = D.GoldBright,
 	AnchorPoint = Vector2.new(1, 0.5),
 	Position = UDim2.new(1, -16, 0, 80),
-	Size = UDim2.new(0.22, 10, 0, 64),
+	Size = UDim2.new(0.22, 10, 0, 62),
 	ZIndex = 5,
 	Parent = codes,
 }, {
-	create("UICorner", { CornerRadius = UDim.new(0, 20) }),
+	create("UICorner", { CornerRadius = Theme.DS.WindowCorner }),
 	create("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.55), NumberSequenceKeypoint.new(1, 1) }) }),
 })
 
@@ -581,7 +577,7 @@ end
 local function renderFooter()
 	local s = state
 	if not s then
-		footer.Text = "Reading the stars..."
+		footer.Text = "Lecture des étoiles..."
 		return
 	end
 	local now = ClientState.Now()
@@ -593,17 +589,17 @@ local function renderFooter()
 		local extras = {}
 		if reward.RewardTitleId then
 			local title = Config.TitlesById and Config.TitlesById[reward.RewardTitleId]
-			table.insert(extras, "title “" .. (if title then title.DisplayName else tostring(reward.RewardTitleId)) .. "”")
+			table.insert(extras, "titre « " .. (if title then title.DisplayName else tostring(reward.RewardTitleId)) .. " »")
 		end
 		if reward.RewardBoostLuck and reward.RewardBoostLuck > 1 then
-			table.insert(extras, "x" .. luckText(reward.RewardBoostLuck) .. " luck")
+			table.insert(extras, "chance x" .. (luckText(reward.RewardBoostLuck):gsub("%.", ",")))
 		end
 		if reward.RewardBoostMutation and reward.RewardBoostMutation > 0 then
-			table.insert(extras, string.format("+%d%% mutations", math.floor(reward.RewardBoostMutation * 100 + 0.5)))
+			table.insert(extras, string.format("+%d %% mutations", math.floor(reward.RewardBoostMutation * 100 + 0.5)))
 		end
-		local boostTime = if reward.RewardBoostDurationSeconds then " for " .. formatDuration(reward.RewardBoostDurationSeconds) else ""
+		local boostTime = if reward.RewardBoostDurationSeconds then " pendant " .. formatDuration(reward.RewardBoostDurationSeconds) else ""
 		table.insert(lines, string.format(
-			'<font color="#FFD77A">Day %d</font> : %s Stardust%s%s',
+			'<font color="#FFD77A">Jour %d</font> : %s Stardust%s%s',
 			focus,
 			UIUtil.formatNumber(reward.RewardStardust or 0),
 			if #extras > 0 then ", " .. table.concat(extras, ", ") else "",
@@ -612,12 +608,12 @@ local function renderFooter()
 	end
 	local info
 	if s.CanClaim then
-		info = string.format('<font color="#FFD77A">Click Day %d to claim your reward!</font>', s.NextRewardDay)
+		info = string.format('<font color="#FFD77A">Clique sur le Jour %d pour réclamer ta récompense !</font>', s.NextRewardDay)
 	else
-		info = "Next reward in " .. formatDuration(s.NextClaimAt - now)
+		info = "Prochaine récompense dans " .. formatDuration(s.NextClaimAt - now)
 	end
 	if s.CurrentDay > 0 and s.StreakExpiresAt > now then
-		info ..= string.format("   ·   Streak %d/7 (expires in %s)", s.CurrentDay, formatDuration(s.StreakExpiresAt - now))
+		info ..= string.format("   ·   Série %d/7 (expire dans %s)", s.CurrentDay, formatDuration(s.StreakExpiresAt - now))
 	end
 	table.insert(lines, info)
 	footer.Text = table.concat(lines, "\n")
@@ -636,10 +632,10 @@ local function renderCards()
 		if claimed then
 			card.status.Text = ""
 		elseif ready then
-			card.status.Text = if claiming then "..." else "Claim!"
+			card.status.Text = if claiming then "..." else "Réclamer !"
 			card.status.TextColor3 = D.GoldBright
 		elseif status == "waiting" and state then
-			card.status.Text = "in " .. formatDuration(state.NextClaimAt - now)
+			card.status.Text = "dans " .. formatDuration(state.NextClaimAt - now)
 			card.status.TextColor3 = D.Secondary
 		else
 			card.status.Text = ""
@@ -658,7 +654,12 @@ end
 -- Data
 -- ============================================================================
 
-local function fetchState(): boolean
+local function fetchState(force: boolean?): boolean
+	local nowClock = os.clock()
+	if not force and (nowClock - lastFetchAt) < 1.1 then
+		return false
+	end
+	lastFetchAt = nowClock
 	local response = Net.invoke("GetDailyLoginState", nil, 10)
 	if response.ok and response.data then
 		state = response.data
@@ -725,7 +726,7 @@ end
 -- Day 7 mini-cinematic: crest reveal, golden beam on the player, title banner
 -- ============================================================================
 
-local close: () -> () -- assigned in Open / close below
+local close: (instant: boolean?) -> () -- assigned in Open / close below
 
 local function playDay7Cinematic(boostText: string)
 	playingCinematic = true
@@ -795,20 +796,28 @@ local function playDay7Cinematic(boostText: string)
 	})
 	local crestScale: UIScale = create("UIScale", { Scale = 0, Parent = crest })
 
-	local title = Ornate.title(stage, "GARDIEN DE L'AUBE", 58, 0, 5)
-	title.Position = UDim2.new(0.5, 0, 0.58, 0)
-	title.TextTransparency = 1
-	local subtitle: TextLabel = create("TextLabel", {
+	local titleGroup: CanvasGroup = create("CanvasGroup", {
+		Name = "TitleGroup",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0.58, 92),
-		Size = UDim2.fromOffset(760, 24),
+		Position = UDim2.new(0.5, 0, 0.58, 0),
+		Size = UDim2.fromOffset(760, 128),
+		GroupTransparency = 1,
+		ZIndex = 5,
+		Parent = stage,
+	})
+	Ornate.title(titleGroup, "GARDIEN DE L'AUBE", 58, 0, 5)
+	create("TextLabel", {
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 92),
+		Size = UDim2.fromOffset(760, 26),
 		FontFace = F.Serif,
 		Text = "Titre débloqué" .. (if boostText ~= "" then "  ·  " .. boostText else ""),
 		TextColor3 = O.Ink,
-		TextTransparency = 1,
 		TextSize = 20,
-		Parent = stage,
+		ZIndex = 5,
+		Parent = titleGroup,
 	})
 
 	-- Golden beam on the player (local only)
@@ -861,8 +870,7 @@ local function playDay7Cinematic(boostText: string)
 		end)
 	end
 	task.delay(0.6, function()
-		UIUtil.tween(title, TweenInfo.new(0.6), { TextTransparency = 0 })
-		UIUtil.tween(subtitle, TweenInfo.new(0.6), { TextTransparency = 0.1 })
+		UIUtil.tween(titleGroup, TweenInfo.new(0.6), { GroupTransparency = 0 })
 	end)
 	local spin = 0
 	local alive = true
@@ -880,8 +888,7 @@ local function playDay7Cinematic(boostText: string)
 		UIUtil.tween(crestScale, fade, { Scale = 0 })
 		UIUtil.tween(crest, fade, { ImageTransparency = 1 })
 		UIUtil.tween(raysScale, fade, { Scale = 0 })
-		UIUtil.tween(title, fade, { TextTransparency = 1 })
-		UIUtil.tween(subtitle, fade, { TextTransparency = 1 })
+		UIUtil.tween(titleGroup, fade, { GroupTransparency = 1 })
 		if beam then
 			TweenService:Create(beam, fade, { Transparency = 1, Size = Vector3.new(beam.Size.X, 0.2, 0.2) }):Play()
 		end
@@ -904,10 +911,15 @@ local function claim(card: Card)
 		return
 	end
 	claiming = true
+	lastClaimAt = os.clock()
+	-- Signal DailyChest.client not to fire a duplicate toast/celebration for this UI claim.
+	playerGui:SetAttribute("AstreiaDailyUIClaimAt", lastClaimAt)
 	renderCards()
 	local response = Net.invoke("RequestClaimDailyLogin", nil, 10)
 	claiming = false
 	if response.ok and response.data then
+		lastClaimAt = os.clock()
+		playerGui:SetAttribute("AstreiaDailyUIClaimAt", lastClaimAt)
 		local data = response.data
 		Audio.PlayUI("Gain", if data.isSpecialDay7 then 0.9 else 1.1)
 		if data.isSpecialDay7 then
@@ -987,7 +999,7 @@ local function redeem()
 	redeemButton.Text = "..."
 	local response = Net.invoke("RequestRedeemCode", { code = code }, 10)
 	redeeming = false
-	redeemButton.Text = "REDEEM"
+	redeemButton.Text = "VALIDER"
 	if response.ok and response.data then
 		local data = response.data
 		codeBox.Text = ""
@@ -1021,16 +1033,8 @@ end
 -- Open / close
 -- ============================================================================
 
-local blur: BlurEffect? = nil
 local function setBlur(on: boolean)
-	local camera = Workspace.CurrentCamera
-	if not camera then
-		return
-	end
-	if not blur or blur.Parent ~= camera then
-		blur = create("BlurEffect", { Name = "AstreiaDailyBlur", Size = 0, Parent = camera })
-	end
-	UIUtil.tween(blur :: BlurEffect, Theme.Motion.Normal, { Size = if on then 10 else 0 })
+	UIBus.SetModalBlur("DailyLogin", on, 10)
 end
 
 
@@ -1106,8 +1110,12 @@ local function open(focusCodes: boolean?)
 	task.spawn(fetchState)
 end
 
-close = function()
+close = function(instant: boolean?)
 	if not isOpen then
+		if instant and screenGui.Enabled then
+			screenGui.Enabled = false
+			setBlur(false)
+		end
 		return
 	end
 	isOpen = false
@@ -1116,15 +1124,21 @@ close = function()
 		GuiService.SelectedObject = nil
 	end
 	stopCodesPulse()
-	Audio.PlayUI("Close")
-	setBlur(false)
-	UIUtil.tween(backdrop, Theme.Motion.Normal, { BackgroundTransparency = 1 })
-	UIUtil.tween(modalScale, Theme.Motion.Normal, { Scale = 0.9 })
-	task.delay(0.2, function()
-		if not isOpen then
-			screenGui.Enabled = false
-		end
-	end)
+	if instant then
+		setBlur(false)
+		backdrop.BackgroundTransparency = 1
+		screenGui.Enabled = false
+	else
+		Audio.PlayUI("Close")
+		setBlur(false)
+		UIUtil.tween(backdrop, Theme.Motion.Normal, { BackgroundTransparency = 1 })
+		UIUtil.tween(modalScale, Theme.Motion.Normal, { Scale = 0.9 })
+		task.delay(0.2, function()
+			if not isOpen then
+				screenGui.Enabled = false
+			end
+		end)
+	end
 	UIBus.PanelStateChanged:Fire(PANEL_NAME, false)
 end
 
@@ -1132,9 +1146,13 @@ end
 -- Wiring
 -- ============================================================================
 
-UIUtil.bindButton(closeButton, close)
+UIUtil.bindButton(closeButton, function()
+	close(false)
+end)
 UIUtil.bindButton(redeemButton, redeem)
-backdrop.Activated:Connect(close)
+backdrop.Activated:Connect(function()
+	close(false)
+end)
 codeBox.FocusLost:Connect(function(enterPressed)
 	if enterPressed then
 		redeem()
@@ -1178,29 +1196,31 @@ end)
 UIBus.TogglePanel:Connect(function(name)
 	if name == PANEL_NAME then
 		if isOpen then
-			close()
+			close(false)
 		else
 			open()
 		end
-	elseif isOpen then
-		close()
+	elseif isOpen and not UIBus.IsFocused() then
+		close(true)
 	end
 end)
 UIBus.PanelStateChanged:Connect(function(name, panelOpen)
 	if panelOpen and name ~= PANEL_NAME and isOpen then
-		close()
+		close(true)
 	end
 end)
 UIBus.CloseAllPanels:Connect(function()
-	if isOpen then
-		close()
-	end
+	close(true)
 end)
 
--- The 3D chest (DailyRewardShrine) claims through the same manager: resync.
+-- The 3D chest (DailyRewardShrine) claims through the same manager: resync
+-- only if it did not just come from our own claim() button (avoids double fetch < 1s).
 ClientState.ProfileChanged:Connect(function(_, reason)
 	if reason == "ClaimDailyLogin" or reason == "DailyReward" then
-		task.delay(0.5, fetchState)
+		if os.clock() - lastClaimAt < 2.0 then
+			return
+		end
+		task.delay(1.1, fetchState)
 	end
 end)
 

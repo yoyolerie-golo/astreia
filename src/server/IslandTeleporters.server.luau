@@ -48,11 +48,11 @@ type PortalRoute = {
 	TargetId: Types.IslandId,
 }
 
--- Target island accent colors: lavender (Sanctuary), cyan (Atoll), violet (Spire)
+-- Target island accent colors: soft pastel lavender (Sanctuary), misty teal (Atoll), dusty violet (Spire)
 local ISLAND_ACCENT_COLORS: { [Types.IslandId]: Color3 } = {
-	SanctuaryIsle = Color3.fromRGB(186, 168, 255),
-	WhisperingAtoll = Color3.fromRGB(112, 236, 224),
-	CelestialSpire = Color3.fromRGB(196, 126, 255),
+	SanctuaryIsle = Color3.fromRGB(178, 166, 224),
+	WhisperingAtoll = Color3.fromRGB(128, 206, 202),
+	CelestialSpire = Color3.fromRGB(178, 142, 218),
 }
 
 local PORTAL_ROUTES: { PortalRoute } = {
@@ -217,7 +217,7 @@ local function buildPortalStele(
 	)
 
 	-- Soft neon inlay ring around the upper plinth
-	createCylinderPart(
+	local runeRing = createCylinderPart(
 		"RuneRing",
 		baseCFrame * CFrame.new(0, 1.66, 0),
 		6.1,
@@ -227,6 +227,10 @@ local function buildPortalStele(
 		false,
 		model
 	)
+	runeRing.Transparency = 0.28
+	runeRing.CanTouch = false
+	runeRing.CanQuery = false
+	runeRing.CastShadow = false
 
 	-- Twin flanking dark stone stele pillars
 	for _, side in ipairs({ -1, 1 }) do
@@ -250,9 +254,12 @@ local function buildPortalStele(
 		pillarBand.CFrame = pillar.CFrame * CFrame.new(0, 2.5, 0)
 		pillarBand.Anchored = true
 		pillarBand.CanCollide = false
+		pillarBand.CanTouch = false
+		pillarBand.CanQuery = false
 		pillarBand.CastShadow = false
 		pillarBand.Material = Enum.Material.Neon
 		pillarBand.Color = accentColor
+		pillarBand.Transparency = 0.24
 		pillarBand.Parent = model
 	end
 
@@ -263,9 +270,12 @@ local function buildPortalStele(
 	crystal.CFrame = baseCFrame * CFrame.new(0, 5.2, 0) * CFrame.Angles(math.rad(35), math.rad(45), math.rad(35))
 	crystal.Anchored = true
 	crystal.CanCollide = false
+	crystal.CanTouch = false
+	crystal.CanQuery = false
 	crystal.CastShadow = false
 	crystal.Material = Enum.Material.Neon
 	crystal.Color = accentColor
+	crystal.Transparency = 0.20
 	crystal.TopSurface = Enum.SurfaceType.Smooth
 	crystal.BottomSurface = Enum.SurfaceType.Smooth
 	crystal.Parent = model
@@ -279,17 +289,19 @@ local function buildPortalStele(
 	halo.CFrame = baseCFrame * CFrame.new(0, 5.2, 0) * CFrame.Angles(0, math.rad(90), 0)
 	halo.Anchored = true
 	halo.CanCollide = false
+	halo.CanTouch = false
+	halo.CanQuery = false
 	halo.CastShadow = false
 	halo.Material = Enum.Material.Neon
 	halo.Color = accentColor
-	halo.Transparency = 0.68
+	halo.Transparency = 0.72
 	halo.Parent = model
 
-	-- Soft warm/cool glow
+	-- Soft warm/cool glow (capped <= 2.2)
 	local light = Instance.new("PointLight")
 	light.Name = "PortalLight"
 	light.Color = accentColor
-	light.Brightness = 1.65
+	light.Brightness = 1.6
 	light.Range = 20
 	light.Shadows = false
 	light.Parent = crystal
@@ -452,7 +464,7 @@ for _, route in ipairs(PORTAL_ROUTES) do
 	local sourceIsland = Config.IslandsById[route.SourceId]
 	local targetIsland = Config.IslandsById[route.TargetId]
 	if sourceIsland and targetIsland then
-		local accentColor = ISLAND_ACCENT_COLORS[targetIsland.Id] or Color3.fromRGB(186, 168, 255)
+		local accentColor = ISLAND_ACCENT_COLORS[targetIsland.Id] or Color3.fromRGB(178, 166, 224)
 		local _, promptAnchor, prompt = buildPortalStele(sourceIsland, targetIsland, accentColor)
 		bindPortalPrompt(sourceIsland, targetIsland, promptAnchor, prompt)
 	end

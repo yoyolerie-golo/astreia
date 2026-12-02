@@ -535,8 +535,8 @@ local function buildWishingWell(groundCenter: Vector3): WellVisualRefs
 	-- ProximityPrompt
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "WishingWellPrompt"
-	prompt.ActionText = "Faire un voeu (100 Stardust)"
-	prompt.ObjectText = "Puits a Etoiles"
+	prompt.ActionText = "Offrir 100 Stardust (Météo Serveur)"
+	prompt.ObjectText = "Puits Communautaire"
 	prompt.HoldDuration = 0.2
 	prompt.MaxActivationDistance = 14
 	prompt.RequiresLineOfSight = false
@@ -584,7 +584,7 @@ local function buildWishingWell(groundCenter: Vector3): WellVisualRefs
 	titleLabel.Size = UDim2.new(1, 0, 0, 26)
 	titleLabel.Position = UDim2.fromOffset(0, 0)
 	titleLabel.Font = Enum.Font.GothamBold
-	titleLabel.Text = "Puits a Etoiles"
+	titleLabel.Text = "Puits Communautaire (Météo)"
 	titleLabel.TextColor3 = COLOR_GOLD
 	titleLabel.TextStrokeColor3 = Color3.fromRGB(16, 12, 30)
 	titleLabel.TextStrokeTransparency = 0.3

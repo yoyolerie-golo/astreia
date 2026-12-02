@@ -98,6 +98,72 @@ local cooldowns = ServerUtils.CreateCooldownTracker()
 -- Helpers
 -- ============================================================================
 
+local function getPlayerDisplayName(player: Player): string
+	return if player.DisplayName ~= "" then player.DisplayName else player.Name
+end
+
+local function cloneStarEntryForSnapshot(entry: Types.CaughtStarEntry): Types.CaughtStarEntry
+	return {
+		EntryId = entry.EntryId,
+		StarId = entry.StarId,
+		MutationId = entry.MutationId,
+		StardustValue = entry.StardustValue,
+		CaughtAt = entry.CaughtAt,
+		Locked = entry.Locked,
+	}
+end
+
+local function buildPostTradeInventory(
+	currentInventory: { Types.CaughtStarEntry },
+	idsToRemove: { [string]: boolean },
+	expectedRemoveCount: number,
+	itemsToReceive: { Types.CaughtStarEntry }
+): ({ Types.CaughtStarEntry }?, boolean)
+	local updatedInv: { Types.CaughtStarEntry } = {}
+	local retainedIds: { [string]: boolean } = {}
+	local removedCount = 0
+
+	for _, entry in ipairs(currentInventory) do
+		if idsToRemove[entry.EntryId] then
+			removedCount += 1
+		else
+			retainedIds[entry.EntryId] = true
+			table.insert(updatedInv, entry)
+		end
+	end
+
+	if removedCount ~= expectedRemoveCount then
+		return nil, false
+	end
+
+	for _, received in ipairs(itemsToReceive) do
+		local entryCopy = cloneStarEntryForSnapshot(received)
+		entryCopy.Locked = false
+		if retainedIds[entryCopy.EntryId] then
+			entryCopy.EntryId = ServerUtils.GenerateId()
+		end
+		retainedIds[entryCopy.EntryId] = true
+		table.insert(updatedInv, entryCopy)
+	end
+
+	return updatedInv, true
+end
+
+local function flushTradeSave(targetPlayer: Player, targetUserId: number, tradeId: string, sideLabel: string)
+	task.spawn(function()
+		local saved = DataStoreManager.SavePlayerNow(targetPlayer)
+		if not saved then
+			warn(string.format(
+				"[ASTREIA.TradeAudit] SAVE_DEFERRED | tradeId=%s | side=%s | player=%s(%d) | Profil conserve Dirty=true dans la file retry DataStoreManager.",
+				tradeId,
+				sideLabel,
+				targetPlayer.Name,
+				targetUserId
+			))
+		end
+	end)
+end
+
 local function getEffectiveMaxInventory(player: Player): number
 	local monetization = Services.GetOptional("MonetizationManager") :: ServerTypes.MonetizationManagerApi?
 	if monetization then
@@ -152,17 +218,6 @@ local function isInPostTradeCooldown(userId: number): boolean
 		return false
 	end
 	return true
-end
-
-local function cloneStarEntryForSnapshot(entry: Types.CaughtStarEntry): Types.CaughtStarEntry
-	return {
-		EntryId = entry.EntryId,
-		StarId = entry.StarId,
-		MutationId = entry.MutationId,
-		StardustValue = entry.StardustValue,
-		CaughtAt = entry.CaughtAt,
-		Locked = entry.Locked,
-	}
 end
 
 local function buildSideSnapshot(side: TradeSideState): Types.TradeSideSnapshot
@@ -781,14 +836,12 @@ RequestTradeConfirmRemote.OnServerInvoke = function(
 			player,
 			"TradeComplete",
 			function(pA: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
-				local updatedInv: { Types.CaughtStarEntry } = {}
-				for _, entry in ipairs(pA.StarInventory) do
-					if not idsFromA[entry.EntryId] then
-						table.insert(updatedInv, entry)
-					end
+				if pA.Stardust < sideA.stardustOffer then
+					return false, "ERR_INSUFFICIENT_STARDUST", "Tu n'as pas assez de Stardust."
 				end
-				for _, received in ipairs(botItemsClone) do
-					table.insert(updatedInv, received)
+				local updatedInv, invOk = buildPostTradeInventory(pA.StarInventory, idsFromA, #itemsFromA, botItemsClone)
+				if not invOk or not updatedInv then
+					return false, "ERR_STAR_NOT_FOUND", "Une étoile proposée n'est plus disponible."
 				end
 				pA.StarInventory = updatedInv
 				pA.Stardust = math.max(0, pA.Stardust + netDelta)
@@ -952,25 +1005,35 @@ RequestTradeConfirmRemote.OnServerInvoke = function(
 	local netStardustDeltaA = sideB.stardustOffer - sideA.stardustOffer
 	local netStardustDeltaB = sideA.stardustOffer - sideB.stardustOffer
 
-	-- Keep backup references in case B's MutateProfile ever unexpectedly fails
-	local previousInventoryA = profileA.StarInventory
+	-- Keep an immutable deep-cloned backup of A before mutating so a B failure guarantees 0 loss / 0 duplication
+	local previousInventoryA = ServerUtils.DeepClone(profileA.StarInventory)
 	local previousStardustA = profileA.Stardust
+
+	-- Pre-build post-trade inventories for both sides in memory before any mutation
+	local nextInventoryA, invOkA = buildPostTradeInventory(profileA.StarInventory, idsFromA, #itemsFromA, itemsFromB)
+	local nextInventoryB, invOkB = buildPostTradeInventory(profileB.StarInventory, idsFromB, #itemsFromB, itemsFromA)
+	if not invOkA or not nextInventoryA or not invOkB or not nextInventoryB then
+		warn(string.format(
+			"[ASTREIA.TradeAudit] ABORT | tradeId=%s | reason=PreSwapInventoryIntegrityFailed | userA=%s(%d) | userB=%s(%d)",
+			session.tradeId,
+			playerA.Name,
+			sideA.userId,
+			playerB.Name,
+			sideB.userId
+		))
+		closeAndUnlockSession(session, "Cancelled", "Intégrité des inventaires modifiée avant la finalisation.", false)
+		return ServerUtils.Err("ERR_STAR_NOT_FOUND", "Une étoile proposée n'est plus disponible.")
+	end
 
 	-- Mutate A synchronously (no Codex/UnlockedAuras/Stats modification)
 	local okA, mutErrCodeA, mutErrMsgA = DataStoreManager.MutateProfile(
 		playerA,
 		"TradeComplete",
 		function(pA: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
-			local updatedInv: { Types.CaughtStarEntry } = {}
-			for _, entry in ipairs(pA.StarInventory) do
-				if not idsFromA[entry.EntryId] then
-					table.insert(updatedInv, entry)
-				end
+			if pA.Stardust < sideA.stardustOffer then
+				return false, "ERR_INSUFFICIENT_STARDUST", "Solde de Stardust insuffisant."
 			end
-			for _, received in ipairs(itemsFromB) do
-				table.insert(updatedInv, received)
-			end
-			pA.StarInventory = updatedInv
+			pA.StarInventory = nextInventoryA
 			pA.Stardust = math.max(0, pA.Stardust + netStardustDeltaA)
 			return true, nil, nil
 		end
@@ -995,32 +1058,38 @@ RequestTradeConfirmRemote.OnServerInvoke = function(
 		playerB,
 		"TradeComplete",
 		function(pB: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
-			local updatedInv: { Types.CaughtStarEntry } = {}
-			for _, entry in ipairs(pB.StarInventory) do
-				if not idsFromB[entry.EntryId] then
-					table.insert(updatedInv, entry)
-				end
+			if pB.Stardust < sideB.stardustOffer then
+				return false, "ERR_INSUFFICIENT_STARDUST", "Solde de Stardust insuffisant."
 			end
-			for _, received in ipairs(itemsFromA) do
-				table.insert(updatedInv, received)
-			end
-			pB.StarInventory = updatedInv
+			pB.StarInventory = nextInventoryB
 			pB.Stardust = math.max(0, pB.Stardust + netStardustDeltaB)
 			return true, nil, nil
 		end
 	)
 
 	if not okB then
-		-- Synchronous rollback of playerA if playerB unexpectedly failed
-		DataStoreManager.MutateProfile(
+		-- Complete synchronous rollback of playerA if playerB unexpectedly failed
+		local rollbackOk, rollbackErrCode, rollbackErrMsg = DataStoreManager.MutateProfile(
 			playerA,
 			"TradeRollback",
 			function(pA: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
-				pA.StarInventory = previousInventoryA
+				pA.StarInventory = ServerUtils.DeepClone(previousInventoryA)
 				pA.Stardust = previousStardustA
 				return true, nil, nil
 			end
 		)
+		if not rollbackOk then
+			profileA.StarInventory = ServerUtils.DeepClone(previousInventoryA)
+			profileA.Stardust = previousStardustA
+			warn(string.format(
+				"[ASTREIA.TradeAudit] ROLLBACK_FALLBACK | tradeId=%s | userA=%s(%d) | err=%s (%s)",
+				session.tradeId,
+				playerA.Name,
+				sideA.userId,
+				tostring(rollbackErrCode),
+				tostring(rollbackErrMsg)
+			))
+		end
 		warn(string.format(
 			"[ASTREIA.TradeAudit] ABORT | tradeId=%s | reason=MutateProfileFailedB_RollbackA(%s) | userA=%s(%d) | userB=%s(%d)",
 			session.tradeId,
@@ -1050,8 +1119,8 @@ RequestTradeConfirmRemote.OnServerInvoke = function(
 		sideB.stardustOffer
 	))
 
-	task.spawn(DataStoreManager.SavePlayerNow, playerA)
-	task.spawn(DataStoreManager.SavePlayerNow, playerB)
+	flushTradeSave(playerA, sideA.userId, session.tradeId, "A")
+	flushTradeSave(playerB, sideB.userId, session.tradeId, "B")
 
 	return ServerUtils.Ok({ trade = completedSnapshot })
 end

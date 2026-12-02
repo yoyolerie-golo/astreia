@@ -35,13 +35,14 @@ local Settings = require(Modules:WaitForChild("Settings"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
+local DS = Theme.DS
+local D = DS.Colors
 local Gacha = Config.Gacha
 
 local localPlayer = Players.LocalPlayer
 
 local ROLL_TIMEOUT = 15
 local LEFT_WIDTH = 520
-local GREEN = Color3.fromRGB(70, 158, 112)
 
 ClientState.Start()
 
@@ -117,11 +118,11 @@ local function renderBalance(amount: number)
 	tag.LayoutOrder = 2
 end
 
--- Wish buttons (green price buttons with the currency on them)
+-- Wish buttons (Or Champagne primary CTA with Stardust cost)
 local function wishButton(text: string, cost: number, position: UDim2, extra: string?): TextButton
 	local button = Widgets.button({
 		text = "",
-		color = GREEN,
+		variant = "primary",
 		size = Vector2.new(236, 74),
 		anchor = Vector2.new(0.5, 0),
 		position = position,
@@ -130,14 +131,12 @@ local function wishButton(text: string, cost: number, position: UDim2, extra: st
 	})
 	UIUtil.label({
 		Text = text,
-		FontFace = Theme.Fonts.Title,
-		TextSize = 22,
-		TextColor3 = Colors.Ink,
-		TextStrokeColor3 = Colors.Shadow,
-		TextStrokeTransparency = 0.7,
+		FontFace = DS.Fonts.BodyBold,
+		TextSize = 21,
+		TextColor3 = D.ButtonText,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(0, 8),
-		Size = UDim2.new(1, 0, 0, 28),
+		Position = UDim2.fromOffset(0, 9),
+		Size = UDim2.new(1, 0, 0, 26),
 		ZIndex = 6,
 		Parent = button,
 	})
@@ -156,13 +155,13 @@ local function wishButton(text: string, cost: number, position: UDim2, extra: st
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
 	})
-	Widgets.stardustTag(priceRow, cost, 18, 6)
+	Widgets.stardustTag(priceRow, cost, 18, 6, D.ButtonText)
 	if extra then
-		local bonus = Widgets.chip(button, extra, Colors.StardustGlow, 0, 8)
+		local bonus = Widgets.chip(button, extra, D.Gold, 0, 8)
 		bonus.AnchorPoint = Vector2.new(1, 0)
 		bonus.Position = UDim2.new(1, 8, 0, -10)
-		bonus.BackgroundColor3 = Color3.fromRGB(120, 70, 30)
-		bonus.BackgroundTransparency = 0
+		bonus.BackgroundColor3 = D.SecondaryBg
+		bonus.BackgroundTransparency = 0.05
 	end
 	return button
 end
@@ -218,6 +217,7 @@ local hardPityLabel, hardPityFill = pityBar(2, 414, legendaryRarity.Color)
 local autoMode = false
 local autoButton = Widgets.button({
 	text = "",
+	variant = "secondary",
 	size = Vector2.new(LEFT_WIDTH - 60, 32),
 	anchor = Vector2.new(0.5, 0),
 	position = UDim2.new(0.5, 0, 0, 330),
@@ -243,13 +243,14 @@ local function refreshAutoButton()
 	if not hasAutoRoll() then
 		autoMode = false
 		autoButton.Text = "Vœux en boucle · Gamepass Auto-Roll requis"
-		autoButton.BackgroundColor3 = Color3.fromRGB(0, 140, 90)
+		Widgets.setTabActive(autoButton, false)
+		autoButton.TextColor3 = D.Gold
 		return
 	end
 	autoButton.Text = if autoMode
 		then "Vœux en boucle : ACTIVÉS (s'arrête sur Légendaire+)"
 		else "Vœux en boucle ×" .. Gacha.MultiRollCount .. " : désactivés"
-	autoButton.BackgroundColor3 = if autoMode then Color3.fromRGB(150, 110, 40) else Colors.PanelHover
+	Widgets.setTabActive(autoButton, autoMode)
 end
 refreshAutoButton()
 
@@ -261,7 +262,7 @@ local luckLabel = UIUtil.label({
 	TextColor3 = Colors.InkMuted,
 	TextXAlignment = Enum.TextXAlignment.Center,
 	TextWrapped = true,
-	Position = UDim2.fromOffset(0, 452),
+	Position = UDim2.fromOffset(0, 450),
 	Size = UDim2.fromOffset(LEFT_WIDTH, 34),
 	ZIndex = 5,
 	Parent = left,
@@ -273,8 +274,8 @@ local luckLabel = UIUtil.label({
 
 local odds: ScrollingFrame = create("ScrollingFrame", {
 	Name = "Odds",
-	BackgroundColor3 = Colors.Shadow,
-	BackgroundTransparency = 0.6,
+	BackgroundColor3 = D.CardBg,
+	BackgroundTransparency = 0.35,
 	BorderSizePixel = 0,
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.fromScale(1, 0),
@@ -282,11 +283,12 @@ local odds: ScrollingFrame = create("ScrollingFrame", {
 	CanvasSize = UDim2.fromOffset(0, 0),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 	ScrollBarThickness = 5,
-	ScrollBarImageColor3 = Colors.Stroke,
+	ScrollBarImageColor3 = D.Gold,
 	ZIndex = 4,
 	Parent = body,
 }, {
-	UIUtil.corner(UDim.new(0, 12)),
+	create("UICorner", { CornerRadius = DS.CardCorner }),
+	create("UIStroke", { Color = D.CardStroke, Thickness = 1, Transparency = 0.45 }),
 	UIUtil.padding(12),
 	create("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }),
 })
@@ -315,13 +317,13 @@ local function renderOdds(profile: Types.PlayerProfile?)
 
 		local row: Frame = create("Frame", {
 			Name = star.Id,
-			BackgroundColor3 = Colors.PanelTop,
-			BackgroundTransparency = 0.6,
+			BackgroundColor3 = D.SecondaryBg,
+			BackgroundTransparency = 0.45,
 			Size = UDim2.new(1, 0, 0, 40),
 			LayoutOrder = #Config.Stars - i + 1,
 			ZIndex = 5,
 			Parent = odds,
-		}, { UIUtil.corner(UDim.new(0, 10)) })
+		}, { create("UICorner", { CornerRadius = DS.CardCorner }) })
 		local orb = Widgets.starOrb(row, star, 28, { silhouette = not discovered, z = 6 })
 		orb.Position = UDim2.fromOffset(22, 20)
 		UIUtil.label({

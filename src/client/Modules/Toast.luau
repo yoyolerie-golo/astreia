@@ -1,26 +1,40 @@
 --!strict
 --[[
-	ASTREIA - Toasts
-	Soft notifications stacked under the weather card. Also maps the server's
-	ERR_* codes to cozy French copy (NetworkContract §5).
+	ASTREIA - Unified Top-Center Toast Queue
+	Single-slot sequential notification queue positioned cleanly beneath the
+	compass / RitualHUD stack via PlayerGui attribute `AstreiaTopStackBottom`.
+	Guarantees zero overlap between zone names, Comets, Ritual milestones,
+	weather transitions, errors, and reward notifications.
 
 		Toast.show("Approche-toi davantage de l'étoile", "Warning")
-		Toast.fromError(response)   -- uses response.message, or the table below
+		Toast.fromError(response)
 ]]
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 
 local Theme = require(script.Parent.Theme)
 local UIUtil = require(script.Parent.UIUtil)
 local Audio = require(script.Parent.Audio)
 local UIBus = require(script.Parent.UIBus)
+local Settings = require(script.Parent.Settings)
 
 local create = UIUtil.create
+local D = Theme.DS.Colors
+local DSF = Theme.DS.Fonts
 
-local MAX_VISIBLE = 4
-local DEFAULT_DURATION = 3.2
--- Set by GachaReveal for its whole sequence: toasts wait in `held` meanwhile.
+local NIGHT_BG = Color3.fromHex("#0D152B")
+local GOLD_BORDER = Color3.fromHex("#E6C27A")
+local IVORY_TEXT = Color3.fromHex("#F5F0E6")
+
+local DEFAULT_DURATION = 3.0
+local BURST_MAX_DURATION = 1.85
+local MAX_QUEUE = 8
+local TOAST_WIDTH = 368
+local TOAST_MIN_HEIGHT = 34
+local FALLBACK_TOP_OFFSET = 76
 local REVEAL_ATTRIBUTE = "AstreiaRevealActive"
+local TOP_STACK_ATTRIBUTE = "AstreiaTopStackBottom"
 
 local ERROR_COPY: { [string]: string } = {
 	ERR_PROFILE_NOT_LOADED = "Ton carnet d'étoiles se charge encore…",
@@ -59,172 +73,301 @@ local SILENT_CODES: { [string]: boolean } = {
 	ERR_INVALID_PRODUCT = true,
 }
 
-local KIND_COLORS: { [string]: Color3 } = {
-	Info = Theme.Colors.Info,
-	Success = Theme.Colors.Success,
+local KIND_ACCENTS: { [string]: Color3 } = {
+	Info = GOLD_BORDER,
+	Success = D.Claimed,
 	Warning = Theme.Colors.Warning,
-	Error = Theme.Colors.Danger,
-	Rare = Theme.Colors.Stardust,
+	Error = D.Danger,
+	Rare = D.GoldBright,
+}
+
+type QueueItem = {
+	message: string,
+	kind: UIBus.ToastKind?,
+	duration: number?,
 }
 
 local Toast = {}
 
-local container: Frame? = nil
 local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
-
-type Held = { message: string, kind: UIBus.ToastKind?, duration: number? }
--- Held during a reveal, shown in order afterwards; nothing is dropped.
-local held: { Held } = {}
--- Toasts on screen and not fading yet, so a starting reveal can hold them again.
-local live: { [Frame]: Held } = {}
-local releasing = false
+local hostFrame: Frame? = nil
+local hostScale: UIScale? = nil
+local queue: { QueueItem } = {}
+local activeItem: QueueItem? = nil
+local activeCard: CanvasGroup? = nil
+local pumping = false
 
 local function revealActive(): boolean
 	return playerGui:GetAttribute(REVEAL_ATTRIBUTE) == true
 end
 
-local function ensureContainer(): Frame
-	if container and container.Parent then
-		return container
+local function computeTopY(): number
+	local scale = if hostScale and hostScale.Scale > 0.01 then hostScale.Scale else 1
+	local stackBottom = playerGui:GetAttribute(TOP_STACK_ATTRIBUTE)
+	if type(stackBottom) == "number" and stackBottom > 0 then
+		return math.round(stackBottom / scale) + 8
+	end
+	local insetY = GuiService:GetGuiInset().Y
+	return math.round(insetY / scale) + FALLBACK_TOP_OFFSET
+end
+
+local function updateHostPosition(animate: boolean)
+	local host = hostFrame
+	if not host or not host.Parent then
+		return
+	end
+	local target = UDim2.new(0.5, 0, 0, computeTopY())
+	if animate and not Settings.reducedMotion() then
+		UIUtil.tween(host, Theme.Motion.Normal, { Position = target })
+	else
+		host.Position = target
+	end
+end
+
+local function ensureHost(): Frame
+	if hostFrame and hostFrame.Parent then
+		return hostFrame
 	end
 
-	local gui = create("ScreenGui", {
+	local gui: ScreenGui = create("ScreenGui", {
 		Name = "AstreiaToasts",
 		ResetOnSpawn = false,
-		IgnoreGuiInset = false,
+		IgnoreGuiInset = true,
 		DisplayOrder = 50,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Parent = playerGui,
 	})
 
-	local canvas = create("Frame", {
+	local canvas: Frame = create("Frame", {
 		Name = "Canvas",
 		BackgroundTransparency = 1,
 		Parent = gui,
 	})
-	UIUtil.attachAutoScale(canvas)
+	local scale = UIUtil.attachAutoScale(canvas)
+	hostScale = scale
 
-	local list = create("Frame", {
-		Name = "ToastList",
+	local host: Frame = create("Frame", {
+		Name = "ToastHost",
 		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 1),
-		-- Bottom centre, stacking upward: never over a panel/modal title nor
-		-- the top-centre HUD stack (event bar, weather, compass, tutorial).
-		Position = UDim2.new(0.5, 0, 1, -24),
-		Size = UDim2.fromOffset(420, 300),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, computeTopY()),
+		Size = UDim2.fromOffset(TOAST_WIDTH, 76),
 		Parent = canvas,
+	})
+
+	scale:GetPropertyChangedSignal("Scale"):Connect(function()
+		updateHostPosition(false)
+	end)
+
+	hostFrame = host
+	updateHostPosition(false)
+	return host
+end
+
+playerGui:GetAttributeChangedSignal(TOP_STACK_ATTRIBUTE):Connect(function()
+	updateHostPosition(true)
+end)
+
+GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(function()
+	updateHostPosition(false)
+end)
+
+-- Plays a single toast inside the unified top-center slot.
+-- Returns false if interrupted by a gacha reveal (caller re-queues it).
+local function displayOne(item: QueueItem): boolean
+	local host = ensureHost()
+	local kind = item.kind or "Info"
+	local accent = KIND_ACCENTS[kind] or GOLD_BORDER
+	local reduced = Settings.reducedMotion()
+
+	local card: CanvasGroup = create("CanvasGroup", {
+		Name = "ToastCard",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, if reduced then 0 else -8),
+		Size = UDim2.fromOffset(TOAST_WIDTH, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		GroupTransparency = 1,
+		ZIndex = 5,
+		Parent = host,
+	})
+	activeCard = card
+
+	local face: Frame = create("Frame", {
+		Name = "Face",
+		BackgroundColor3 = NIGHT_BG,
+		BackgroundTransparency = 0.14,
+		Size = UDim2.fromOffset(TOAST_WIDTH, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		ZIndex = 5,
+		Parent = card,
 	}, {
-		create("UIListLayout", {
-			SortOrder = Enum.SortOrder.LayoutOrder,
-			HorizontalAlignment = Enum.HorizontalAlignment.Center,
-			VerticalAlignment = Enum.VerticalAlignment.Bottom,
-			Padding = UDim.new(0, 8),
+		create("UISizeConstraint", { MinSize = Vector2.new(TOAST_WIDTH, TOAST_MIN_HEIGHT) }),
+		create("UICorner", { CornerRadius = UDim.new(0, 8) }),
+		create("UIStroke", {
+			Color = accent,
+			Thickness = 1.5,
+			Transparency = 0.15,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
+		create("UIPadding", {
+			PaddingLeft = UDim.new(0, 12),
+			PaddingRight = UDim.new(0, 12),
+			PaddingTop = UDim.new(0, 7),
+			PaddingBottom = UDim.new(0, 7),
 		}),
 	})
 
-	container = list
-	return list
-end
-
-local order = 0
-
-function Toast.show(message: string, kind: UIBus.ToastKind?, duration: number?)
-	if revealActive() then
-		table.insert(held, { message = message, kind = kind, duration = duration })
-		return
-	end
-	local list = ensureContainer()
-	local accent = KIND_COLORS[kind or "Info"] or Theme.Colors.Info
-	order += 1
-
-	-- Drop the oldest when too many stack up.
-	local existing = {}
-	for _, child in list:GetChildren() do
-		if child:IsA("Frame") then
-			table.insert(existing, child)
-		end
-	end
-	if #existing >= MAX_VISIBLE then
-		table.sort(existing, function(a, b)
-			return a.LayoutOrder < b.LayoutOrder
-		end)
-		live[existing[1]] = nil
-		existing[1]:Destroy()
-	end
-
-	local holder = create("Frame", {
-		Name = "Toast",
-		BackgroundTransparency = 1,
-		Size = UDim2.fromOffset(420, 44),
-		LayoutOrder = order,
-		Parent = list,
-	})
-	live[holder] = { message = message, kind = kind, duration = duration }
-
-	local wrapper, face = UIUtil.glassPanel({
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(1, 1),
-		Parent = holder,
-	})
-	local stroke = face:FindFirstChildOfClass("UIStroke")
-	if stroke then
-		stroke.Color = accent
-	end
-
 	create("Frame", {
-		Name = "Accent",
+		Name = "Diamond",
 		BackgroundColor3 = accent,
 		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 12, 0.5, 0),
-		Size = UDim2.fromOffset(8, 8),
-		ZIndex = 2,
-		Parent = face,
-	}, { UIUtil.corner(UDim.new(1, 0)) })
-
-	local text = UIUtil.label({
-		Name = "Message",
-		Text = message,
-		TextColor3 = Theme.Colors.Ink,
-		TextSize = 17,
-		TextWrapped = true,
-		Position = UDim2.fromOffset(30, 0),
-		Size = UDim2.new(1, -42, 1, 0),
-		ZIndex = 2,
+		Position = UDim2.new(0, 2, 0.5, 0),
+		Size = UDim2.fromOffset(7, 7),
+		Rotation = 45,
+		ZIndex = 6,
 		Parent = face,
 	})
 
-	-- Pop in from slightly above.
-	local scale = create("UIScale", { Scale = 0.85, Parent = wrapper })
-	wrapper.Position = UDim2.new(0.5, 0, 0.5, -10)
-	face.BackgroundTransparency = 1
-	text.TextTransparency = 1
-	UIUtil.tween(scale, Theme.Motion.Pop, { Scale = 1 })
-	UIUtil.tween(wrapper, Theme.Motion.Normal, { Position = UDim2.fromScale(0.5, 0.5) })
-	UIUtil.tween(face, Theme.Motion.Normal, { BackgroundTransparency = Theme.PANEL_TRANSPARENCY })
-	UIUtil.tween(text, Theme.Motion.Normal, { TextTransparency = 0 })
+	create("TextLabel", {
+		Name = "Message",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(18, 0),
+		Size = UDim2.new(1, -18, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		FontFace = DSF.BodyBold,
+		Text = item.message,
+		TextColor3 = IVORY_TEXT,
+		TextSize = 13,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		ZIndex = 6,
+		Parent = face,
+	})
 
 	Audio.PlayUI(if kind == "Error" or kind == "Warning" then "Denied" else "Toast")
 
-	task.delay(duration or DEFAULT_DURATION, function()
-		if not holder.Parent then
-			return
+	if reduced then
+		card.Position = UDim2.new(0.5, 0, 0, 0)
+		card.GroupTransparency = 0
+	else
+		UIUtil.tween(card, Theme.Motion.Normal, {
+			Position = UDim2.new(0.5, 0, 0, 0),
+			GroupTransparency = 0,
+		})
+	end
+
+	local fullDuration = math.clamp(item.duration or DEFAULT_DURATION, 1.0, 6.0)
+	local startedAt = os.clock()
+	while true do
+		if revealActive() then
+			if card.Parent then
+				card:Destroy()
+			end
+			if activeCard == card then
+				activeCard = nil
+			end
+			return false
 		end
-		live[holder] = nil
-		UIUtil.tween(text, Theme.Motion.Normal, { TextTransparency = 1 })
-		UIUtil.tween(face, Theme.Motion.Normal, { BackgroundTransparency = 1 })
-		local shadow = wrapper:FindFirstChild("Shadow") :: Frame?
-		if shadow then
-			UIUtil.tween(shadow, Theme.Motion.Normal, { BackgroundTransparency = 1 })
+		local elapsed = os.clock() - startedAt
+		-- Drain briskly if another notification is waiting in the queue.
+		local targetDuration = if #queue > 0 then math.min(fullDuration, BURST_MAX_DURATION) else fullDuration
+		if elapsed >= targetDuration then
+			break
 		end
-		if stroke then
-			UIUtil.tween(stroke, Theme.Motion.Normal, { Transparency = 1 })
+		task.wait(0.08)
+	end
+
+	if not card.Parent then
+		if activeCard == card then
+			activeCard = nil
 		end
-		local shrink = UIUtil.tween(holder, Theme.Motion.Normal, { Size = UDim2.fromOffset(420, 0) })
-		shrink.Completed:Once(function()
-			holder:Destroy()
-		end)
+		return true
+	end
+
+	if not reduced then
+		local outTween = UIUtil.tween(card, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			Position = UDim2.new(0.5, 0, 0, -6),
+			GroupTransparency = 1,
+		})
+		outTween.Completed:Wait()
+	end
+
+	if card.Parent then
+		card:Destroy()
+	end
+	if activeCard == card then
+		activeCard = nil
+	end
+	return true
+end
+
+local function pumpQueue()
+	if pumping then
+		return
+	end
+	pumping = true
+	task.spawn(function()
+		while #queue > 0 do
+			if revealActive() then
+				while revealActive() do
+					playerGui:GetAttributeChangedSignal(REVEAL_ATTRIBUTE):Wait()
+				end
+				task.wait(0.15)
+			end
+			local nextItem = table.remove(queue, 1)
+			if not nextItem then
+				break
+			end
+			activeItem = nextItem
+			local completed = displayOne(nextItem)
+			activeItem = nil
+			if not completed then
+				-- Put back at the front so nothing is dropped during a Gacha reveal.
+				table.insert(queue, 1, nextItem)
+			elseif #queue > 0 then
+				task.wait(0.06)
+			end
+		end
+		pumping = false
 	end)
+end
+
+function Toast.show(message: string, kind: UIBus.ToastKind?, duration: number?)
+	if type(message) ~= "string" or message == "" then
+		return
+	end
+	-- Avoid back-to-back duplicate spam.
+	if activeItem and activeItem.message == message then
+		return
+	end
+	local tail = queue[#queue]
+	if tail and tail.message == message then
+		return
+	end
+
+	-- Keep queue bounded: drop oldest low-priority Info toast first if full.
+	if #queue >= MAX_QUEUE then
+		local dropped = false
+		for i, queued in ipairs(queue) do
+			if (queued.kind or "Info") == "Info" then
+				table.remove(queue, i)
+				dropped = true
+				break
+			end
+		end
+		if not dropped then
+			table.remove(queue, 1)
+		end
+	end
+
+	table.insert(queue, {
+		message = message,
+		kind = kind,
+		duration = duration,
+	})
+	pumpQueue()
 end
 
 -- Shows the right toast for a failed ApiResponse. Returns true if one was shown.
@@ -252,45 +395,9 @@ UIBus.Toast:Connect(function(message: string, kind: UIBus.ToastKind?)
 end)
 
 playerGui:GetAttributeChangedSignal(REVEAL_ATTRIBUTE):Connect(function()
-	if revealActive() then
-		-- Toasts already on screen leave and come back, in order, after the reveal.
-		local holders: { Frame } = {}
-		for holder in live do
-			table.insert(holders, holder)
-		end
-		table.sort(holders, function(a, b)
-			return a.LayoutOrder < b.LayoutOrder
-		end)
-		for i, holder in holders do
-			table.insert(held, i, live[holder])
-			live[holder] = nil
-			holder:Destroy()
-		end
-		return
+	if not revealActive() and #queue > 0 then
+		pumpQueue()
 	end
-	if releasing then
-		return
-	end
-	releasing = true
-	task.spawn(function()
-		-- One at a time, only when a slot is free, so MAX_VISIBLE never drops one.
-		while #held > 0 and not revealActive() do
-			local visible = 0
-			for _, child in ensureContainer():GetChildren() do
-				if child:IsA("Frame") then
-					visible += 1
-				end
-			end
-			if visible < MAX_VISIBLE then
-				local toast = table.remove(held, 1) :: Held
-				Toast.show(toast.message, toast.kind, toast.duration)
-				task.wait(0.4)
-			else
-				task.wait(0.2)
-			end
-		end
-		releasing = false
-	end)
 end)
 
 return Toast

@@ -286,8 +286,43 @@ for _, existingPlayer in ipairs(Players:GetPlayers()) do
 	onPlayerAdded(existingPlayer)
 end
 
+local function emitTestBadgeForStudio(player: Player, badgeKey: Types.BadgeKey?): boolean
+	if not RunService:IsStudio() then
+		return false
+	end
+
+	if player.Parent ~= Players then
+		return false
+	end
+
+	local targetKey: Types.BadgeKey = badgeKey or "ForgeMaster"
+	local badgeCfg = Config.BadgesByKey[targetKey] or Config.BadgesByKey.ForgeMaster or Config.Badges[1]
+	if not badgeCfg then
+		return false
+	end
+
+	local payload: Types.BadgeUnlockedPayload = {
+		badgeKey = badgeCfg.Key,
+		badgeId = badgeCfg.BadgeId,
+		displayName = badgeCfg.DisplayName,
+		description = badgeCfg.Description,
+		awardedViaRoblox = false,
+	}
+	BadgeUnlockedEvent:FireClient(player, payload)
+
+	print(string.format(
+		"[ASTREIA.BadgeManager] Badge de démonstration '%s' (%s) émis en Studio pour %s (profil non modifié).",
+		badgeCfg.DisplayName,
+		badgeCfg.Key,
+		player.Name
+	))
+
+	return true
+end
+
 local api: ServerTypes.BadgeManagerApi = {
 	EvaluatePlayer = evaluatePlayer,
+	EmitTestBadgeForStudio = emitTestBadgeForStudio,
 }
 
 Services.Register("BadgeManager", api)

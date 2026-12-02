@@ -9,7 +9,7 @@
 	         Observatory's Gacha altar while the camera sweeps around it.
 	      2. The camera glides to you: a constellation lights up star by star
 	         above your head, a ribbon of light spirals around you.
-	      3. "ÉVEIL MYTHIQUE" golden banner + star name, camera pulls back,
+	      3. "MYTHIQUE ÉVEILLÉE" golden banner + star name, camera pulls back,
 	         control returns.
 	  - If it is SOMEONE ELSE's: no camera takeover, just the light column and
 	    the constellation above that player (visible to everyone nearby).
@@ -352,7 +352,7 @@ local function spiral(root: BasePart, duration: number)
 end
 
 -- ============================================================================
--- UI: "ÉVEIL MYTHIQUE" banner
+-- UI: "MYTHIQUE ÉVEILLÉE" banner
 -- ============================================================================
 
 local function banner(gui: ScreenGui, title: string, subtitle: string, accent: Color3, holdSeconds: number)
@@ -682,8 +682,10 @@ local function playForMe(payload: any)
 
 		-- Shot 2: glide to the player; constellation + spiral.
 		local back = root.CFrame.LookVector
-		local shotPos = playerPos - Vector3.new(back.X, 0, back.Z).Unit * 13 + Vector3.new(0, 3.5, 0)
-		local constellationCenter = playerPos + Vector3.new(0, 15, 0) + Vector3.new(back.X, 0, back.Z).Unit * 6
+		local flatBack = Vector3.new(back.X, 0, back.Z)
+		local backDir = if flatBack.Magnitude > 0.01 then flatBack.Unit else Vector3.new(0, 0, 1)
+		local shotPos = playerPos - backDir * 13 + Vector3.new(0, 3.5, 0)
+		local constellationCenter = playerPos + Vector3.new(0, 15, 0) + backDir * 6
 		if not calm then
 			cameraTween = cameraTo(camera, CFrame.lookAt(shotPos, constellationCenter - Vector3.new(0, 5, 0)), 1.8, savedFov - 4)
 		end
@@ -708,7 +710,7 @@ local function playForMe(payload: any)
 		gui.Parent = playerGui
 		local holdSeconds = if calm then 3 else 4.2
 		local subtitle = starText(payload) .. " • " .. (if rarity then rarity.DisplayName else "Mythique")
-		banner(gui, "ÉVEIL MYTHIQUE", subtitle, if rarity then rarity.Color else GOLD, holdSeconds)
+		banner(gui, "MYTHIQUE ÉVEILLÉE", subtitle, if rarity then rarity.Color else GOLD, holdSeconds)
 		local bannerEndsAt = os.clock() + holdSeconds + 0.9
 		if not calm then
 			-- Tiny heartbeat shake as the banner lands
@@ -728,7 +730,7 @@ local function playForMe(payload: any)
 			if not shotStillValid() then
 				return
 			end
-			cameraTween = cameraTo(camera, CFrame.lookAt(shotPos + Vector3.new(0, 10, 0) - Vector3.new(back.X, 0, back.Z).Unit * 10, playerPos + Vector3.new(0, 8, 0)), 1.6, savedFov)
+			cameraTween = cameraTo(camera, CFrame.lookAt(shotPos + Vector3.new(0, 10, 0) - backDir * 10, playerPos + Vector3.new(0, 8, 0)), 1.6, savedFov)
 			task.wait(1.7)
 			if not shotStillValid() then
 				return

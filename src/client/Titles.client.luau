@@ -113,21 +113,26 @@ local function refresh(player: Player)
 	end
 end
 
+local function onCharacter(player: Player, character: Model)
+	local head = character:WaitForChild("Head", 10)
+	if not player.Parent or player.Character ~= character or not head then
+		return
+	end
+	refresh(player)
+	-- The server billboard may arrive after us: remove ours when it does.
+	head.ChildAdded:Connect(function(child)
+		if child.Name == "AstreiaFlexOverhead" then
+			local mine = head:FindFirstChild("AstreiaTitle")
+			if mine then
+				mine:Destroy()
+			end
+		end
+	end)
+end
+
 local function watch(player: Player)
 	player.CharacterAdded:Connect(function(character)
-		local head = character:WaitForChild("Head", 10)
-		refresh(player)
-		-- The server billboard may arrive after us: remove ours when it does.
-		if head then
-			head.ChildAdded:Connect(function(child)
-				if child.Name == "AstreiaFlexOverhead" then
-					local mine = head:FindFirstChild("AstreiaTitle")
-					if mine then
-						mine:Destroy()
-					end
-				end
-			end)
-		end
+		onCharacter(player, character)
 	end)
 	player:GetAttributeChangedSignal("EquippedTitle"):Connect(function()
 		hasOverride[player] = nil
@@ -137,11 +142,9 @@ local function watch(player: Player)
 	player:GetAttributeChangedSignal("IsVIP"):Connect(function()
 		refresh(player)
 	end)
-	if player.Character then
-		task.spawn(function()
-			(player.Character :: Model):WaitForChild("Head", 10)
-			refresh(player)
-		end)
+	local initialCharacter = player.Character
+	if initialCharacter then
+		task.spawn(onCharacter, player, initialCharacter)
 	end
 end
 

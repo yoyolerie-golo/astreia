@@ -13,7 +13,6 @@
 ]]
 
 local Players = game:GetService("Players")
-local Workspace = game:GetService("Workspace")
 
 local Theme = require(script.Parent.Theme)
 local UIUtil = require(script.Parent.UIUtil)
@@ -23,9 +22,11 @@ local Audio = require(script.Parent.Audio)
 local Signal = require(script.Parent.Signal)
 
 local create = UIUtil.create
+local DS = Theme.DS
+local D = DS.Colors
 local O = Ornate.Colors
 
-local BLUR_SIZE = 12
+local BLUR_SIZE = 10
 -- Small screens: shrink the panel so it fits the safe area with this margin, and keep
 -- it clear of the HUD side menu on both sides (16 edge + 76 button + 8 gap), centred.
 local FIT_MARGIN = 10
@@ -56,8 +57,8 @@ export type Panel = {
 local Panel = {}
 
 local registry: { [string]: Panel } = {}
+local closeInstantRegistry: { [string]: () -> () } = {}
 local canvas: Frame? = nil
-local blur: BlurEffect? = nil
 local canvasScale: UIScale? = nil
 
 local function ensureCanvas(): Frame
@@ -79,14 +80,7 @@ local function ensureCanvas(): Frame
 end
 
 local function setBlur(active: boolean)
-	local camera = Workspace.CurrentCamera
-	if not camera then
-		return
-	end
-	if not blur or blur.Parent ~= camera then
-		blur = create("BlurEffect", { Name = "AstreiaPanelBlur", Size = 0, Parent = camera })
-	end
-	UIUtil.tween(blur :: BlurEffect, Theme.Motion.Normal, { Size = if active then BLUR_SIZE else 0 })
+	UIBus.SetModalBlur("Panel", active, BLUR_SIZE)
 end
 
 local function anyOpen(): boolean
@@ -136,7 +130,7 @@ function Panel.new(options: Options): Panel
 	local header: Frame = create("Frame", {
 		Name = "Header",
 		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, 64),
+		Size = UDim2.new(1, 0, 0, 60),
 		ZIndex = 3,
 		Parent = face,
 	})
@@ -144,37 +138,37 @@ function Panel.new(options: Options): Panel
 	local title: TextLabel = UIUtil.label({
 		Name = "Title",
 		Text = UIUtil.upperFrench(options.title),
-		FontFace = Ornate.Fonts.Title,
-		TextSize = 28,
+		FontFace = DS.Fonts.Title,
+		TextSize = 27,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		TextColor3 = O.GoldBright,
+		TextColor3 = D.Title,
 		Position = UDim2.fromOffset(40, 6),
-		Size = UDim2.new(0.6, -56, 0, 34),
+		Size = UDim2.new(0.6, -56, 0, 32),
 		ZIndex = 3,
 		Parent = header,
 	})
 	create("UIGradient", {
 		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 244, 210)),
-			ColorSequenceKeypoint.new(1, O.Gold),
+			ColorSequenceKeypoint.new(0, D.Title),
+			ColorSequenceKeypoint.new(1, D.Gold),
 		}),
 		Rotation = 90,
 		Parent = title,
 	})
 	create("UIStroke", {
-		Color = O.NightDeep,
+		Color = D.WindowBg,
 		Thickness = 1.5,
-		Transparency = 0.4,
+		Transparency = 0.45,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
 		Parent = title,
 	})
 	local subtitle: TextLabel = UIUtil.label({
 		Name = "Subtitle",
 		Text = options.subtitle or "",
-		FontFace = Ornate.Fonts.Serif,
+		FontFace = DS.Fonts.Body,
 		TextSize = 13,
-		TextColor3 = O.InkSoft,
-		Position = UDim2.fromOffset(40, 41),
+		TextColor3 = D.Secondary,
+		Position = UDim2.fromOffset(40, 39),
 		Size = UDim2.new(0.6, -40, 0, 16),
 		ZIndex = 3,
 		Parent = header,
@@ -199,13 +193,21 @@ function Panel.new(options: Options): Panel
 	-- Sits on the top-right corner like the Ornate windows, but barely projects so small screens keep it reachable.
 	close.Position = UDim2.new(1, -22, 0, 22)
 
+	local pad = DS.ModalPadding
 	local body: Frame = create("Frame", {
 		Name = "Body",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(20, 76),
-		Size = UDim2.new(1, -40, 1, -92),
+		Position = UDim2.fromOffset(0, 60),
+		Size = UDim2.new(1, 0, 1, -60),
 		ZIndex = 3,
 		Parent = face,
+	}, {
+		create("UIPadding", {
+			PaddingTop = UDim.new(0, pad),
+			PaddingBottom = UDim.new(0, pad),
+			PaddingLeft = UDim.new(0, pad),
+			PaddingRight = UDim.new(0, pad),
+		}),
 	})
 
 	local isOpen = false
@@ -223,13 +225,39 @@ function Panel.new(options: Options): Panel
 		return isOpen
 	end
 
+	local function closeInternal(me: Panel, instant: boolean)
+		if not isOpen then
+			if instant and root.Visible then
+				root.Visible = false
+			end
+			return
+		end
+		isOpen = false
+		if instant then
+			root.Visible = false
+		else
+			Audio.PlayUI("Close")
+			local out = UIUtil.tween(scale, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.94 * openFit })
+			out.Completed:Once(function()
+				if not isOpen then
+					root.Visible = false
+				end
+			end)
+		end
+		if not anyOpen() then
+			setBlur(false)
+		end
+		UIBus.PanelStateChanged:Fire(options.name, false)
+		me.Closed:Fire()
+	end
+
 	function self.Open(me: Panel)
 		if isOpen or UIBus.IsFocused() then
 			return
 		end
-		for _, other in registry do
-			if other ~= me and other:IsOpen() then
-				other:Close()
+		for otherName, closeOther in closeInstantRegistry do
+			if otherName ~= options.name then
+				closeOther()
 			end
 		end
 		isOpen = true
@@ -247,22 +275,7 @@ function Panel.new(options: Options): Panel
 	end
 
 	function self.Close(me: Panel)
-		if not isOpen then
-			return
-		end
-		isOpen = false
-		Audio.PlayUI("Close")
-		local out = UIUtil.tween(scale, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.94 * openFit })
-		out.Completed:Once(function()
-			if not isOpen then
-				root.Visible = false
-			end
-		end)
-		if not anyOpen() then
-			setBlur(false)
-		end
-		UIBus.PanelStateChanged:Fire(options.name, false)
-		me.Closed:Fire()
+		closeInternal(me, false)
 	end
 
 	function self.Toggle(me: Panel)
@@ -295,8 +308,12 @@ function Panel.new(options: Options): Panel
 	local autoScale = canvasScale :: UIScale
 	autoScale:GetPropertyChangedSignal("Scale"):Connect(refit)
 
-	registry[options.name] = self :: Panel
-	return self :: Panel
+	local panelObj = self :: Panel
+	registry[options.name] = panelObj
+	closeInstantRegistry[options.name] = function()
+		closeInternal(panelObj, true)
+	end
+	return panelObj
 end
 
 UIBus.TogglePanel:Connect(function(name: UIBus.PanelName)
@@ -313,9 +330,20 @@ UIBus.OpenPanel:Connect(function(name: UIBus.PanelName)
 	end
 end)
 
+UIBus.PanelStateChanged:Connect(function(otherName: UIBus.PanelName, isOpen: boolean)
+	if not isOpen then
+		return
+	end
+	for name, closeInstant in closeInstantRegistry do
+		if name ~= otherName then
+			closeInstant()
+		end
+	end
+end)
+
 UIBus.CloseAllPanels:Connect(function()
-	for _, panel in registry do
-		panel:Close()
+	for _, closeInstant in closeInstantRegistry do
+		closeInstant()
 	end
 end)
 

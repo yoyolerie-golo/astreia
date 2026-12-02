@@ -186,9 +186,15 @@ if initialWeather then
 	applyEdgeTint(initialWeather)
 end
 
+local BASE_EDGE_TRANSPARENCY = NumberSequence.new(0.1, 1)
+for _, edge in edges do
+	edge.gradient.Transparency = BASE_EDGE_TRANSPARENCY
+end
+
 -- Blood Moon breathes slowly; end-of-weather makes the card pulse.
 task.spawn(function()
 	local t = 0
+	local wasBreathing = false
 	while overlay.Parent do
 		local dt = task.wait(0.1)
 		t += dt
@@ -204,11 +210,19 @@ task.spawn(function()
 					weatherStroke.Transparency = 0.35
 				end
 			end
-			local breathe = if state.WeatherId == "BloodMoon" and not Settings.reducedMotion()
-				then (math.sin(t * 1.3) + 1) * 0.5 * 0.25
-				else 0
-			for _, edge in edges do
-				edge.gradient.Transparency = NumberSequence.new(0.1 + breathe, 1)
+			local breathing = state.WeatherId == "BloodMoon" and not Settings.reducedMotion()
+			if breathing then
+				local breathe = (math.sin(t * 1.3) + 1) * 0.5 * 0.25
+				local seq = NumberSequence.new(0.1 + breathe, 1)
+				for _, edge in edges do
+					edge.gradient.Transparency = seq
+				end
+				wasBreathing = true
+			elseif wasBreathing then
+				for _, edge in edges do
+					edge.gradient.Transparency = BASE_EDGE_TRANSPARENCY
+				end
+				wasBreathing = false
 			end
 		end
 	end

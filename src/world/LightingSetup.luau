@@ -63,14 +63,14 @@ function LightingSetup.Apply()
 		-- Sun just below the horizon: long warm light, deep blue sky.
 		ClockTime = 18.35,
 		GeographicLatitude = 23,
-		Brightness = 2.2,
+		Brightness = 1.95,
 		Ambient = Color3.fromRGB(46, 40, 78),
 		OutdoorAmbient = Color3.fromRGB(86, 74, 132),
 		ColorShift_Top = Color3.fromRGB(255, 186, 120),
 		ColorShift_Bottom = Color3.fromRGB(70, 60, 140),
 		EnvironmentDiffuseScale = 0.45,
 		EnvironmentSpecularScale = 0.7,
-		ExposureCompensation = 0.15,
+		ExposureCompensation = 0.05,
 		GlobalShadows = true,
 		ShadowSoftness = 0.35,
 		FogEnd = 100000,
@@ -99,19 +99,19 @@ function LightingSetup.Apply()
 	-- Bloom: neon flowers, crystals and lanterns softly bleed light.
 	setProps(findOrCreate("BloomEffect", "AstreiaBloom"), {
 		Enabled = true,
-		-- Soft: strong bloom made every small neon on the ground look like a star.
-		Intensity = 0.35,
-		Size = 22,
-		Threshold = 0.97,
+		-- Controlled threshold & intensity so emissive accents stay crisp and cozy.
+		Intensity = 0.25,
+		Size = 20,
+		Threshold = 1.42,
 	})
 
-	-- Colour grading: slightly richer, cool shadows, faint violet tint.
+	-- Colour grading: balanced twilight palette, gentle contrast and low saturation.
 	setProps(findOrCreate("ColorCorrectionEffect", "AstreiaGrade"), {
 		Enabled = true,
-		Brightness = 0.02,
-		Contrast = 0.1,
-		Saturation = 0.14,
-		TintColor = Color3.fromRGB(236, 230, 255),
+		Brightness = 0.01,
+		Contrast = 0.08,
+		Saturation = 0.04,
+		TintColor = Color3.fromRGB(238, 234, 250),
 	})
 
 	-- Sun rays from the low golden sun.

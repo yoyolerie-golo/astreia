@@ -290,6 +290,7 @@ local function resetForStudio(player: Player): boolean
 				RewardClaimed = false,
 			}
 			profile.Tutorial = fresh
+			profile.IntroSeen = false
 			resetState = buildStateData(fresh)
 			return true, nil, nil
 		end

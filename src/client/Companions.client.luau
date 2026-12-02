@@ -18,14 +18,32 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Config = require(Shared:WaitForChild("Config")) :: any
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Shared = ReplicatedStorage:WaitForChild("Shared", 15)
+if not Shared then
+	return
+end
+local ConfigModule = Shared:WaitForChild("Config", 15)
+local RemotesModule = Shared:WaitForChild("Remotes", 15)
+if not ConfigModule or not RemotesModule then
+	return
+end
+local Config = require(ConfigModule) :: any
+local Remotes = require(RemotesModule)
 
-local Modules = script.Parent:WaitForChild("Modules")
-local WorldAssets = require(Modules:WaitForChild("WorldAssets"))
-local Settings = require(Modules:WaitForChild("Settings"))
-local UIBus = require(Modules:WaitForChild("UIBus"))
+local ScriptParent = script.Parent
+local Modules = if ScriptParent then ScriptParent:WaitForChild("Modules", 15) else nil
+if not Modules then
+	return
+end
+local WorldAssetsModule = Modules:WaitForChild("WorldAssets", 15)
+local SettingsModule = Modules:WaitForChild("Settings", 15)
+local UIBusModule = Modules:WaitForChild("UIBus", 15)
+if not WorldAssetsModule or not SettingsModule or not UIBusModule then
+	return
+end
+local WorldAssets = require(WorldAssetsModule)
+local Settings = require(SettingsModule)
+local UIBus = require(UIBusModule)
 
 local AssetModels = WorldAssets.get()
 
@@ -45,6 +63,29 @@ type Entry = {
 local entries: { [Player]: Entry } = {}
 local companionOverride: { [Player]: string? } = {}
 local hasOverride: { [Player]: boolean } = {}
+local playerConnections: { [Player]: { RBXScriptConnection } } = {}
+local globalConnections: { RBXScriptConnection } = {}
+
+local function destroyInstanceSafe(inst: Instance?)
+	if inst then
+		pcall(function()
+			inst:Destroy()
+		end)
+	end
+end
+
+local function destroySpiritSafe(spirit: any?)
+	if type(spirit) ~= "table" then
+		return
+	end
+	if type(spirit.Destroy) == "function" then
+		pcall(spirit.Destroy)
+	end
+	local model = spirit.Model
+	if typeof(model) == "Instance" and model.Parent ~= nil then
+		destroyInstanceSafe(model)
+	end
+end
 
 local function companionId(player: Player): string?
 	if hasOverride[player] then
@@ -58,7 +99,7 @@ local function colorsFor(player: Player): (Color3, Color3)
 	local id = companionId(player)
 	if not id then
 		local aura = player:GetAttribute("EquippedAura")
-		id = if type(aura) == "string" then aura else nil
+		id = if type(aura) == "string" and aura ~= "" then aura else nil
 	end
 	local star = id and Config.StarsById[id]
 	if star then
@@ -72,12 +113,14 @@ local function buildStar(starId: string): Model?
 	if not star then
 		return nil
 	end
-	if AssetModels and AssetModels.BuildStar then
+	if AssetModels and type(AssetModels.BuildStar) == "function" then
 		local ok, model = pcall(AssetModels.BuildStar, starId, { anchored = true, scale = 0.4 })
-		if ok and model then
+		if ok and typeof(model) == "Instance" and model:IsA("Model") then
 			model.Name = "CompanionStar_" .. starId
 			model.Parent = folder
 			return model
+		elseif ok and typeof(model) == "Instance" then
+			destroyInstanceSafe(model)
 		end
 	end
 	-- Fallback: a small glowing orb with sparkles
@@ -121,11 +164,47 @@ local function remove(player: Player)
 	end
 	entries[player] = nil
 	if entry.spirit then
-		pcall(entry.spirit.Destroy)
+		destroySpiritSafe(entry.spirit)
 	end
 	if entry.star then
-		entry.star:Destroy()
+		destroyInstanceSafe(entry.star)
 	end
+end
+
+local function disconnectPlayer(player: Player)
+	local conns = playerConnections[player]
+	if conns then
+		playerConnections[player] = nil
+		for _, conn in conns do
+			if conn.Connected then
+				conn:Disconnect()
+			end
+		end
+	end
+end
+
+local function createSpirit(player: Player, equippedStarId: string?): any?
+	if not (AssetModels and type(AssetModels.CreateCompanion) == "function") then
+		return nil
+	end
+	local main, accent = colorsFor(player)
+	local ok, spirit = pcall(AssetModels.CreateCompanion, main, accent, folder, equippedStarId)
+	if not ok or type(spirit) ~= "table" then
+		return nil
+	end
+	local spiritModel = spirit.Model
+	if typeof(spiritModel) ~= "Instance" or not spiritModel:IsA("Model") or type(spirit.Update) ~= "function" then
+		destroySpiritSafe(spirit)
+		return nil
+	end
+	local nameOk = pcall(function()
+		spiritModel.Name = "Companion_" .. player.Name
+	end)
+	if not nameOk then
+		destroySpiritSafe(spirit)
+		return nil
+	end
+	return spirit
 end
 
 local function refreshStar(player: Player)
@@ -138,116 +217,180 @@ local function refreshStar(player: Player)
 		return
 	end
 	if entry.star then
-		entry.star:Destroy()
+		destroyInstanceSafe(entry.star)
 		entry.star = nil
 	end
 	entry.starId = id
 	if id then
 		entry.star = buildStar(id)
 	end
+	-- Recreate the companion model so per-star AstreiaCompanion_<StarId> assets
+	-- mount/unmount automatically when EquippedCompanion changes.
 	if entry.spirit then
-		entry.spirit.SetColors(colorsFor(player))
+		destroySpiritSafe(entry.spirit)
+		entry.spirit = nil
 	end
+	entry.spirit = createSpirit(player, id)
 end
 
 local function spawnFor(player: Player)
 	remove(player)
-	if not player.Character then
+	if player.Parent ~= Players or not player.Character then
 		return
 	end
-	local entry: Entry = { spirit = nil, star = nil, starId = nil, phase = math.random() * math.pi * 2 }
-	if AssetModels and AssetModels.CreateCompanion then
-		local main, accent = colorsFor(player)
-		local ok, spirit = pcall(AssetModels.CreateCompanion, main, accent, folder)
-		if ok and spirit then
-			spirit.Model.Name = "Companion_" .. player.Name
-			entry.spirit = spirit
-		end
-	end
+	local equippedStarId = companionId(player)
+	local entry: Entry = {
+		spirit = createSpirit(player, equippedStarId),
+		star = if equippedStarId then buildStar(equippedStarId) else nil,
+		starId = equippedStarId,
+		phase = math.random() * math.pi * 2,
+	}
 	entries[player] = entry
-	refreshStar(player)
+end
+
+local function watchCharacter(player: Player, character: Model)
+	local root = character:WaitForChild("HumanoidRootPart", 10)
+	if not root or player.Parent ~= Players or player.Character ~= character then
+		return
+	end
+	spawnFor(player)
 end
 
 local function watch(player: Player)
-	player.CharacterAdded:Connect(function(character)
-		character:WaitForChild("HumanoidRootPart", 10)
-		spawnFor(player)
-	end)
-	player.CharacterRemoving:Connect(function()
-		remove(player)
-	end)
-	player:GetAttributeChangedSignal("EquippedAura"):Connect(function()
-		local entry = entries[player]
-		if entry and entry.spirit then
-			entry.spirit.SetColors(colorsFor(player))
+	if playerConnections[player] then
+		return
+	end
+	local conns: { RBXScriptConnection } = {}
+	playerConnections[player] = conns
+
+	table.insert(conns, player.CharacterAdded:Connect(function(character)
+		watchCharacter(player, character)
+	end))
+	table.insert(conns, player.CharacterRemoving:Connect(function(character)
+		if player.Character == nil or player.Character == character then
+			remove(player)
 		end
-	end)
-	player:GetAttributeChangedSignal("EquippedCompanion"):Connect(function()
+	end))
+	table.insert(conns, player:GetAttributeChangedSignal("EquippedAura"):Connect(function()
+		local entry = entries[player]
+		if entry and entry.spirit and type(entry.spirit.SetColors) == "function" then
+			local main, accent = colorsFor(player)
+			pcall(entry.spirit.SetColors, main, accent)
+		end
+	end))
+	table.insert(conns, player:GetAttributeChangedSignal("EquippedCompanion"):Connect(function()
 		hasOverride[player] = nil
 		companionOverride[player] = nil
 		refreshStar(player)
-	end)
-	if player.Character then
-		task.spawn(function()
-			(player.Character :: Model):WaitForChild("HumanoidRootPart", 10)
-			spawnFor(player)
-		end)
+	end))
+
+	local initialCharacter = player.Character
+	if initialCharacter then
+		task.spawn(watchCharacter, player, initialCharacter)
 	end
 end
 
 for _, player in Players:GetPlayers() do
 	watch(player)
 end
-Players.PlayerAdded:Connect(watch)
-Players.PlayerRemoving:Connect(function(player)
+table.insert(globalConnections, Players.PlayerAdded:Connect(watch))
+table.insert(globalConnections, Players.PlayerRemoving:Connect(function(player)
+	disconnectPlayer(player)
 	remove(player)
 	hasOverride[player] = nil
 	companionOverride[player] = nil
-end)
+end))
 
-Remotes.GetEvent("PlayerCompanionChanged").OnClientEvent:Connect(function(payload: any)
-	if type(payload) ~= "table" then
+table.insert(globalConnections, Remotes.GetEvent("PlayerCompanionChanged").OnClientEvent:Connect(function(payload: any)
+	if type(payload) ~= "table" or type(payload.userId) ~= "number" then
 		return
 	end
 	local player = Players:GetPlayerByUserId(payload.userId)
-	if player then
+	if player and player.Parent == Players then
+		local newId: string? = if type(payload.companionStarId) == "string" and payload.companionStarId ~= ""
+			then payload.companionStarId
+			else nil
 		hasOverride[player] = true
-		companionOverride[player] = payload.companionStarId
+		companionOverride[player] = newId
 		refreshStar(player)
 	end
-end)
+end))
 
 -- Lumi cheers after a catch and droops after a miss (local player only).
-UIBus.CatchFinished:Connect(function(caught: boolean)
+local catchFinishedConn = UIBus.CatchFinished:Connect(function(caught: boolean)
 	local entry = entries[Players.LocalPlayer]
-	if entry and entry.spirit and entry.spirit.React then
-		entry.spirit.React(if caught then "Happy" else "Sad")
+	if entry and entry.spirit and type(entry.spirit.React) == "function" then
+		pcall(entry.spirit.React, if caught then "Happy" else "Sad")
 	end
 end)
 
-RunService.RenderStepped:Connect(function(dt)
+table.insert(globalConnections, RunService.RenderStepped:Connect(function(dt)
 	local t = os.clock()
 	local calm = Settings.reducedMotion()
 	local clock = if calm then t * 0.4 else t
 	for player, entry in entries do
 		local character = player.Character
-		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if root then
-			if entry.spirit then
-				entry.spirit.Update(root.CFrame, dt, clock)
+		local rootInst = if character then character:FindFirstChild("HumanoidRootPart") else nil
+		if rootInst and rootInst:IsA("BasePart") then
+			local rootCFrame = rootInst.CFrame
+			local spiritCenter: Vector3? = nil
+			local spirit = entry.spirit
+			if spirit then
+				local spiritModel = spirit.Model
+				if typeof(spiritModel) ~= "Instance" or spiritModel.Parent == nil or type(spirit.Update) ~= "function" then
+					destroySpiritSafe(spirit)
+					entry.spirit = nil
+				else
+					local okUpdate = pcall(spirit.Update, rootCFrame, dt, clock)
+					if okUpdate then
+						local okPivot, pivotCf = pcall(function(): CFrame
+							return (spiritModel :: Model):GetPivot()
+						end)
+						if okPivot and typeof(pivotCf) == "CFrame" then
+							spiritCenter = pivotCf.Position
+						end
+					else
+						destroySpiritSafe(spirit)
+						entry.spirit = nil
+					end
+				end
 			end
+
 			local star = entry.star
 			if star then
-				-- Orbit around Lumi if present, else around the right shoulder.
-				local center = if entry.spirit
-					then entry.spirit.Model:GetPivot().Position
-					else (root.CFrame * CFrame.new(1.6, 1.8, 0.4)).Position
-				local speed = if calm then 0.8 else 1.8
-				local angle = clock * speed + entry.phase
-				local radius = if entry.spirit then 2.1 else 1.2
-				local pos = center + Vector3.new(math.cos(angle) * radius, math.sin(clock * 2.3) * 0.35, math.sin(angle) * radius)
-				star:PivotTo(CFrame.new(pos) * CFrame.Angles(0, clock * 1.5, 0))
+				if star.Parent == nil then
+					entry.star = nil
+				else
+					-- Orbit around Lumi if present, else around the right shoulder.
+					local center = spiritCenter or (rootCFrame * CFrame.new(1.6, 1.8, 0.4)).Position
+					local speed = if calm then 0.8 else 1.8
+					local angle = clock * speed + entry.phase
+					local radius = if spiritCenter then 2.1 else 1.2
+					local pos = center + Vector3.new(math.cos(angle) * radius, math.sin(clock * 2.3) * 0.35, math.sin(angle) * radius)
+					pcall(star.PivotTo, star, CFrame.new(pos) * CFrame.Angles(0, clock * 1.5, 0))
+				end
 			end
 		end
 	end
+end))
+
+script.Destroying:Connect(function()
+	if catchFinishedConn.Connected then
+		catchFinishedConn:Disconnect()
+	end
+	for _, conn in globalConnections do
+		if conn.Connected then
+			conn:Disconnect()
+		end
+	end
+	table.clear(globalConnections)
+	for player in playerConnections do
+		disconnectPlayer(player)
+	end
+	for player in entries do
+		remove(player)
+	end
+	table.clear(hasOverride)
+	table.clear(companionOverride)
+	destroyInstanceSafe(folder)
 end)

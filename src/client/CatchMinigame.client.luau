@@ -162,11 +162,14 @@ local function trackAnchor(instance: Instance)
 	local instanceId = anchor:GetAttribute("StarInstanceId")
 	if type(starId) ~= "string" then
 		-- Attributes are set before parenting, but be safe if they replicate late.
-		anchor:GetAttributeChangedSignal("StarId"):Wait()
-		starId = anchor:GetAttribute("StarId")
-		instanceId = anchor:GetAttribute("StarInstanceId")
+		local deadline = os.clock() + 5
+		while type(starId) ~= "string" and anchor:IsDescendantOf(game) and os.clock() < deadline do
+			task.wait(0.1)
+			starId = anchor:GetAttribute("StarId")
+			instanceId = anchor:GetAttribute("StarInstanceId")
+		end
 	end
-	if type(starId) ~= "string" then
+	if type(starId) ~= "string" or not anchor:IsDescendantOf(game) then
 		return
 	end
 	local id = if type(instanceId) == "string" then instanceId else anchor.Name
@@ -577,14 +580,22 @@ startCatch = function(entry: TrackedStar)
 	refreshAllPrompts()
 
 	local instanceId = entry.anchor:GetAttribute("StarInstanceId")
-	local startResponse = RequestCatchStart:InvokeServer({
-		starInstanceId = if type(instanceId) == "string" then instanceId else entry.anchor.Name,
-	}) :: Types.ApiResponse<Types.CatchSessionData>
+	local startOk, startResult = pcall(function()
+		return RequestCatchStart:InvokeServer({
+			starInstanceId = if type(instanceId) == "string" then instanceId else entry.anchor.Name,
+		})
+	end)
+	local startResponse: Types.ApiResponse<Types.CatchSessionData>? = if startOk then startResult else nil
 
-	if type(startResponse) ~= "table" or not startResponse.ok or not startResponse.data then
-		if type(startResponse) == "table" then
+	if not startOk or type(startResponse) ~= "table" or not startResponse.ok or not startResponse.data then
+		if not startOk then
+			warn("[ASTREIA.CatchMinigame] RequestCatchStart failed: " .. tostring(startResult))
+			Toast.show("Connexion interrompue. Réessaie.", "Warning")
+		elseif type(startResponse) == "table" then
 			Toast.fromError(startResponse)
 		end
+		setControlsEnabled(true)
+		UIBus.SetFocus("Catch", false)
 		busy = false
 		refreshAllPrompts()
 		return
@@ -662,15 +673,37 @@ startCatch = function(entry: TrackedStar)
 		end
 	end)
 
-	local outcome = bar:Run()
+	local runOk, outcomeOrErr = pcall(function()
+		return bar:Run()
+	end)
 
 	watching = false
 	for _, conn in watchers do
 		conn:Disconnect()
 	end
 
+	if not runOk then
+		warn("[ASTREIA.CatchMinigame] CatchBar error: " .. tostring(outcomeOrErr))
+		pcall(function()
+			CatchCancelled:FireServer({ sessionId = session.sessionId })
+		end)
+		pcall(function()
+			bar:Destroy()
+		end)
+		zoomCamera(false)
+		setControlsEnabled(true)
+		UIBus.SetFocus("Catch", false)
+		busy = false
+		refreshAllPrompts()
+		return
+	end
+
+	local outcome = outcomeOrErr
+
 	if outcome.outcome == "Cancelled" then
-		CatchCancelled:FireServer({ sessionId = session.sessionId })
+		pcall(function()
+			CatchCancelled:FireServer({ sessionId = session.sessionId })
+		end)
 		bar:Destroy()
 		if cancelReason == "StarGone" then
 			Toast.show("L'étoile s'est dissipée.", "Info")
@@ -679,14 +712,17 @@ startCatch = function(entry: TrackedStar)
 		end
 	else
 		local success = outcome.outcome == "Success"
-		local completeResponse = RequestCatchComplete:InvokeServer({
-			sessionId = session.sessionId,
-			success = success,
-			accuracy = outcome.accuracy,
-		}) :: Types.ApiResponse<Types.CatchResultData>
+		local completeOk, completeResult = pcall(function()
+			return RequestCatchComplete:InvokeServer({
+				sessionId = session.sessionId,
+				success = success,
+				accuracy = outcome.accuracy,
+			})
+		end)
+		local completeResponse: Types.ApiResponse<Types.CatchResultData>? = if completeOk then completeResult else nil
 
-		local ok = type(completeResponse) == "table" and completeResponse.ok and completeResponse.data ~= nil
-		local result = if ok then completeResponse.data else nil
+		local ok = completeOk and type(completeResponse) == "table" and completeResponse.ok and completeResponse.data ~= nil
+		local result = if ok and completeResponse then completeResponse.data else nil
 
 		if result and result.caught then
 			bar:Destroy(true)
@@ -710,7 +746,10 @@ startCatch = function(entry: TrackedStar)
 			end
 		else
 			bar:Destroy()
-			if ok then
+			if not completeOk then
+				warn("[ASTREIA.CatchMinigame] RequestCatchComplete failed: " .. tostring(completeResult))
+				Toast.show("Connexion interrompue pendant la capture.", "Warning")
+			elseif ok then
 				UIBus.CatchFinished:Fire(false)
 				Audio.PlayUI("CatchFail")
 				showResultCard(nil, if outcome.outcome == "Timeout" then "L'étoile s'est envolée…" else nil)

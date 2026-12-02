@@ -32,10 +32,11 @@ local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
+local DS = Theme.DS
+local D = DS.Colors
 
 local CARD = Vector2.new(200, 330)
 local CONFIRM_SECONDS = 3
-local GREEN = Color3.fromRGB(70, 158, 112)
 local TIER_NAMES = { "I", "II", "III", "IV", "V" }
 
 ClientState.Start()
@@ -78,6 +79,7 @@ local tabButtons: { [string]: TextButton } = {}
 local function addTab(key: Category, text: string, order: number)
 	local button = Widgets.button({
 		text = text,
+		variant = "secondary",
 		size = Vector2.new(if key == "Robux" then 170 else 150, 36),
 		textSize = 16,
 		layoutOrder = order,
@@ -135,14 +137,17 @@ local cardsRow: Frame = create("Frame", {
 
 local footer: Frame = create("Frame", {
 	Name = "Loadout",
-	BackgroundColor3 = Colors.Shadow,
-	BackgroundTransparency = 0.6,
+	BackgroundColor3 = D.CardBg,
+	BackgroundTransparency = 0.35,
 	AnchorPoint = Vector2.new(0, 1),
 	Position = UDim2.fromScale(0, 1),
 	Size = UDim2.new(1, 0, 0, 52),
 	ZIndex = 4,
 	Parent = body,
-}, { UIUtil.corner(UDim.new(0, 12)) })
+}, {
+	create("UICorner", { CornerRadius = DS.CardCorner }),
+	create("UIStroke", { Color = D.CardStroke, Thickness = 1, Transparency = 0.45 }),
+})
 local footerLabel: TextLabel = UIUtil.label({
 	RichText = true,
 	Text = "",
@@ -288,22 +293,18 @@ local function makeCard(item: Types.EquipmentConfig, current: Types.EquipmentCon
 
 	local card: Frame = create("Frame", {
 		Name = item.Id,
-		BackgroundColor3 = Colors.PanelTop,
-		BackgroundTransparency = 0.25,
+		BackgroundColor3 = D.CardBg,
+		BackgroundTransparency = DS.CardTransparency,
 		Size = UDim2.fromOffset(CARD.X, CARD.Y),
 		LayoutOrder = item.Tier,
 		ZIndex = 5,
 		Parent = cardsRow,
 	}, {
-		UIUtil.corner(UDim.new(0, 14)),
+		create("UICorner", { CornerRadius = DS.CardCorner }),
 		create("UIStroke", {
-			Color = if equipped then Colors.Stardust else item.Color,
-			Thickness = Theme.STROKE,
-			Transparency = if equipped then 0 else 0.5,
-		}),
-		create("UIGradient", {
-			Color = ColorSequence.new(item.Color:Lerp(Color3.fromRGB(52, 40, 92), 0.75), Color3.fromRGB(24, 18, 44)),
-			Rotation = 90,
+			Color = if equipped then D.CardStrokeHot else D.CardStroke,
+			Thickness = if equipped then 2 else DS.CardStroke,
+			Transparency = if equipped then 0 else 0.25,
 		}),
 	})
 
@@ -372,21 +373,22 @@ local function makeCard(item: Types.EquipmentConfig, current: Types.EquipmentCon
 	if equipped then
 		button = Widgets.button({
 			text = "Équipé",
-			color = Color3.fromRGB(150, 110, 40),
+			variant = "secondary",
 			size = Vector2.new(CARD.X - 28, 40),
 			position = UDim2.new(0, 14, 1, -52),
-			textSize = 16,
+			textSize = 15,
 			parent = card,
 			z = 7,
 		})
+		Widgets.setTabActive(button, true)
 		Widgets.setEnabled(button, false)
 	elseif owned then
 		button = Widgets.button({
 			text = "Équiper",
-			color = Colors.PanelHover,
+			variant = "secondary",
 			size = Vector2.new(CARD.X - 28, 40),
 			position = UDim2.new(0, 14, 1, -52),
-			textSize = 16,
+			textSize = 15,
 			parent = card,
 			z = 7,
 		})
@@ -399,7 +401,7 @@ local function makeCard(item: Types.EquipmentConfig, current: Types.EquipmentCon
 		local confirming = confirmId == item.Id and os.clock() <= confirmUntil
 		button = Widgets.button({
 			text = "",
-			color = if confirming then Color3.fromRGB(196, 140, 50) else GREEN,
+			variant = "primary",
 			size = Vector2.new(CARD.X - 28, 40),
 			position = UDim2.new(0, 14, 1, -52),
 			parent = card,
@@ -422,7 +424,7 @@ local function makeCard(item: Types.EquipmentConfig, current: Types.EquipmentCon
 					SortOrder = Enum.SortOrder.LayoutOrder,
 				}),
 			})
-			Widgets.stardustTag(priceRow, item.Cost, 18, 8)
+			Widgets.stardustTag(priceRow, item.Cost, 18, 8, D.ButtonText)
 		end
 		if not affordable then
 			button.BackgroundTransparency = 0.45
@@ -474,8 +476,6 @@ end
 -- V2: Robux shop (Gamepasses + Developer Products)
 -- ============================================================================
 
-local ROBUX_GREEN = Color3.fromRGB(0, 168, 100)
-
 local robuxView: ScrollingFrame = create("ScrollingFrame", {
 	Name = "Robux",
 	BackgroundTransparency = 1,
@@ -485,7 +485,7 @@ local robuxView: ScrollingFrame = create("ScrollingFrame", {
 	CanvasSize = UDim2.fromOffset(0, 0),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 	ScrollBarThickness = 5,
-	ScrollBarImageColor3 = Colors.Stroke,
+	ScrollBarImageColor3 = D.Gold,
 	Visible = false,
 	ZIndex = 4,
 	Parent = body,
@@ -516,17 +516,17 @@ end
 local function robuxCard(order: number, kind: string, key: string, name: string, description: string, price: number, owned: boolean, note: string?, accent: Color3)
 	local card: Frame = create("Frame", {
 		Name = key,
-		BackgroundColor3 = Colors.PanelTop,
-		BackgroundTransparency = 0.25,
+		BackgroundColor3 = D.CardBg,
+		BackgroundTransparency = DS.CardTransparency,
 		LayoutOrder = order,
 		ZIndex = 5,
 		Parent = robuxView,
 	}, {
-		UIUtil.corner(UDim.new(0, 14)),
-		UIUtil.stroke(if owned then Colors.Stardust else accent, if owned then 0 else 0.5),
-		create("UIGradient", {
-			Color = ColorSequence.new(accent:Lerp(Color3.fromRGB(52, 40, 92), 0.7), Color3.fromRGB(24, 18, 44)),
-			Rotation = 90,
+		create("UICorner", { CornerRadius = DS.CardCorner }),
+		create("UIStroke", {
+			Color = if owned then D.CardStrokeHot else D.CardStroke,
+			Thickness = if owned then 2 else DS.CardStroke,
+			Transparency = if owned then 0 else 0.25,
 		}),
 	})
 	Widgets.chip(card, if kind == "Gamepass" then "Gamepass" else "Produit", accent, 0, 7).Position = UDim2.fromOffset(10, 8)
@@ -556,7 +556,7 @@ local function robuxCard(order: number, kind: string, key: string, name: string,
 		UIUtil.label({
 			Text = note,
 			TextSize = 11,
-			TextColor3 = Colors.Luck,
+			TextColor3 = D.Gold,
 			Position = UDim2.fromOffset(10, 106),
 			Size = UDim2.new(1, -20, 0, 14),
 			ZIndex = 6,
@@ -565,14 +565,17 @@ local function robuxCard(order: number, kind: string, key: string, name: string,
 	end
 	local button = Widgets.button({
 		text = if owned then "Possédé" else ("R$ " .. tostring(price)),
-		color = if owned then Color3.fromRGB(150, 110, 40) else ROBUX_GREEN,
+		variant = if owned then "secondary" else "primary",
 		size = Vector2.new(176, 36),
 		anchor = Vector2.new(0.5, 1),
 		position = UDim2.new(0.5, 0, 1, -10),
-		textSize = 16,
+		textSize = 15,
 		parent = card,
 		z = 7,
 	})
+	if owned then
+		Widgets.setTabActive(button, true)
+	end
 	Widgets.setEnabled(button, not owned)
 	if not owned then
 		UIUtil.bindButton(button, function()
@@ -649,7 +652,7 @@ render = function()
 	local profile = ClientState.GetProfile()
 
 	for key, button in tabButtons do
-		button.BackgroundColor3 = if key == category then Color3.fromRGB(150, 110, 40) else Colors.PanelHover
+		Widgets.setTabActive(button, key == category)
 	end
 
 	for _, child in balanceRow:GetChildren() do

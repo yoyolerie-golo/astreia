@@ -95,7 +95,7 @@ local function clear(state: PlayerAura)
 	local handle = state.handle
 	state.handle = nil
 	if handle then
-		handle.Destroy()
+		pcall(handle.Destroy)
 	end
 end
 
@@ -232,6 +232,9 @@ local function buildLegacy(character: Model, root: BasePart, starId: string, qua
 	local baseBrightness = light.Brightness
 	local nextPulse = os.clock() + 1.6
 	return AuraKit.track(function(_, t, _, calm)
+		if not root.Parent then
+			return
+		end
 		for i, orbiter in orbiters do
 			local angle = t * speed + orbiter.phase
 			local bob = math.sin(t * 2 + i) * 0.6
@@ -288,8 +291,13 @@ local function build(
 		local ok, handle = pcall(assetModels.AttachAura, character, id)
 		if ok and handle then
 			return AuraKit.track(function(_, now)
+				if root.Parent ~= character or not character:IsDescendantOf(workspace) then
+					return
+				end
 				handle.Update(now)
-			end, handle.Destroy)
+			end, function()
+				pcall(handle.Destroy)
+			end)
 		end
 	end
 	return buildLegacy(character, root, id, quality, isLocal)
@@ -437,6 +445,9 @@ local function watchCharacter(player: Player, state: PlayerAura, character: Mode
 				refresh(player, state)
 			end
 		end))
+	else
+		state.root = nil
+		clear(state)
 	end
 	refresh(player, state)
 end
@@ -522,4 +533,3 @@ Remotes.GetEvent("PlayerAuraChanged").OnClientEvent:Connect(function(payload: Ty
 		refresh(player, state)
 	end
 end)
-

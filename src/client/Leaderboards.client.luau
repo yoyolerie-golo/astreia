@@ -12,7 +12,6 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config")) :: any
@@ -21,8 +20,6 @@ local Modules = script.Parent:WaitForChild("Modules")
 local ClientState = require(Modules:WaitForChild("ClientState"))
 local Theme = require(Modules:WaitForChild("Theme"))
 local UIUtil = require(Modules:WaitForChild("UIUtil"))
-local UIBus = require(Modules:WaitForChild("UIBus"))
-local Audio = require(Modules:WaitForChild("Audio"))
 local Toast = require(Modules:WaitForChild("Toast"))
 local Net = require(Modules:WaitForChild("Net"))
 local Panel = require(Modules:WaitForChild("Panel"))
@@ -295,12 +292,5 @@ panel.Opened:Connect(function()
 	task.spawn(fetch, false)
 end)
 
-UserInputService.InputBegan:Connect(function(input, processed)
-	if processed or UserInputService:GetFocusedTextBox() then
-		return
-	end
-	if input.KeyCode == Enum.KeyCode.L then
-		Audio.PlayUI("Click")
-		UIBus.TogglePanel:Fire("Leaderboards")
-	end
-end)
+-- Note: le raccourci clavier L est géré centralement par HUD.client.luau (toggleMenuPanel("Leaderboards"))
+-- pour garantir la fermeture mutuelle avec les autres panneaux sans double déclenchement.

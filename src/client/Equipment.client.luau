@@ -52,22 +52,35 @@ local function refresh(player: Player)
 end
 
 -- RightGripAttachment lives inside RightHand / Right Arm, not directly in the model.
-local function waitForRig(character: Model)
-	character:WaitForChild("HumanoidRootPart", 10)
+local function waitForRig(player: Player, character: Model): boolean
+	local root = character:WaitForChild("HumanoidRootPart", 10)
+	if not root or not player.Parent or player.Character ~= character then
+		return false
+	end
 	local deadline = os.clock() + 10
 	while not character:FindFirstChild("RightGripAttachment", true) and os.clock() < deadline do
+		if not player.Parent or player.Character ~= character then
+			return false
+		end
 		task.wait(0.2)
 	end
+	return player.Parent ~= nil and player.Character == character
 end
 
 local function watch(player: Player)
 	player.CharacterAdded:Connect(function(character)
 		-- Wait for the hand / torso rig to exist before welding.
-		waitForRig(character)
+		if not waitForRig(player, character) then
+			return
+		end
 		refresh(player)
 	end)
 	player.CharacterRemoving:Connect(function()
+		local old = handles[player]
 		handles[player] = nil
+		if old then
+			pcall(old.Destroy)
+		end
 	end)
 	player:GetAttributeChangedSignal("EquippedNet"):Connect(function()
 		refresh(player)
@@ -75,9 +88,12 @@ local function watch(player: Player)
 	player:GetAttributeChangedSignal("EquippedLantern"):Connect(function()
 		refresh(player)
 	end)
-	if player.Character then
+	local initialCharacter = player.Character
+	if initialCharacter then
 		task.spawn(function()
-			waitForRig(player.Character :: Model)
+			if not waitForRig(player, initialCharacter) then
+				return
+			end
 			refresh(player)
 		end)
 	end

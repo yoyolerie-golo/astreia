@@ -1,25 +1,21 @@
 --!strict
 --[[
-	ASTREIA - Main HUD (Phase 1)
+	ASTREIA - Main HUD (3 Clean Zones)
 
 	Layout (reference 1280x720, scaled by one UIScale):
-	  ┌──────────────────────────────────────────────────────────┐
-	  │ [✦ Stardust]          [ Weather card ]                   │
-	  │                       [ ··N··|··E·· compass ]            │
-	  │                         (toasts stack here)       [Sac  ]│
-	  │                                                   [Index]│
-	  │                                                   [ ♪   ]│
-	  └──────────────────────────────────────────────────────────┘
-	Bottom-left (thumbstick) and bottom-right (jump) stay clear for mobile.
+	  - Top-Left  : Compact Stardust block (188x48) + gold '+' button -> RobuxShop
+	                (+ Settings gear aligned neatly right of Stardust)
+	  - Top-Center: Single sleek Weather pill (Height 34 px) + minimalist Compass (Height 20 px)
+	                (Zone entry & weather transitions route through the single Toast queue)
+	  - Right Edge: Single unified vertical Dock (60x426, centered Y = 0.50) with 46x46 circular
+	                buttons preserving 100% of Icons.luau illustrated art.
 
-	Reads everything from ClientState; buttons and hotkeys only fire UIBus
-	intents, so Inventory/Index panels (Phase 3) can plug in later.
-
-	Hotkeys: V = Inventaire (I/O are Roblox camera zoom), C = Constellations (Index), G = Vœux (Gacha), B = Atelier, M = musique on/off.
+	Hotkeys: V = Inventaire, C = Constellations (Index), G = Vœux (Gacha),
+	         B = Atelier, F = Forge, L = Rangs, M = musique on/off.
 ]]
 
-local Players = game:GetService("Players")
 local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -38,9 +34,16 @@ local UIBus = require(Modules:WaitForChild("UIBus"))
 local Audio = require(Modules:WaitForChild("Audio"))
 local Toast = require(Modules:WaitForChild("Toast"))
 local Icons = require(Modules:WaitForChild("Icons"))
+local Settings = require(Modules:WaitForChild("Settings"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
+local D = Theme.DS.Colors
+local DSF = Theme.DS.Fonts
+
+local NIGHT_BG = Color3.fromHex("#0D152B")
+local GOLD_BORDER = Color3.fromHex("#E6C27A")
+local IVORY_TEXT = Color3.fromHex("#F5F0E6")
 
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
@@ -48,10 +51,46 @@ local playerGui = localPlayer:WaitForChild("PlayerGui")
 local isTouchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
 -- ============================================================================
+-- Modal Respiration state (listens to UIBus.ModalOpenChanged if present)
+-- ============================================================================
+
+local modalOpen = false
+local focusActive = UIBus.IsFocused()
+local modalListeners: { (boolean) -> () } = {}
+
+local function notifyModalChanged(open: boolean)
+	if modalOpen == open then
+		return
+	end
+	modalOpen = open
+	for _, fn in ipairs(modalListeners) do
+		fn(modalOpen)
+	end
+end
+
+do
+	local busAny: any = UIBus
+	if type(busAny.IsModalOpen) == "function" then
+		modalOpen = busAny.IsModalOpen() == true
+	end
+	if busAny.ModalOpenChanged ~= nil then
+		busAny.ModalOpenChanged:Connect(function(isOpen: boolean)
+			notifyModalChanged(isOpen == true)
+		end)
+	else
+		local openPanels: { [string]: boolean } = {}
+		UIBus.PanelStateChanged:Connect(function(panelName: UIBus.PanelName, isOpen: boolean)
+			openPanels[panelName] = if isOpen then true else nil
+			notifyModalChanged(next(openPanels) ~= nil)
+		end)
+	end
+end
+
+-- ============================================================================
 -- Root
 -- ============================================================================
 
-local screenGui = create("ScreenGui", {
+local screenGui: ScreenGui = create("ScreenGui", {
 	Name = "AstreiaHUD",
 	ResetOnSpawn = false,
 	IgnoreGuiInset = false,
@@ -67,93 +106,94 @@ local canvas: Frame = create("Frame", {
 })
 local hudScale = UIUtil.attachAutoScale(canvas)
 
-local function keyChip(parent: Instance, key: string, position: UDim2)
-	if isTouchOnly then
+local COMPACT_BREAKPOINT = 900
+local isCompact = false
+local weatherMinW = 230
+local weatherMaxW = 540
+local centerShiftX = 0
+
+local activePanel: UIBus.PanelName? = nil
+
+local function toggleMenuPanel(target: UIBus.PanelName)
+	if UIBus.IsFocused() then
 		return
 	end
-	create("TextLabel", {
-		Name = "KeyChip",
-		BackgroundColor3 = Colors.Panel,
-		BackgroundTransparency = 0.1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = position,
-		Size = UDim2.fromOffset(20, 20),
-		FontFace = Theme.Fonts.BodyBold,
-		Text = key,
-		TextColor3 = Colors.InkSoft,
-		TextSize = 13,
-		ZIndex = 8,
-		Parent = parent,
-	}, { UIUtil.corner(UDim.new(0, 6)), UIUtil.stroke(Colors.StrokeSoft, 0.2) })
+	if activePanel ~= nil and activePanel ~= target then
+		UIBus.CloseAllPanels:Fire()
+	end
+	UIBus.TogglePanel:Fire(target)
 end
 
--- Right of the quest tracker, clear of the buff and comet rows.
-local codesButton: TextButton = create("TextButton", {
-	Name = "CodesButton",
-	BackgroundTransparency = 1,
-	Text = "",
-	AutoButtonColor = false,
-	Selectable = true,
-	Position = UDim2.fromOffset(Theme.EDGE_MARGIN + 240 + 14, Theme.EDGE_MARGIN + 60 + 10),
-	Size = UDim2.fromOffset(84, 44),
-	Visible = not UIBus.IsFocused(),
-	Parent = canvas,
-})
-local _, codesFace = UIUtil.glassPanel({ Size = UDim2.fromScale(1, 1), Parent = codesButton })
-Icons.new(codesFace, "Codes", {
-	AnchorPoint = Vector2.new(0, 0.5),
-	Position = UDim2.new(0, 6, 0.5, 0),
-	Size = UDim2.fromOffset(32, 32),
-	ZIndex = 3,
-})
-UIUtil.label({
-	Text = "Codes",
-	FontFace = Theme.Fonts.BodyBold,
-	TextSize = 14,
-	TextColor3 = Colors.InkSoft,
-	Position = UDim2.fromOffset(42, 0),
-	Size = UDim2.new(1, -48, 1, 0),
-	ZIndex = 3,
-	Parent = codesFace,
-})
-UIUtil.bindButton(codesButton, function()
-	if not UIBus.IsFocused() then
-		-- Signal forwards extra arguments; only DailyLogin reads this open intent.
-		(UIBus.OpenPanel :: any):Fire("DailyLogin", "Codes")
-	end
-end)
-
 -- ============================================================================
--- 1. Stardust counter (top-left)
+-- 1. Top-Left: Compact Stardust block (188x48) + gold '+' -> RobuxShop
 -- ============================================================================
 
-local STARDUST_SIZE = Vector2.new(236, 60)
+local STARDUST_W = 188
+local STARDUST_H = 48
 
-local stardustWrapper, stardustFace = UIUtil.glassPanel({
+local stardustWrapper: Frame = create("Frame", {
 	Name = "Stardust",
+	BackgroundTransparency = 1,
 	Position = UDim2.fromOffset(Theme.EDGE_MARGIN, Theme.EDGE_MARGIN),
-	Size = UDim2.fromOffset(STARDUST_SIZE.X, STARDUST_SIZE.Y),
+	Size = UDim2.fromOffset(STARDUST_W, STARDUST_H),
+	ZIndex = 4,
 	Parent = canvas,
+})
+
+local stardustFace: Frame = create("Frame", {
+	Name = "Face",
+	BackgroundColor3 = NIGHT_BG,
+	BackgroundTransparency = 0.16,
+	Size = UDim2.fromScale(1, 1),
+	ZIndex = 4,
+	Parent = stardustWrapper,
+}, {
+	create("UICorner", { CornerRadius = UDim.new(0, 8) }),
+	create("UIStroke", {
+		Name = "OuterStroke",
+		Color = GOLD_BORDER,
+		Thickness = 1.5,
+		Transparency = 0.14,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}),
+})
+
+create("Frame", {
+	Name = "InnerBorder",
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.new(1, -6, 1, -6),
+	ZIndex = 5,
+	Parent = stardustFace,
+}, {
+	create("UICorner", { CornerRadius = UDim.new(0, 6) }),
+	create("UIStroke", {
+		Color = GOLD_BORDER,
+		Thickness = 1,
+		Transparency = 0.62,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}),
 })
 
 local stardustOrb = Icons.new(stardustFace, "Stardust", {
 	Name = "Orb",
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromOffset(32, STARDUST_SIZE.Y / 2),
-	Size = UDim2.fromOffset(42, 42),
-	ZIndex = 3,
+	Position = UDim2.fromOffset(24, STARDUST_H / 2),
+	Size = UDim2.fromOffset(30, 30),
+	ZIndex = 6,
 })
-local orbScale = create("UIScale", { Parent = stardustOrb })
+local orbScale: UIScale = create("UIScale", { Parent = stardustOrb })
 
 UIUtil.label({
 	Name = "Caption",
 	Text = "STARDUST",
-	FontFace = Theme.Fonts.BodyBold,
-	TextSize = 12,
-	TextColor3 = Colors.InkMuted,
-	Position = UDim2.fromOffset(60, 9),
-	Size = UDim2.new(1, -72, 0, 14),
-	ZIndex = 3,
+	FontFace = DSF.BodyBold,
+	TextSize = 10,
+	TextColor3 = D.Secondary,
+	Position = UDim2.fromOffset(44, 7),
+	Size = UDim2.new(1, -82, 0, 12),
+	ZIndex = 6,
 	Parent = stardustFace,
 })
 
@@ -161,16 +201,49 @@ local stardustAmount: TextLabel = UIUtil.label({
 	Name = "StardustAmount",
 	Text = "Chargement…",
 	FontFace = Theme.Fonts.Number,
-	TextSize = 26,
-	TextColor3 = Colors.Stardust,
-	Position = UDim2.fromOffset(60, 22),
-	Size = UDim2.new(1, -72, 0, 30),
-	ZIndex = 3,
+	TextSize = 20,
+	TextColor3 = D.GoldBright,
+	Position = UDim2.fromOffset(44, 19),
+	Size = UDim2.new(1, -80, 0, 24),
+	TextTruncate = Enum.TextTruncate.AtEnd,
+	ZIndex = 6,
 	Parent = stardustFace,
 })
 
+-- Circular gold '+' button opening RobuxShop
+local addStardustBtn: TextButton = create("TextButton", {
+	Name = "AddStardust",
+	AutoButtonColor = false,
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.new(1, -8, 0.5, 0),
+	Size = UDim2.fromOffset(26, 26),
+	BackgroundColor3 = Color3.new(1, 1, 1),
+	FontFace = DSF.TitleBold,
+	Text = "+",
+	TextColor3 = NIGHT_BG,
+	TextSize = 18,
+	ZIndex = 7,
+	Parent = stardustFace,
+}, {
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+	create("UIGradient", {
+		Color = ColorSequence.new(D.ButtonTop, D.ButtonBottom),
+		Rotation = 90,
+	}),
+	create("UIStroke", {
+		Color = D.GoldLight,
+		Thickness = 1.2,
+		Transparency = 0.15,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}),
+})
+
+UIUtil.bindButton(addStardustBtn, function()
+	toggleMenuPanel("RobuxShop")
+end)
+
 -- Count-up animation through a NumberValue.
-local displayedStardust = create("NumberValue", { Value = 0 }) :: NumberValue
+local displayedStardust: NumberValue = create("NumberValue", { Value = 0 })
 local stardustKnown = false
 local lastStardust = 0
 
@@ -182,28 +255,32 @@ local function spawnStardustPopup(delta: number)
 	local positive = delta > 0
 	local popup = UIUtil.label({
 		Name = "Popup",
-		Text = (if positive then "+" else "−") .. UIUtil.formatCompact(math.abs(delta)),
+		Text = (if positive then "+" else "-") .. UIUtil.formatCompact(math.abs(delta)),
 		FontFace = Theme.Fonts.Number,
-		TextSize = 22,
-		TextColor3 = if positive then Colors.StardustGlow else Colors.InkSoft,
+		TextSize = 18,
+		TextColor3 = if positive then D.GoldBright else D.Secondary,
 		TextStrokeColor3 = Colors.Shadow,
 		TextStrokeTransparency = 0.4,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.fromOffset(Theme.EDGE_MARGIN + STARDUST_SIZE.X + 10, Theme.EDGE_MARGIN + STARDUST_SIZE.Y / 2),
-		Size = UDim2.fromOffset(140, 26),
-		ZIndex = 10,
+		Position = UDim2.fromOffset(Theme.EDGE_MARGIN + STARDUST_W + 46, Theme.EDGE_MARGIN + STARDUST_H / 2),
+		Size = UDim2.fromOffset(120, 22),
+		ZIndex = 12,
 		Parent = canvas,
 	})
-	local rise = UIUtil.tween(popup, TweenInfo.new(1.1, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-		Position = popup.Position + UDim2.fromOffset(6, if positive then -22 else 22),
+	local rise = UIUtil.tween(popup, TweenInfo.new(1.0, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+		Position = popup.Position + UDim2.fromOffset(6, if positive then -20 else 20),
 	})
-	task.delay(0.55, function()
-		UIUtil.tween(popup, TweenInfo.new(0.55), { TextTransparency = 1, TextStrokeTransparency = 1 })
+	task.delay(0.5, function()
+		if popup.Parent then
+			UIUtil.tween(popup, TweenInfo.new(0.5), { TextTransparency = 1, TextStrokeTransparency = 1 })
+		end
 	end)
 	rise.Completed:Once(function()
-		task.wait(0.1)
-		popup:Destroy()
+		task.wait(0.08)
+		if popup.Parent then
+			popup:Destroy()
+		end
 	end)
 end
 
@@ -222,18 +299,19 @@ local function setStardust(value: number, animate: boolean)
 		return
 	end
 
-	-- Bigger gains count up a bit longer (capped), small ones snap quickly.
-	local duration = math.clamp(0.35 + math.log10(math.abs(delta) + 1) * 0.25, 0.35, 1.4)
+	local duration = math.clamp(0.35 + math.log10(math.abs(delta) + 1) * 0.25, 0.35, 1.3)
 	UIUtil.tween(displayedStardust, TweenInfo.new(duration, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
 		Value = value,
 	})
 	spawnStardustPopup(delta)
 
 	if delta > 0 then
-		orbScale.Scale = 1.25
+		orbScale.Scale = 1.24
 		UIUtil.tween(orbScale, Theme.Motion.Pop, { Scale = 1 })
-		stardustOrb.Rotation = 0
-		UIUtil.tween(stardustOrb, TweenInfo.new(0.6, Enum.EasingStyle.Back), { Rotation = 90 })
+		if not Settings.reducedMotion() then
+			stardustOrb.Rotation = 0
+			UIUtil.tween(stardustOrb, TweenInfo.new(0.55, Enum.EasingStyle.Back), { Rotation = 90 })
+		end
 		Audio.PlayUI("Gain", 1 + math.clamp(math.log10(delta + 1) * 0.08, 0, 0.3))
 	end
 end
@@ -248,42 +326,175 @@ UIBus.StardustDenied:Connect(function()
 	Audio.PlayUI("Denied")
 	local base = UDim2.fromOffset(Theme.EDGE_MARGIN, Theme.EDGE_MARGIN)
 	stardustAmount.TextColor3 = Colors.Danger
-	for _, offset in { 8, -7, 5, -3, 0 } do
+	for _, offset in { 7, -6, 4, -2, 0 } do
 		UIUtil.tween(stardustWrapper, TweenInfo.new(0.05), { Position = base + UDim2.fromOffset(offset, 0) }).Completed:Wait()
 	end
-	UIUtil.tween(stardustAmount, TweenInfo.new(0.5), { TextColor3 = Colors.Stardust })
+	UIUtil.tween(stardustAmount, TweenInfo.new(0.45), { TextColor3 = D.GoldBright })
 	shaking = false
 end)
 
--- Slow idle twinkle on the Stardust icon.
-UIUtil.tween(stardustOrb, TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
-	ImageTransparency = 0.2,
+UIUtil.tween(stardustOrb, TweenInfo.new(1.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
+	ImageTransparency = 0.18,
 })
 
+-- Harmonize SettingsButton created by HUDEffects.client.luau so it aligns cleanly beside Stardust
+-- and never overlaps Row 2 (Quests + Chest).
+local trackedSettingsButton: GuiObject? = nil
+
+local function styleSettingsButton(btn: GuiObject)
+	if trackedSettingsButton == btn then
+		return
+	end
+	trackedSettingsButton = btn
+	btn.Position = UDim2.fromOffset(Theme.EDGE_MARGIN + STARDUST_W + 6, Theme.EDGE_MARGIN + math.floor((STARDUST_H - 34) / 2))
+	btn.Size = UDim2.fromOffset(34, 34)
+	btn.Visible = (not focusActive) and (not modalOpen)
+
+	for _, desc in ipairs(btn:GetDescendants()) do
+		if desc.Name == "Shadow" and desc:IsA("Frame") then
+			desc.Visible = false
+		elseif desc.Name == "Face" and desc:IsA("Frame") then
+			desc.BackgroundColor3 = NIGHT_BG
+			desc.BackgroundTransparency = 0.16
+			local grad = desc:FindFirstChildOfClass("UIGradient")
+			if grad then
+				grad:Destroy()
+			end
+			local corner = desc:FindFirstChildOfClass("UICorner")
+			if corner then
+				corner.CornerRadius = UDim.new(0, 8)
+			end
+			local stroke = desc:FindFirstChildOfClass("UIStroke")
+			if stroke then
+				stroke.Color = GOLD_BORDER
+				stroke.Thickness = 1.5
+				stroke.Transparency = 0.18
+			end
+		elseif desc.Name == "Icon" and desc:IsA("ImageLabel") then
+			desc.Size = UDim2.fromOffset(22, 22)
+		end
+	end
+end
+
+local existingSettings = canvas:FindFirstChild("SettingsButton")
+if existingSettings and existingSettings:IsA("GuiObject") then
+	styleSettingsButton(existingSettings)
+end
+canvas.ChildAdded:Connect(function(child: Instance)
+	if child.Name == "SettingsButton" and child:IsA("GuiObject") then
+		task.defer(function()
+			if child.Parent == canvas then
+				styleSettingsButton(child)
+			end
+		end)
+	end
+end)
+
 -- ============================================================================
--- 2. Weather card (top-centre)
+-- 2. Top-Center: Single sleek Weather pill (Height = 34 px)
 -- ============================================================================
 
-local WEATHER_SIZE = Vector2.new(380, 64)
+local WEATHER_H = 34
+local WEATHER_TOP_MARGIN = 10
 
-local weatherWrapper, weatherFace = UIUtil.glassPanel({
+local weatherWrapper: Frame = create("Frame", {
 	Name = "Weather",
+	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0, Theme.EDGE_MARGIN),
-	Size = UDim2.fromOffset(WEATHER_SIZE.X, WEATHER_SIZE.Y),
+	Position = UDim2.new(0.5, 0, 0, WEATHER_TOP_MARGIN),
+	Size = UDim2.fromOffset(340, WEATHER_H),
+	ZIndex = 6,
 	Parent = canvas,
+})
+
+local weatherSizeConstraint: UISizeConstraint = create("UISizeConstraint", {
+	MinSize = Vector2.new(230, WEATHER_H),
+	MaxSize = Vector2.new(540, WEATHER_H),
+})
+local weatherPadding: UIPadding = create("UIPadding", {
+	PaddingLeft = UDim.new(0, 14),
+	PaddingRight = UDim.new(0, 14),
+})
+
+local weatherFace: Frame = create("Frame", {
+	Name = "Face",
+	BackgroundColor3 = NIGHT_BG,
+	BackgroundTransparency = 0.16,
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 0),
+	Size = UDim2.fromOffset(0, WEATHER_H),
+	AutomaticSize = Enum.AutomaticSize.X,
+	ClipsDescendants = true,
+	ZIndex = 6,
+	Parent = weatherWrapper,
+}, {
+	weatherSizeConstraint,
+	create("UICorner", { CornerRadius = UDim.new(0, 8) }),
+	create("UIStroke", {
+		Name = "OuterStroke",
+		Color = GOLD_BORDER,
+		Thickness = 1.5,
+		Transparency = 0.12,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}),
+	weatherPadding,
+	create("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		Padding = UDim.new(0, 8),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}),
 })
 local weatherStroke = weatherFace:FindFirstChildOfClass("UIStroke") :: UIStroke
 
--- Invisible button over the card: click/tap toggles the description tooltip.
-local weatherButton: TextButton = create("TextButton", {
-	Name = "Hit",
+-- Sibling decor frame: inner 1px gold hairline + end diamonds (outside AutomaticSize to prevent jitter)
+local weatherDecor: Frame = create("Frame", {
+	Name = "Decor",
 	BackgroundTransparency = 1,
-	Text = "",
 	Size = UDim2.fromScale(1, 1),
-	ZIndex = 9,
+	ZIndex = 7,
 	Parent = weatherWrapper,
 })
+
+create("Frame", {
+	Name = "InnerBorder",
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.new(1, -6, 1, -6),
+	ZIndex = 7,
+	Parent = weatherDecor,
+}, {
+	create("UICorner", { CornerRadius = UDim.new(0, 6) }),
+	create("UIStroke", {
+		Color = GOLD_BORDER,
+		Thickness = 1,
+		Transparency = 0.58,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}),
+})
+
+local weatherDiamonds: { Frame } = {}
+for _, xScale in { 0, 1 } do
+	local dFrame: Frame = create("Frame", {
+		Name = if xScale == 0 then "LeftDiamond" else "RightDiamond",
+		BackgroundColor3 = GOLD_BORDER,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(xScale, 0, 0.5, 0),
+		Size = UDim2.fromOffset(8, 8),
+		Rotation = 45,
+		ZIndex = 8,
+		Parent = weatherDecor,
+	}, {
+		create("UIStroke", {
+			Color = NIGHT_BG,
+			Thickness = 1.5,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
+	})
+	table.insert(weatherDiamonds, dFrame)
+end
 
 local WEATHER_ICONS: { [Types.WeatherId]: string } = {
 	TwilightCalm = "Twilight",
@@ -291,112 +502,123 @@ local WEATHER_ICONS: { [Types.WeatherId]: string } = {
 	AuroraBorealis = "Aurora",
 	BloodMoon = "BloodMoon",
 }
+
 local weatherOrb = Icons.new(weatherFace, WEATHER_ICONS.TwilightCalm, {
 	Name = "Orb",
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromOffset(34, WEATHER_SIZE.Y / 2),
-	Size = UDim2.fromOffset(50, 50),
-	ZIndex = 3,
+	Size = UDim2.fromOffset(22, 22),
+	LayoutOrder = 1,
+	ZIndex = 8,
 })
 
-local weatherCaption: TextLabel = UIUtil.label({
-	Name = "Caption",
-	Text = "CIEL D'ASTREIA",
-	FontFace = Theme.Fonts.BodyBold,
+local weatherLineConstraint: UISizeConstraint = create("UISizeConstraint", {
+	MinSize = Vector2.new(0, WEATHER_H),
+	MaxSize = Vector2.new(480, WEATHER_H),
+})
+local weatherLine: TextLabel = create("TextLabel", {
+	Name = "WeatherLine",
+	BackgroundTransparency = 1,
+	AutomaticSize = Enum.AutomaticSize.X,
+	Size = UDim2.fromOffset(0, WEATHER_H),
+	FontFace = DSF.BodyBold,
+	RichText = true,
+	Text = "LECTURE DU CIEL…",
+	TextColor3 = IVORY_TEXT,
 	TextSize = 12,
-	TextColor3 = Colors.InkMuted,
-	Position = UDim2.fromOffset(66, 10),
-	Size = UDim2.fromOffset(190, 14),
-	ZIndex = 3,
-	Parent = weatherFace,
-})
-
-local weatherName: TextLabel = UIUtil.label({
-	Name = "WeatherName",
-	Text = "Lecture du ciel…",
-	FontFace = Theme.Fonts.Title,
-	TextSize = 22,
-	TextColor3 = Colors.Ink,
-	Position = UDim2.fromOffset(66, 24),
-	Size = UDim2.fromOffset(200, 30),
 	TextTruncate = Enum.TextTruncate.AtEnd,
-	ZIndex = 3,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	LayoutOrder = 2,
+	ZIndex = 8,
 	Parent = weatherFace,
+}, { weatherLineConstraint })
+
+local weatherButton: TextButton = create("TextButton", {
+	Name = "Hit",
+	BackgroundTransparency = 1,
+	Text = "",
+	AutoButtonColor = false,
+	Size = UDim2.fromScale(1, 1),
+	ZIndex = 9,
+	Parent = weatherWrapper,
 })
 
-local weatherTimer: TextLabel = UIUtil.label({
-	Name = "WeatherTimer",
-	Text = "",
-	FontFace = Theme.Fonts.Number,
-	TextSize = 18,
-	TextColor3 = Colors.InkSoft,
-	TextXAlignment = Enum.TextXAlignment.Right,
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -14, 0, 8),
-	Size = UDim2.fromOffset(90, 22),
-	ZIndex = 3,
-	Parent = weatherFace,
-})
+local function syncWeatherWrapperWidth()
+	local scale = math.max(hudScale.Scale, 0.01)
+	local width = math.clamp(math.round(weatherFace.AbsoluteSize.X / scale), weatherMinW, weatherMaxW)
+	weatherWrapper.Size = UDim2.fromOffset(width, WEATHER_H)
+end
 
-local luckBadge: TextLabel = create("TextLabel", {
-	Name = "LuckBadge",
-	BackgroundColor3 = Colors.Luck,
-	BackgroundTransparency = 0.82,
-	AnchorPoint = Vector2.new(1, 1),
-	Position = UDim2.new(1, -12, 1, -9),
-	Size = UDim2.fromOffset(100, 22),
-	FontFace = Theme.Fonts.BodyBold,
-	Text = "",
-	TextColor3 = Colors.Luck,
-	TextSize = 14,
-	Visible = false,
-	ZIndex = 3,
-	Parent = weatherFace,
-}, { UIUtil.corner(UDim.new(1, 0)), UIUtil.stroke(Colors.Luck, 0.5) })
+weatherFace:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncWeatherWrapperWidth)
+hudScale:GetPropertyChangedSignal("Scale"):Connect(syncWeatherWrapperWidth)
 
--- Tooltip (description + multipliers)
-local tooltipWrapper, tooltipFace = UIUtil.glassPanel({
+-- Hover / tap tooltip for detailed weather stats + Golden Hour ETA
+local tooltipWrapper: Frame = create("Frame", {
 	Name = "WeatherTooltip",
+	BackgroundColor3 = NIGHT_BG,
+	BackgroundTransparency = 0.1,
 	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0, Theme.EDGE_MARGIN + WEATHER_SIZE.Y + 72),
-	Size = UDim2.fromOffset(WEATHER_SIZE.X, 92),
+	Position = UDim2.new(0.5, 0, 0, WEATHER_TOP_MARGIN + WEATHER_H + 34),
+	Size = UDim2.fromOffset(340, 88),
 	Visible = false,
+	ZIndex = 25,
 	Parent = canvas,
+}, {
+	create("UICorner", { CornerRadius = UDim.new(0, 8) }),
+	create("UIStroke", {
+		Color = GOLD_BORDER,
+		Thickness = 1.5,
+		Transparency = 0.18,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}),
 })
-tooltipWrapper.ZIndex = 20
+
 local tooltipText: TextLabel = UIUtil.label({
 	Name = "WeatherDescription",
 	Text = "",
-	TextSize = 16,
-	TextColor3 = Colors.InkSoft,
+	FontFace = DSF.Body,
+	TextSize = 13,
+	TextColor3 = IVORY_TEXT,
 	TextWrapped = true,
 	TextYAlignment = Enum.TextYAlignment.Top,
-	Position = UDim2.fromOffset(14, 10),
-	Size = UDim2.new(1, -28, 0, 44),
-	ZIndex = 21,
-	Parent = tooltipFace,
+	Position = UDim2.fromOffset(12, 8),
+	Size = UDim2.new(1, -24, 0, 36),
+	ZIndex = 26,
+	Parent = tooltipWrapper,
 })
+
 local tooltipStats: TextLabel = UIUtil.label({
 	Name = "WeatherStats",
 	Text = "",
 	RichText = true,
-	FontFace = Theme.Fonts.BodyBold,
-	TextSize = 14,
-	TextColor3 = Colors.Ink,
-	Position = UDim2.new(0, 14, 1, -30),
-	Size = UDim2.new(1, -28, 0, 20),
-	ZIndex = 21,
-	Parent = tooltipFace,
+	FontFace = DSF.BodyBold,
+	TextSize = 12,
+	TextColor3 = D.Secondary,
+	Position = UDim2.new(0, 12, 1, -40),
+	Size = UDim2.new(1, -24, 0, 18),
+	ZIndex = 26,
+	Parent = tooltipWrapper,
+})
+
+local tooltipGolden: TextLabel = UIUtil.label({
+	Name = "GoldenHourLine",
+	Text = "",
+	FontFace = DSF.BodyBold,
+	TextSize = 11,
+	TextColor3 = D.GoldBright,
+	Position = UDim2.new(0, 12, 1, -22),
+	Size = UDim2.new(1, -24, 0, 16),
+	ZIndex = 26,
+	Parent = tooltipWrapper,
 })
 
 local function setTooltipVisible(visible: boolean)
-	if tooltipWrapper.Visible == visible then
+	local allow = visible and (not focusActive) and (not modalOpen)
+	if tooltipWrapper.Visible == allow then
 		return
 	end
-	tooltipWrapper.Visible = visible
-	if visible then
+	tooltipWrapper.Visible = allow
+	if allow then
 		local s = tooltipWrapper:FindFirstChildOfClass("UIScale") or create("UIScale", { Parent = tooltipWrapper })
-		s.Scale = 0.92
+		s.Scale = 0.94
 		UIUtil.tween(s, Theme.Motion.Pop, { Scale = 1 })
 	end
 end
@@ -413,166 +635,200 @@ weatherButton.Activated:Connect(function()
 end)
 
 local currentWeather: Types.WeatherState? = nil
+local currentWeatherCfg: Types.WeatherConfig? = nil
 
-local function lighten(color: Color3, amount: number): Color3
-	return color:Lerp(Color3.new(1, 1, 1), amount)
+local function fmtMultCompact(value: number): string
+	return (string.format("x%.2f", value):gsub("%.?0+$", ""):gsub("%.", ","))
 end
 
-local function fmtMult(value: number): string
-	return (string.format("×%.2f", value):gsub("%.?0+$", ""):gsub("%.", ","))
+local function fmtMultDisplay(value: number): string
+	return (string.format("%.1f", value):gsub("%.0$", ""):gsub("%.", ","))
 end
 
--- Big centred banner announcing a weather transition.
-local function playWeatherBanner(cfg: Types.WeatherConfig)
-	local banner = create("Frame", {
-		Name = "WeatherBanner",
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.3),
-		Size = UDim2.fromOffset(700, 110),
-		ZIndex = 30,
-		Parent = canvas,
-	})
-	local title = UIUtil.label({
-		Text = cfg.DisplayName,
-		FontFace = Theme.Fonts.Title,
-		TextSize = 54,
-		TextColor3 = lighten(cfg.AtmosphereColor, 0.55),
-		TextStrokeColor3 = Colors.Shadow,
-		TextStrokeTransparency = 0.5,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextTransparency = 1,
-		Size = UDim2.new(1, 0, 0, 64),
-		ZIndex = 31,
-		Parent = banner,
-	})
-	local subtitle = UIUtil.label({
-		Text = cfg.Description,
-		TextSize = 18,
-		TextColor3 = Colors.InkSoft,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextWrapped = true,
-		TextTransparency = 1,
-		Position = UDim2.fromOffset(0, 66),
-		Size = UDim2.new(1, 0, 0, 44),
-		ZIndex = 31,
-		Parent = banner,
-	})
-	local s = create("UIScale", { Scale = 0.9, Parent = banner })
+local function formatWeatherPillText()
+	local state = currentWeather
+	local cfg = currentWeatherCfg
+	if not state or not cfg then
+		return
+	end
 
-	UIUtil.tween(s, TweenInfo.new(4.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { Scale = 1.04 })
-	UIUtil.tween(title, TweenInfo.new(0.9, Enum.EasingStyle.Sine), { TextTransparency = 0, TextStrokeTransparency = 0.5 })
-	task.delay(0.35, function()
-		UIUtil.tween(subtitle, TweenInfo.new(0.9, Enum.EasingStyle.Sine), { TextTransparency = 0.1 })
-	end)
-	task.delay(3.4, function()
-		UIUtil.tween(title, TweenInfo.new(1.1, Enum.EasingStyle.Sine), { TextTransparency = 1, TextStrokeTransparency = 1 })
-		UIUtil.tween(subtitle, TweenInfo.new(1.1, Enum.EasingStyle.Sine), { TextTransparency = 1 })
-		task.wait(1.2)
-		banner:Destroy()
-	end)
+	local parts: { string } = {}
+	table.insert(parts, string.format('<font color="#F5F0E6">%s</font>', UIUtil.upperFrench(cfg.DisplayName)))
+
+	if state.LuckMultiplier > 1.001 then
+		local luckTag = if isCompact then fmtMultCompact(state.LuckMultiplier) else ("CHANCE " .. fmtMultCompact(state.LuckMultiplier))
+		table.insert(parts, string.format('<font color="#84EEC4">%s</font>', luckTag))
+	end
+
+	local remaining = state.EndsAt - ClientState.Now()
+	if remaining > 0 then
+		local timerHex = if remaining <= 10 then "#FFBE6E" else "#E6C27A"
+		table.insert(parts, string.format('<font color="%s">%s</font>', timerHex, UIUtil.formatClock(remaining)))
+	else
+		table.insert(parts, '<font color="#B8C7E8">bientôt…</font>')
+	end
+
+	local goldenActive = Workspace:GetAttribute("GoldenHourActive") == true
+	if goldenActive then
+		local multAttr = Workspace:GetAttribute("GoldenHourStardustMultiplier")
+		local multNum = if type(multAttr) == "number" and multAttr > 0 then multAttr else 2
+		table.insert(parts, string.format('<font color="#FFD77A">x%s SD</font>', fmtMultDisplay(multNum)))
+		tooltipGolden.Text = string.format("Heure Dorée active : x%s Stardust !", fmtMultDisplay(multNum))
+		tooltipGolden.TextColor3 = D.GoldBright
+	else
+		local nextAt = Workspace:GetAttribute("GoldenHourNextAt")
+		if type(nextAt) == "number" then
+			local left = nextAt - ClientState.Now()
+			if left > 0 and left < 15 * 60 then
+				tooltipGolden.Text = string.format("Heure Dorée dans %d min", math.max(1, math.ceil(left / 60)))
+				tooltipGolden.TextColor3 = GOLD_BORDER
+			else
+				tooltipGolden.Text = ""
+			end
+		else
+			tooltipGolden.Text = ""
+		end
+	end
+
+	weatherLine.Text = table.concat(parts, ' <font color="#7D8DB3">•</font> ')
+	local tooltipW = if isCompact then math.min(290, weatherMaxW) else 340
+	tooltipWrapper.Size = UDim2.fromOffset(tooltipW, if tooltipGolden.Text ~= "" then 92 else 74)
 end
 
 local function applyWeather(state: Types.WeatherState, isInitial: boolean)
 	currentWeather = state
 	local cfg = Config.WeathersById[state.WeatherId]
+	currentWeatherCfg = cfg
 	if not cfg then
-		weatherName.Text = tostring(state.WeatherId)
+		weatherLine.Text = UIUtil.upperFrench(tostring(state.WeatherId))
 		return
 	end
 
-	weatherName.Text = cfg.DisplayName
 	tooltipText.Text = cfg.Description
 	tooltipStats.Text = string.format(
-		'<font color="#84EEC4">Chance %s</font>   ·   Apparitions %s   ·   Mutations %s',
-		fmtMult(state.LuckMultiplier),
-		fmtMult(state.SpawnRateMultiplier),
-		fmtMult(state.MutationMultiplier)
+		'<font color="#84EEC4">Chance %s</font>   •   Apparitions %s   •   Mutations %s',
+		fmtMultCompact(state.LuckMultiplier),
+		fmtMultCompact(state.SpawnRateMultiplier),
+		fmtMultCompact(state.MutationMultiplier)
 	)
 
-	local luckBoosted = state.LuckMultiplier > 1.001
-	luckBadge.Visible = luckBoosted
-	luckBadge.Text = "Chance " .. fmtMult(state.LuckMultiplier)
+	local iconKey = WEATHER_ICONS[state.WeatherId] or WEATHER_ICONS.TwilightCalm
+	weatherOrb.Image = Icons.Ids[iconKey] or ""
+	weatherStroke.Color = if state.WeatherId == "TwilightCalm" then GOLD_BORDER else cfg.AtmosphereColor:Lerp(GOLD_BORDER, 0.5)
+	for _, diamondFrame in ipairs(weatherDiamonds) do
+		diamondFrame.BackgroundColor3 = weatherStroke.Color
+	end
 
-	local tint = cfg.AtmosphereColor
-	local info = if isInitial then TweenInfo.new(0) else Theme.Motion.Slow
-	weatherOrb.Image = Icons.Ids[WEATHER_ICONS[state.WeatherId]]
-	UIUtil.tween(weatherStroke, info, { Color = lighten(tint, 0.35) })
-	UIUtil.tween(weatherCaption, info, { TextColor3 = lighten(tint, 0.3) })
+	formatWeatherPillText()
+	task.defer(syncWeatherWrapperWidth)
 
 	if not isInitial then
 		local s = weatherWrapper:FindFirstChildOfClass("UIScale") or create("UIScale", { Parent = weatherWrapper })
-		s.Scale = 1.12
+		s.Scale = 1.08
 		UIUtil.tween(s, Theme.Motion.Pop, { Scale = 1 })
-		playWeatherBanner(cfg)
+		Toast.show(string.format("%s — %s", cfg.DisplayName, cfg.Description), "Rare", 4.2)
 	end
 end
 
 ClientState.WeatherChanged:Connect(applyWeather)
+Workspace:GetAttributeChangedSignal("GoldenHourActive"):Connect(formatWeatherPillText)
+Workspace:GetAttributeChangedSignal("GoldenHourNextAt"):Connect(formatWeatherPillText)
+Workspace:GetAttributeChangedSignal("GoldenHourStardustMultiplier"):Connect(formatWeatherPillText)
 
--- Slow shimmer on the weather icon.
-UIUtil.tween(weatherOrb, TweenInfo.new(2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
-	ImageTransparency = 0.12,
+UIUtil.tween(weatherOrb, TweenInfo.new(2.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
+	ImageTransparency = 0.14,
 })
 
 -- ============================================================================
--- 3. Compass strip (under the weather card)
+-- 3. Top-Center: Minimalist Compass (Height = 20 px, translucent 0.82)
 -- ============================================================================
 
-local COMPASS_SIZE = Vector2.new(380, 30)
-local COMPASS_SPAN = 180 -- degrees visible across the strip
-local CARDINALS: { [number]: string } = { [0] = "N", [45] = "NE", [90] = "E", [135] = "SE", [180] = "S", [225] = "SO", [270] = "O", [315] = "NO" }
+local COMPASS_W = 340
+local COMPASS_H = 20
+local COMPASS_GAP = 4
+local COMPASS_SPAN = 180
+local CARDINALS: { [number]: string } = {
+	[0] = "N",
+	[45] = "NE",
+	[90] = "E",
+	[135] = "SE",
+	[180] = "S",
+	[225] = "SO",
+	[270] = "O",
+	[315] = "NO",
+}
 
-local compassWrapper, compassFace = UIUtil.glassPanel({
+local compassWrapper: Frame = create("Frame", {
 	Name = "Compass",
+	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0, Theme.EDGE_MARGIN + WEATHER_SIZE.Y + 10),
-	Size = UDim2.fromOffset(COMPASS_SIZE.X, COMPASS_SIZE.Y),
+	Position = UDim2.new(0.5, 0, 0, WEATHER_TOP_MARGIN + WEATHER_H + COMPASS_GAP),
+	Size = UDim2.fromOffset(COMPASS_W, COMPASS_H),
+	ZIndex = 5,
 	Parent = canvas,
 })
-compassFace.ClipsDescendants = true
 
--- Edge fade so ticks dissolve instead of being cut.
+local compassFace: Frame = create("Frame", {
+	Name = "Face",
+	BackgroundColor3 = NIGHT_BG,
+	BackgroundTransparency = 0.82,
+	Size = UDim2.fromScale(1, 1),
+	ClipsDescendants = true,
+	ZIndex = 5,
+	Parent = compassWrapper,
+}, {
+	create("UICorner", { CornerRadius = UDim.new(0, 6) }),
+	create("UIStroke", {
+		Color = GOLD_BORDER,
+		Thickness = 1,
+		Transparency = 0.78,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}),
+})
+
 local compassTrack: Frame = create("Frame", {
 	Name = "Track",
 	BackgroundTransparency = 1,
 	Size = UDim2.fromScale(1, 1),
-	ZIndex = 2,
+	ZIndex = 6,
 	Parent = compassFace,
 })
 
-type CompassTick = { angle: number, gui: GuiObject }
+type CompassTick = { angle: number, gui: GuiObject, isText: boolean, baseAlpha: number }
 local ticks: { CompassTick } = {}
 
 for angle = 0, 345, 15 do
 	local label = CARDINALS[angle]
-	local gui: GuiObject
 	if label then
-		gui = UIUtil.label({
+		local isMajor = #label == 1
+		local baseAlpha = if isMajor then 0.08 else 0.36
+		local lbl: TextLabel = UIUtil.label({
 			Text = label,
-			FontFace = Theme.Fonts.Title,
-			TextSize = if #label == 1 then 18 else 13,
-			TextColor3 = if angle == 0 then Colors.Stardust else Colors.Ink,
+			FontFace = if isMajor then DSF.TitleBold else DSF.BodyBold,
+			TextSize = if isMajor then 12 else 10,
+			TextColor3 = if angle == 0 then D.GoldBright else IVORY_TEXT,
+			TextTransparency = baseAlpha,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Size = UDim2.fromOffset(30, 20),
-			ZIndex = 3,
+			Size = UDim2.fromOffset(24, 16),
+			ZIndex = 7,
 			Parent = compassTrack,
 		})
+		table.insert(ticks, { angle = angle, gui = lbl, isText = true, baseAlpha = baseAlpha })
 	else
-		gui = create("Frame", {
-			BackgroundColor3 = Colors.InkMuted,
+		local bar: Frame = create("Frame", {
+			BackgroundColor3 = GOLD_BORDER,
+			BackgroundTransparency = 0.55,
 			BorderSizePixel = 0,
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Size = UDim2.fromOffset(2, 8),
-			ZIndex = 3,
+			Size = UDim2.fromOffset(1, 5),
+			ZIndex = 6,
 			Parent = compassTrack,
-		}, { UIUtil.corner(UDim.new(1, 0)) })
+		})
+		table.insert(ticks, { angle = angle, gui = bar, isText = false, baseAlpha = 0.55 })
 	end
-	table.insert(ticks, { angle = angle, gui = gui })
 end
 
--- Island markers (round dots, never rotated: ClipsDescendants ignores rotation).
 type IslandMarker = { config: Types.IslandConfig, dot: Frame }
 local islandMarkers: { IslandMarker } = {}
 local ISLAND_TINTS: { [string]: Color3 } = {
@@ -581,94 +837,79 @@ local ISLAND_TINTS: { [string]: Color3 } = {
 	CelestialSpire = Color3.fromRGB(200, 160, 255),
 }
 for _, island in Config.Islands do
-	local marker = create("Frame", {
+	local marker: Frame = create("Frame", {
 		Name = island.Id,
 		BackgroundColor3 = ISLAND_TINTS[island.Id] or Colors.Info,
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.82),
-		Size = UDim2.fromOffset(8, 8),
-		ZIndex = 4,
+		Position = UDim2.fromScale(0.5, 0.8),
+		Size = UDim2.fromOffset(5, 5),
+		ZIndex = 7,
 		Parent = compassTrack,
-	}, { UIUtil.corner(UDim.new(1, 0)), UIUtil.stroke(Colors.Shadow, 0.4) })
+	}, { UIUtil.corner(UDim.new(1, 0)) })
 	table.insert(islandMarkers, { config = island, dot = marker })
 end
 
--- Centre needle
+-- Subtle gold center needle
 create("Frame", {
 	Name = "Needle",
-	BackgroundColor3 = Colors.Stardust,
+	BackgroundColor3 = D.GoldBright,
 	AnchorPoint = Vector2.new(0.5, 0),
 	Position = UDim2.fromScale(0.5, 0),
-	Size = UDim2.fromOffset(2, 7),
-	ZIndex = 5,
+	Size = UDim2.fromOffset(2, 5),
+	ZIndex = 8,
 	Parent = compassFace,
 }, { UIUtil.corner(UDim.new(1, 0)) })
 
-for _, side in { 0, 1 } do
-	create("Frame", {
-		Name = "Fade",
-		BackgroundColor3 = Colors.PanelBottom,
-		BorderSizePixel = 0,
-		AnchorPoint = Vector2.new(side, 0),
-		Position = UDim2.fromScale(side, 0),
-		Size = UDim2.new(0, 56, 1, 0),
-		ZIndex = 6,
-		Parent = compassFace,
-	}, {
-		create("UIGradient", {
-			Transparency = NumberSequence.new(0, 1),
-			Rotation = if side == 0 then 0 else 180,
-		}),
-	})
-end
-
--- Location line under the compass ("Vers Flèche Céleste · 182 m").
--- Opaque pill: world BillboardGuis (e.g. the Wishing Well "Objectif : ...")
--- render behind the HUD and used to show through this line.
-local locationLabel: TextLabel = UIUtil.label({
-	Name = "LocationLabel",
-	Text = "",
-	TextSize = 14,
-	TextColor3 = Colors.InkSoft,
-	TextStrokeColor3 = Colors.Shadow,
-	TextStrokeTransparency = 0.6,
-	TextXAlignment = Enum.TextXAlignment.Center,
-	BackgroundColor3 = Colors.PanelBottom,
-	BackgroundTransparency = 0.12,
-	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0, Theme.EDGE_MARGIN + WEATHER_SIZE.Y + 10 + COMPASS_SIZE.Y + 4),
-	Size = UDim2.fromOffset(COMPASS_SIZE.X, 18),
-	Parent = canvas,
-})
-UIUtil.corner(UDim.new(1, 0)).Parent = locationLabel
-
--- Top-centre stack, fixed order: event bar (WeatherVisuals) > weather card >
--- compass > location line > tutorial strip (TutorialUI). The ScreenGuis share
--- their edges through PlayerGui attributes, in screen pixels.
+-- Top-center stack layout: publishes AstreiaCompassBottom (and AstreiaTopStackBottom when RitualHUD is hidden)
 local function layoutTopStack(animate: boolean)
-	local scale = hudScale.Scale
+	local scale = math.max(hudScale.Scale, 0.01)
 	local inset = GuiService:GetGuiInset().Y
 	local eventBottom = playerGui:GetAttribute("AstreiaEventBarBottom")
-	local top = Theme.EDGE_MARGIN
+	local top = WEATHER_TOP_MARGIN
 	if type(eventBottom) == "number" and eventBottom > 0 then
-		top = math.max(top, (eventBottom - inset) / scale + 8)
+		top = math.max(top, (eventBottom - inset) / scale + 6)
 	end
-	local compassY = top + WEATHER_SIZE.Y + 10
-	local locationY = compassY + COMPASS_SIZE.Y + 4
-	for _, entry in { { weatherWrapper, top }, { compassWrapper, compassY }, { locationLabel, locationY }, { tooltipWrapper, top + WEATHER_SIZE.Y + 72 } } do
+	local compassY = top + WEATHER_H + COMPASS_GAP
+	local compassBottomPx = inset + (compassY + COMPASS_H) * scale
+
+	local entries: { { GuiObject | number } } = {
+		{ weatherWrapper, top },
+		{ compassWrapper, compassY },
+	}
+	for _, entry in ipairs(entries) do
 		local gui = entry[1] :: GuiObject
-		local position = UDim2.new(0.5, 0, 0, entry[2] :: number)
-		if animate then
-			UIUtil.tween(gui, Theme.Motion.Normal, { Position = position })
+		local posY = entry[2] :: number
+		local target = UDim2.new(0.5, centerShiftX, 0, posY)
+		if animate and not Settings.reducedMotion() then
+			UIUtil.tween(gui, Theme.Motion.Normal, { Position = target })
 		else
-			gui.Position = position
+			gui.Position = target
 		end
 	end
-	playerGui:SetAttribute("AstreiaTopStackBottom", inset + (locationY + locationLabel.Size.Y.Offset) * scale)
+
+	playerGui:SetAttribute("AstreiaCompassBottom", compassBottomPx)
+	if playerGui:GetAttribute("AstreiaRitualVisible") ~= true then
+		playerGui:SetAttribute("AstreiaTopStackBottom", compassBottomPx)
+	end
+
+	local stackBottom = playerGui:GetAttribute("AstreiaTopStackBottom")
+	local tooltipY = if type(stackBottom) == "number" and stackBottom > 0
+		then math.round((stackBottom - inset) / scale) + 8
+		else compassY + COMPASS_H + 8
+	tooltipWrapper.Position = UDim2.new(0.5, centerShiftX, 0, tooltipY)
 end
+
 layoutTopStack(false)
 playerGui:GetAttributeChangedSignal("AstreiaEventBarBottom"):Connect(function()
 	layoutTopStack(true)
+end)
+playerGui:GetAttributeChangedSignal("AstreiaTopStackBottom"):Connect(function()
+	local scale = math.max(hudScale.Scale, 0.01)
+	local inset = GuiService:GetGuiInset().Y
+	local stackBottom = playerGui:GetAttribute("AstreiaTopStackBottom")
+	if type(stackBottom) == "number" and stackBottom > 0 then
+		tooltipWrapper.Position = UDim2.new(0.5, centerShiftX, 0, math.round((stackBottom - inset) / scale) + 8)
+	end
 end)
 hudScale:GetPropertyChangedSignal("Scale"):Connect(function()
 	layoutTopStack(false)
@@ -686,7 +927,12 @@ local function bearing(from: Vector3, to: Vector3): number
 	return math.deg(math.atan2(d.X, -d.Z)) % 360
 end
 
-local locationAccumulator = 0
+-- Zone entry tracker -> routes zone changes into the single Toast queue (zero permanent LocationLabel).
+local zoneAccumulator = 0
+local currentZoneId: string? = nil
+local zoneInitialized = false
+local lastZoneToastAt = 0
+
 RunService.RenderStepped:Connect(function(dt: number)
 	local camera = Workspace.CurrentCamera
 	if not camera then
@@ -695,207 +941,337 @@ RunService.RenderStepped:Connect(function(dt: number)
 	local look = camera.CFrame.LookVector
 	local heading = math.deg(math.atan2(look.X, -look.Z)) % 360
 
-	for _, entry in ticks do
-		local delta = wrapDelta(entry.angle - heading)
-		entry.gui.Visible = math.abs(delta) <= COMPASS_SPAN / 2
-		entry.gui.Position = UDim2.fromScale(0.5 + delta / COMPASS_SPAN, 0.5)
+	if compassWrapper.Visible then
+		for _, entry in ipairs(ticks) do
+			local delta = wrapDelta(entry.angle - heading)
+			local absDelta = math.abs(delta)
+			local onStrip = absDelta <= COMPASS_SPAN / 2
+			entry.gui.Visible = onStrip
+			if onStrip then
+				entry.gui.Position = UDim2.fromScale(0.5 + delta / COMPASS_SPAN, 0.5)
+				local edgeFade = math.clamp((absDelta - 60) / 30, 0, 1)
+				local alpha = entry.baseAlpha + (1 - entry.baseAlpha) * edgeFade
+				if entry.isText then
+					(entry.gui :: TextLabel).TextTransparency = alpha
+				else
+					entry.gui.BackgroundTransparency = alpha
+				end
+			end
+		end
 	end
 
 	local character = localPlayer.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local origin = if root then root.Position else camera.CFrame.Position
 
-	for _, marker in islandMarkers do
-		local delta = wrapDelta(bearing(origin, marker.config.Center) - heading)
-		local flat = Vector3.new(marker.config.Center.X - origin.X, 0, marker.config.Center.Z - origin.Z)
-		local inside = flat.Magnitude <= marker.config.Radius
-		marker.dot.Visible = not inside and math.abs(delta) <= COMPASS_SPAN / 2
-		marker.dot.Position = UDim2.fromScale(0.5 + delta / COMPASS_SPAN, 0.82)
-	end
-
-	-- Text line only needs ~4 Hz.
-	locationAccumulator += dt
-	if locationAccumulator < 0.25 then
-		return
-	end
-	locationAccumulator = 0
-
-	local nearest: Types.IslandConfig? = nil
-	local nearestDistance = math.huge
-	for _, island in Config.Islands do
-		local flat = Vector3.new(island.Center.X - origin.X, 0, island.Center.Z - origin.Z)
-		local edgeDistance = flat.Magnitude - island.Radius
-		if edgeDistance < nearestDistance then
-			nearestDistance = edgeDistance
-			nearest = island
-		end
-	end
-	if nearest then
-		if nearestDistance <= 0 then
-			locationLabel.Text = nearest.DisplayName
-			locationLabel.TextColor3 = ISLAND_TINTS[nearest.Id] or Colors.InkSoft
-		else
-			locationLabel.Text = string.format("Vers %s · %d m", nearest.DisplayName, math.floor(nearestDistance))
-			locationLabel.TextColor3 = Colors.InkSoft
-		end
-	end
-end)
-
--- Weather countdown (4 Hz is plenty).
-task.spawn(function()
-	while screenGui.Parent do
-		local state = currentWeather
-		if state then
-			local remaining = state.EndsAt - ClientState.Now()
-			if remaining > 0 then
-				weatherTimer.Text = UIUtil.formatClock(remaining)
-				weatherTimer.TextColor3 = if remaining <= 10 then Colors.Warning else Colors.InkSoft
-			else
-				weatherTimer.Text = "bientôt…"
-				weatherTimer.TextColor3 = Colors.InkMuted
+	if compassWrapper.Visible then
+		for _, marker in ipairs(islandMarkers) do
+			local delta = wrapDelta(bearing(origin, marker.config.Center) - heading)
+			local absDelta = math.abs(delta)
+			local flat = Vector3.new(marker.config.Center.X - origin.X, 0, marker.config.Center.Z - origin.Z)
+			local inside = flat.Magnitude <= marker.config.Radius
+			local visible = (not inside) and absDelta <= COMPASS_SPAN / 2
+			marker.dot.Visible = visible
+			if visible then
+				marker.dot.Position = UDim2.fromScale(0.5 + delta / COMPASS_SPAN, 0.8)
+				marker.dot.BackgroundTransparency = math.clamp((absDelta - 60) / 30, 0, 1)
 			end
 		end
-		task.wait(0.25)
+	end
+
+	-- Zone detection at 2 Hz with hysteresis so edge-walking never spams toasts.
+	zoneAccumulator += dt
+	if zoneAccumulator < 0.5 then
+		return
+	end
+	zoneAccumulator = 0
+
+	local insideIsland: Types.IslandConfig? = nil
+	for _, island in Config.Islands do
+		local flat = Vector3.new(island.Center.X - origin.X, 0, island.Center.Z - origin.Z)
+		if flat.Magnitude <= island.Radius then
+			insideIsland = island
+			break
+		end
+	end
+
+	if not zoneInitialized then
+		zoneInitialized = true
+		currentZoneId = if insideIsland then insideIsland.Id else nil
+		return
+	end
+
+	if insideIsland then
+		if currentZoneId ~= insideIsland.Id then
+			currentZoneId = insideIsland.Id
+			local nowClock = os.clock()
+			if nowClock - lastZoneToastAt >= 3.0 and (not focusActive) and (not modalOpen) then
+				lastZoneToastAt = nowClock
+				Toast.show("Zone : " .. insideIsland.DisplayName, "Info", 2.6)
+			end
+		end
+	elseif currentZoneId ~= nil then
+		-- Hysteresis: only clear current zone once 10 studs outside its radius.
+		local activeIsland = Config.IslandsById[currentZoneId :: any]
+		if activeIsland then
+			local flat = Vector3.new(activeIsland.Center.X - origin.X, 0, activeIsland.Center.Z - origin.Z)
+			if flat.Magnitude > activeIsland.Radius + 10 then
+				currentZoneId = nil
+			end
+		else
+			currentZoneId = nil
+		end
+	end
+end)
+
+-- Weather countdown tick (2 Hz)
+task.spawn(function()
+	while screenGui.Parent do
+		if currentWeather then
+			formatWeatherPillText()
+		end
+		task.wait(0.5)
 	end
 end)
 
 -- ============================================================================
--- 4. Side menu buttons (right-centre, clear of the mobile jump button)
+-- 4. Right Edge: Single unified vertical Dock (60x426, centered Y = 0.50)
 -- ============================================================================
 
-local SIDE_BUTTON = 76
-local SIDE_GAP = 12
+local DOCK_BTN_SIZE = 46
+local DOCK_GAP = 6
+local DOCK_PAD_Y = 8
+local DOCK_PAD_X = 7
+local DOCK_COUNT = 8
+local DOCK_W = DOCK_BTN_SIZE + DOCK_PAD_X * 2 -- 60
+local DOCK_H = DOCK_BTN_SIZE * DOCK_COUNT + DOCK_GAP * (DOCK_COUNT - 1) + DOCK_PAD_Y * 2 -- 426
+
+local DOCK_COMPACT_BTN_SIZE = 40
+local DOCK_COMPACT_GAP = 4
+local DOCK_COMPACT_PAD_Y = 8
+local DOCK_COMPACT_PAD_X = 6
+local DOCK_COMPACT_W = DOCK_COMPACT_BTN_SIZE + DOCK_COMPACT_PAD_X * 2 -- 52
+local DOCK_COMPACT_H = DOCK_COMPACT_BTN_SIZE * DOCK_COUNT + DOCK_COMPACT_GAP * (DOCK_COUNT - 1) + DOCK_COMPACT_PAD_Y * 2 -- 364
+
+local sideMenuPadding: UIPadding = create("UIPadding", {
+	PaddingTop = UDim.new(0, DOCK_PAD_Y),
+	PaddingBottom = UDim.new(0, DOCK_PAD_Y),
+	PaddingLeft = UDim.new(0, DOCK_PAD_X),
+	PaddingRight = UDim.new(0, DOCK_PAD_X),
+})
+local sideMenuLayout: UIListLayout = create("UIListLayout", {
+	SortOrder = Enum.SortOrder.LayoutOrder,
+	Padding = UDim.new(0, DOCK_GAP),
+	HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	VerticalAlignment = Enum.VerticalAlignment.Center,
+})
 
 local sideMenu: Frame = create("Frame", {
 	Name = "SideMenu",
-	BackgroundTransparency = 1,
+	BackgroundColor3 = NIGHT_BG,
+	BackgroundTransparency = 0.35,
 	AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(1, -Theme.EDGE_MARGIN, 0.42, 0),
-	Size = UDim2.fromOffset(SIDE_BUTTON, SIDE_BUTTON * 7 + SIDE_GAP * 6),
+	Position = UDim2.new(1, -12, 0.5, 0),
+	Size = UDim2.fromOffset(DOCK_W, DOCK_H),
+	ZIndex = 12,
 	Parent = canvas,
 }, {
-	create("UIListLayout", {
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		Padding = UDim.new(0, SIDE_GAP),
-		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	create("UICorner", { CornerRadius = UDim.new(0, 12) }),
+	create("UIStroke", {
+		Color = GOLD_BORDER,
+		Thickness = 1.5,
+		Transparency = 0.22,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 	}),
+	sideMenuPadding,
+	sideMenuLayout,
 })
 
 type SideButton = {
 	button: TextButton,
-	caption: TextLabel,
+	tooltipText: TextLabel,
 	stroke: UIStroke,
 	badge: TextLabel,
 	icon: ImageLabel,
+	defaultStrokeColor: Color3?,
+	defaultStrokeTrans: number,
 }
+local dockButtons: { SideButton } = {}
 
 local function makeSideButton(name: string, caption: string, order: number, key: string?, iconKey: string): SideButton
 	local button: TextButton = create("TextButton", {
 		Name = name,
-		BackgroundTransparency = 1,
+		BackgroundColor3 = NIGHT_BG,
+		BackgroundTransparency = 0.32,
 		Text = "",
 		AutoButtonColor = false,
-		Size = UDim2.fromOffset(SIDE_BUTTON, SIDE_BUTTON),
+		Size = UDim2.fromOffset(DOCK_BTN_SIZE, DOCK_BTN_SIZE),
 		LayoutOrder = order,
+		ZIndex = 13,
 		Parent = sideMenu,
+	}, {
+		create("UICorner", { CornerRadius = UDim.new(1, 0) }),
 	})
 
-	local _, face = UIUtil.glassPanel({
-		Size = UDim2.fromScale(1, 1),
+	local stroke: UIStroke = create("UIStroke", {
+		Name = "Ring",
+		Color = GOLD_BORDER,
+		Thickness = 1.25,
+		Transparency = 0.45,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 		Parent = button,
 	})
-	local stroke = face:FindFirstChildOfClass("UIStroke") :: UIStroke
 
-	-- The inventory and index badges sit above a shorter icon slot.
-	local hasBadge = iconKey == "Bag" or iconKey == "Codex"
-	local iconSize = if hasBadge then 40 else 44
-	local icon = Icons.new(face, iconKey, {
+	local icon = Icons.new(button, iconKey, {
 		Name = "Icon",
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 0, 54),
-		Size = UDim2.fromOffset(iconSize, iconSize),
-		ZIndex = 3,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(28, 28),
+		ZIndex = 14,
 	})
 
-	local captionLabel: TextLabel = UIUtil.label({
-		Name = "Caption",
-		Text = caption,
-		FontFace = Theme.Fonts.BodyBold,
-		TextSize = 13,
-		TextColor3 = Colors.InkSoft,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -6),
-		Size = UDim2.new(1, -6, 0, 16),
-		ZIndex = 3,
-		Parent = face,
-	})
-
+	-- Compact badge (used for Inventory count & Index count)
 	local badge: TextLabel = create("TextLabel", {
 		Name = "Badge",
-		BackgroundColor3 = Colors.Panel,
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, 8, 0, -8),
+		BackgroundColor3 = NIGHT_BG,
+		BackgroundTransparency = 0.1,
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, 3),
 		AutomaticSize = Enum.AutomaticSize.X,
-		Size = UDim2.fromOffset(0, 22),
-		FontFace = Theme.Fonts.BodyBold,
+		Size = UDim2.fromOffset(0, 15),
+		FontFace = DSF.BodyBold,
 		Text = "",
-		TextColor3 = Colors.Ink,
-		TextSize = 13,
+		TextColor3 = IVORY_TEXT,
+		TextSize = 9,
 		Visible = false,
-		ZIndex = 8,
+		ZIndex = 16,
 		Parent = button,
-	}, { UIUtil.corner(UDim.new(1, 0)), UIUtil.stroke(Colors.Stroke, 0.2), UIUtil.padding(0, 7) })
+	}, {
+		create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+		create("UIStroke", { Color = GOLD_BORDER, Thickness = 1, Transparency = 0.35 }),
+		create("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4) }),
+	})
 
-	if key then
-		keyChip(button, key, UDim2.new(0, 2, 0, 2))
+	-- Discreet key chip on desktop only
+	if key and not isTouchOnly then
+		create("TextLabel", {
+			Name = "KeyChip",
+			BackgroundColor3 = NIGHT_BG,
+			BackgroundTransparency = 0.12,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0, 3, 0, 3),
+			Size = UDim2.fromOffset(15, 15),
+			FontFace = DSF.BodyBold,
+			Text = key,
+			TextColor3 = D.Secondary,
+			TextSize = 9,
+			ZIndex = 16,
+			Parent = button,
+		}, {
+			create("UICorner", { CornerRadius = UDim.new(0, 4) }),
+			create("UIStroke", { Color = GOLD_BORDER, Thickness = 1, Transparency = 0.5 }),
+		})
 	end
 
-	return { button = button, caption = captionLabel, stroke = stroke, badge = badge, icon = icon }
+	-- Hover label sliding out neatly to the left of the circular button
+	local tooltipLabelText = if key and not isTouchOnly then string.format("%s (%s)", caption, key) else caption
+	local tipPill: TextLabel = create("TextLabel", {
+		Name = "DockTip",
+		BackgroundColor3 = NIGHT_BG,
+		BackgroundTransparency = 0.1,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(0, -10, 0.5, 0),
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 24),
+		FontFace = DSF.BodyBold,
+		Text = tooltipLabelText,
+		TextColor3 = IVORY_TEXT,
+		TextSize = 11,
+		Visible = false,
+		ZIndex = 20,
+		Parent = button,
+	}, {
+		create("UICorner", { CornerRadius = UDim.new(0, 6) }),
+		create("UIStroke", { Color = GOLD_BORDER, Thickness = 1.2, Transparency = 0.2 }),
+		create("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }),
+	})
+
+	button.MouseEnter:Connect(function()
+		if not isTouchOnly then
+			tipPill.Visible = true
+		end
+	end)
+	button.MouseLeave:Connect(function()
+		tipPill.Visible = false
+	end)
+
+	local entry: SideButton = {
+		button = button,
+		tooltipText = tipPill,
+		stroke = stroke,
+		badge = badge,
+		icon = icon,
+		defaultStrokeColor = nil,
+		defaultStrokeTrans = 0.45,
+	}
+	table.insert(dockButtons, entry)
+	return entry
 end
+
+local robuxButton = makeSideButton("RobuxButton", "Boutique", 0, nil, "Shop")
+robuxButton.defaultStrokeColor = D.GoldBright
+robuxButton.defaultStrokeTrans = 0.1
+robuxButton.stroke.Color = D.GoldBright
+robuxButton.stroke.Transparency = 0.1
 
 local inventoryButton = makeSideButton("InventoryButton", "Sac", 1, "V", "Bag")
 local indexButton = makeSideButton("IndexButton", "Index", 2, "C", "Codex")
 local gachaButton = makeSideButton("GachaButton", "Vœux", 3, "G", "Wish")
 local shopButton = makeSideButton("ShopButton", "Atelier", 4, "B", "Workshop")
-local rankButton = makeSideButton("RankButton", "Rangs", 5, "L", "Ranks")
-local musicButton = makeSideButton("MusicButton", "Musique", 6, "M", "Music")
-local robuxButton = makeSideButton("RobuxButton", "Boutique", 0, nil, "Shop")
-robuxButton.stroke.Color = Colors.Stardust
+local forgeButton = makeSideButton("ForgeButton", "Forge", 5, "F", "WishOrb")
+local rankButton = makeSideButton("RankButton", "Rangs", 6, "L", "Ranks")
+local musicButton = makeSideButton("MusicButton", "Musique", 7, "M", "Music")
 
 local function setButtonActive(entry: SideButton, active: boolean)
+	local idleColor = entry.defaultStrokeColor or GOLD_BORDER
+	local idleTrans = entry.defaultStrokeTrans
 	UIUtil.tween(entry.stroke, Theme.Motion.Normal, {
-		Color = if active then Colors.Stardust else Colors.Stroke,
-		Transparency = if active then 0 else 0.35,
+		Color = if active then D.GoldBright else idleColor,
+		Transparency = if active then 0 else idleTrans,
+		Thickness = if active then 2 else 1.25,
 	})
 end
 
 UIUtil.bindButton(inventoryButton.button, function()
-	UIBus.TogglePanel:Fire("Inventory")
+	toggleMenuPanel("Inventory")
 end)
 UIUtil.bindButton(indexButton.button, function()
-	UIBus.TogglePanel:Fire("Index")
+	toggleMenuPanel("Index")
 end)
 UIUtil.bindButton(gachaButton.button, function()
-	UIBus.TogglePanel:Fire("Gacha")
+	toggleMenuPanel("Gacha")
 end)
 UIUtil.bindButton(shopButton.button, function()
-	UIBus.TogglePanel:Fire("Shop")
+	toggleMenuPanel("Shop")
+end)
+UIUtil.bindButton(forgeButton.button, function()
+	toggleMenuPanel("Forge")
 end)
 UIUtil.bindButton(rankButton.button, function()
-	UIBus.TogglePanel:Fire("Leaderboards")
+	toggleMenuPanel("Leaderboards")
 end)
 UIUtil.bindButton(robuxButton.button, function()
-	UIBus.TogglePanel:Fire("RobuxShop")
+	toggleMenuPanel("RobuxShop")
 end)
 UIUtil.bindButton(musicButton.button, function()
 	Audio.ToggleMusicMuted()
 end)
 
 local function setMusicMuted(muted: boolean)
-	musicButton.caption.Text = if muted then "Son coupé" else "Musique"
-	if not UIBus.IsFocused() then
-		musicButton.icon.ImageTransparency = if muted then 0.45 else 0
+	local suffix = if isTouchOnly then "" else " (M)"
+	musicButton.tooltipText.Text = (if muted then "Son coupé" else "Musique") .. suffix
+	if not focusActive then
+		musicButton.icon.ImageTransparency = if muted then 0.5 else 0
 	end
 end
 setMusicMuted(Audio.IsMusicMuted())
@@ -905,6 +1281,12 @@ Audio.MusicMutedChanged:Connect(function(muted: boolean)
 end)
 
 UIBus.PanelStateChanged:Connect(function(panel: UIBus.PanelName, isOpen: boolean)
+	if isOpen then
+		activePanel = panel
+	elseif activePanel == panel then
+		activePanel = nil
+	end
+
 	if panel == "Inventory" then
 		setButtonActive(inventoryButton, isOpen)
 	elseif panel == "Index" then
@@ -913,6 +1295,8 @@ UIBus.PanelStateChanged:Connect(function(panel: UIBus.PanelName, isOpen: boolean
 		setButtonActive(gachaButton, isOpen)
 	elseif panel == "Shop" then
 		setButtonActive(shopButton, isOpen)
+	elseif panel == "Forge" then
+		setButtonActive(forgeButton, isOpen)
 	elseif panel == "Leaderboards" then
 		setButtonActive(rankButton, isOpen)
 	elseif panel == "RobuxShop" then
@@ -925,20 +1309,31 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 	if gameProcessed or UserInputService:GetFocusedTextBox() then
 		return
 	end
+	if input.KeyCode == Enum.KeyCode.M then
+		Audio.ToggleMusicMuted()
+		return
+	end
+	if UIBus.IsFocused() then
+		return
+	end
 	if input.KeyCode == Enum.KeyCode.V then
 		Audio.PlayUI("Click")
-		UIBus.TogglePanel:Fire("Inventory")
+		toggleMenuPanel("Inventory")
 	elseif input.KeyCode == Enum.KeyCode.C then
 		Audio.PlayUI("Click")
-		UIBus.TogglePanel:Fire("Index")
+		toggleMenuPanel("Index")
 	elseif input.KeyCode == Enum.KeyCode.G then
 		Audio.PlayUI("Click")
-		UIBus.TogglePanel:Fire("Gacha")
+		toggleMenuPanel("Gacha")
 	elseif input.KeyCode == Enum.KeyCode.B then
 		Audio.PlayUI("Click")
-		UIBus.TogglePanel:Fire("Shop")
-	elseif input.KeyCode == Enum.KeyCode.M then
-		Audio.ToggleMusicMuted()
+		toggleMenuPanel("Shop")
+	elseif input.KeyCode == Enum.KeyCode.F then
+		Audio.PlayUI("Click")
+		toggleMenuPanel("Forge")
+	elseif input.KeyCode == Enum.KeyCode.L then
+		Audio.PlayUI("Click")
+		toggleMenuPanel("Leaderboards")
 	end
 end)
 
@@ -961,36 +1356,36 @@ end
 
 local function bumpBadge(badge: TextLabel)
 	local s = badge:FindFirstChildOfClass("UIScale") or create("UIScale", { Parent = badge })
-	s.Scale = 1.35
+	s.Scale = 1.3
 	UIUtil.tween(s, Theme.Motion.Pop, { Scale = 1 })
 end
 
 local function applyProfile(profile: Types.PlayerProfile, reason: string)
 	setStardust(profile.Stardust, reason ~= "Initial")
 
-	-- Inventory fill: x/200, turns warm when nearly full.
 	local count = #(profile.StarInventory or {})
 	local max = ClientState.GetMaxInventory()
 	local badge = inventoryButton.badge
 	local previousText = badge.Text
 	badge.Visible = true
 	badge.Text = string.format("%d/%d", count, max)
-	local ratio = count / max
-	badge.TextColor3 = if ratio >= 1 then Colors.Danger elseif ratio >= 0.9 then Colors.Warning else Colors.Ink
+	local ratio = count / math.max(1, max)
+	badge.TextColor3 = if ratio >= 1 then Colors.Danger elseif ratio >= 0.9 then Colors.Warning else IVORY_TEXT
 	if previousText ~= "" and previousText ~= badge.Text and reason ~= "Initial" then
 		bumpBadge(badge)
 	end
 
-	-- Constellation index: discovered auras / total.
 	local discovered = countKeys(profile.UnlockedAuras)
 	indexButton.badge.Visible = true
 	indexButton.badge.Text = string.format("%d/%d", discovered, TOTAL_STARS)
-	indexButton.badge.TextColor3 = if discovered >= TOTAL_STARS then Colors.Stardust else Colors.Ink
+	indexButton.badge.TextColor3 = if discovered >= TOTAL_STARS then D.GoldBright else IVORY_TEXT
 	if lastDiscovered and discovered > lastDiscovered then
 		bumpBadge(indexButton.badge)
 		setButtonActive(indexButton, true)
 		task.delay(1.2, function()
-			setButtonActive(indexButton, false)
+			if activePanel ~= "Index" then
+				setButtonActive(indexButton, false)
+			end
 		end)
 	end
 	lastDiscovered = discovered
@@ -1001,15 +1396,15 @@ ClientState.ProfileChanged:Connect(applyProfile)
 ClientState.HydrationFailed:Connect(function(what: string, errorCode: string)
 	if what == "Profile" then
 		stardustAmount.Text = "Hors ligne"
-		stardustAmount.TextColor3 = Colors.InkMuted
+		stardustAmount.TextColor3 = D.Muted
 	else
-		weatherName.Text = "Ciel voilé"
+		weatherLine.Text = "CIEL VOILÉ"
 	end
 	Toast.fromError({ ok = false, errorCode = errorCode })
 end)
 
 -- ============================================================================
--- 6. Global rare discoveries (contract C4): toast + chime
+-- 6. Global rare discoveries (fallback for V1 servers without GlobalAnnouncement)
 -- ============================================================================
 
 Remotes.GetEvent("RareDiscoveryAnnounced").OnClientEvent:Connect(function(payload: Types.RareDiscoveryPayload)
@@ -1028,71 +1423,166 @@ Remotes.GetEvent("RareDiscoveryAnnounced").OnClientEvent:Connect(function(payloa
 	local name = star.DisplayName .. (if mutation then " " .. mutation.DisplayName else "")
 	local rarityName = if rarity then rarity.DisplayName else payload.rarity
 
-	-- V2 servers announce these through GlobalAnnouncement (HUDEffects banner);
-	-- only toast if that remote does not exist (V1 server).
-	if not ReplicatedStorage:WaitForChild("Remotes"):FindFirstChild("GlobalAnnouncement") then
+	local remotesFolder = ReplicatedStorage:FindFirstChild("Remotes")
+	if not (remotesFolder and remotesFolder:FindFirstChild("GlobalAnnouncement")) then
 		Audio.PlayStinger("RareDiscovery")
-		Toast.show(string.format("%s %s %s (%s) !", who, verb, name, rarityName), "Rare", 5)
+		Toast.show(string.format("%s %s %s (%s) !", who, verb, name, rarityName), "Rare", 4.5)
 	end
 end)
 
 -- ============================================================================
--- 7. Focus mode: dim secondary widgets during minigame / gacha reveal
+-- 7. Focus mode & Modal Respiration
 -- ============================================================================
 
-local function setGroupVisible(root: Instance, visible: boolean)
-	local target = if visible then 0 else 1
-	for _, d in root:GetDescendants() do
-		if d:IsA("TextLabel") or d:IsA("TextButton") then
-			UIUtil.tween(d, Theme.Motion.Normal, { TextTransparency = target })
-		elseif d:IsA("ImageLabel") then
-			local transparency = if visible and d == musicButton.icon and Audio.IsMusicMuted() then 0.45 else target
-			UIUtil.tween(d, Theme.Motion.Normal, { ImageTransparency = transparency })
-		end
+local function refreshVisibility()
+	local showSecondary = (not focusActive) and (not modalOpen)
+	weatherWrapper.Visible = showSecondary
+	compassWrapper.Visible = showSecondary
+	if trackedSettingsButton and trackedSettingsButton.Parent then
+		trackedSettingsButton.Visible = showSecondary
 	end
-	if root:IsA("GuiObject") then
-		task.delay(if visible then 0 else 0.25, function()
-			(root :: GuiObject).Visible = visible or not UIBus.IsFocused()
-		end)
-		if visible then
-			root.Visible = true
-		end
+	if not showSecondary then
+		setTooltipVisible(false)
 	end
+	-- Keep Right Dock visible & clickable during modals, hidden only in full Focus mode.
+	sideMenu.Visible = not focusActive
+	stardustWrapper.Visible = not focusActive
 end
 
-UIBus.FocusModeChanged:Connect(function(focused: boolean)
-	codesButton.Visible = not focused
-	setGroupVisible(sideMenu, not focused)
-	setGroupVisible(compassWrapper, not focused)
-	setGroupVisible(locationLabel, not focused)
-	setTooltipVisible(false)
+table.insert(modalListeners, function()
+	refreshVisibility()
 end)
+
+UIBus.FocusModeChanged:Connect(function(focused: boolean)
+	focusActive = focused
+	refreshVisibility()
+end)
+
+refreshVisibility()
+
+-- ============================================================================
+-- 8. Responsive Layout (Mobile / Tablet: ViewportSize.X < 900)
+-- ============================================================================
+
+local function applyResponsiveLayout()
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	local compact = viewport.X < COMPACT_BREAKPOINT
+	isCompact = compact
+
+	local scale = math.max(hudScale.Scale, 0.01)
+	local virtualW = viewport.X / scale
+
+	-- Right Dock: lift anchor to Y = 0.42 and tighten to 52x364 (40x40 buttons, gap 4)
+	-- so bottom stays strictly above the tactile Jump button and top stays clear of TopBar.
+	local btnSize = if compact then DOCK_COMPACT_BTN_SIZE else DOCK_BTN_SIZE
+	local iconSize = if compact then 24 else 28
+	local gap = if compact then DOCK_COMPACT_GAP else DOCK_GAP
+	local padX = if compact then DOCK_COMPACT_PAD_X else DOCK_PAD_X
+	local padY = if compact then DOCK_COMPACT_PAD_Y else DOCK_PAD_Y
+	local dockW = if compact then DOCK_COMPACT_W else DOCK_W
+	local dockH = if compact then DOCK_COMPACT_H else DOCK_H
+	local dockMarginRight = if compact then 8 else 12
+
+	sideMenu.Size = UDim2.fromOffset(dockW, dockH)
+	sideMenu.Position = UDim2.new(1, -dockMarginRight, if compact then 0.42 else 0.5, 0)
+	sideMenuPadding.PaddingTop = UDim.new(0, padY)
+	sideMenuPadding.PaddingBottom = UDim.new(0, padY)
+	sideMenuPadding.PaddingLeft = UDim.new(0, padX)
+	sideMenuPadding.PaddingRight = UDim.new(0, padX)
+	sideMenuLayout.Padding = UDim.new(0, gap)
+
+	for _, entry in ipairs(dockButtons) do
+		entry.button.Size = UDim2.fromOffset(btnSize, btnSize)
+		entry.icon.Size = UDim2.fromOffset(iconSize, iconSize)
+	end
+
+	-- Top-Center Weather pill + Compass: never touch top-left Stardust (+ Settings) or right Dock.
+	local leftSafeEdge = Theme.EDGE_MARGIN + STARDUST_W + 6 + 34 + 12 -- 256 px
+	local rightSafeEdge = dockW + dockMarginRight + 12
+	local availSpan = math.max(180, math.floor(virtualW - leftSafeEdge - rightSafeEdge))
+	local centeredSafeW = math.floor(math.min(virtualW - 2 * leftSafeEdge, virtualW - 2 * rightSafeEdge))
+
+	if compact then
+		local maxCap = math.min(300, availSpan)
+		weatherMaxW = math.clamp(if centeredSafeW >= 180 then centeredSafeW else maxCap, 170, 300)
+		weatherMinW = math.min(170, weatherMaxW)
+		local compassW = math.clamp(if centeredSafeW >= 180 then centeredSafeW else maxCap, 170, 280)
+		compassWrapper.Size = UDim2.fromOffset(compassW, COMPASS_H)
+		weatherPadding.PaddingLeft = UDim.new(0, 10)
+		weatherPadding.PaddingRight = UDim.new(0, 10)
+		weatherLine.TextSize = 11
+		weatherOrb.Size = UDim2.fromOffset(18, 18)
+	else
+		weatherMaxW = math.clamp(if centeredSafeW >= 230 then centeredSafeW else availSpan, 230, 540)
+		weatherMinW = 230
+		local compassW = math.clamp(if centeredSafeW >= 240 then centeredSafeW else availSpan, 240, COMPASS_W)
+		compassWrapper.Size = UDim2.fromOffset(compassW, COMPASS_H)
+		weatherPadding.PaddingLeft = UDim.new(0, 14)
+		weatherPadding.PaddingRight = UDim.new(0, 14)
+		weatherLine.TextSize = 12
+		weatherOrb.Size = UDim2.fromOffset(22, 22)
+	end
+
+	-- Shift center slightly into the safe corridor only if the centered pill would ever touch Stardust.
+	if centeredSafeW < weatherMaxW then
+		local safeMidX = leftSafeEdge + (virtualW - leftSafeEdge - rightSafeEdge) * 0.5
+		centerShiftX = math.round(safeMidX - virtualW * 0.5)
+	else
+		centerShiftX = 0
+	end
+
+	weatherSizeConstraint.MinSize = Vector2.new(weatherMinW, WEATHER_H)
+	weatherSizeConstraint.MaxSize = Vector2.new(weatherMaxW, WEATHER_H)
+	weatherLineConstraint.MaxSize = Vector2.new(math.max(110, weatherMaxW - 44), WEATHER_H)
+
+	formatWeatherPillText()
+	layoutTopStack(false)
+	task.defer(syncWeatherWrapperWidth)
+end
+
+do
+	local viewportConn: RBXScriptConnection? = nil
+	local function bindCameraViewport()
+		if viewportConn then
+			viewportConn:Disconnect()
+			viewportConn = nil
+		end
+		local camera = Workspace.CurrentCamera
+		if camera then
+			viewportConn = camera:GetPropertyChangedSignal("ViewportSize"):Connect(applyResponsiveLayout)
+		end
+		applyResponsiveLayout()
+	end
+	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCameraViewport)
+	hudScale:GetPropertyChangedSignal("Scale"):Connect(applyResponsiveLayout)
+	bindCameraViewport()
+end
 
 -- ============================================================================
 -- Boot
 -- ============================================================================
 
--- Intro: widgets drift in from their edges.
 do
-	local intro = {
-		{ stardustWrapper, UDim2.fromOffset(-12, 0) },
-		{ weatherWrapper, UDim2.fromOffset(0, -12) },
-		{ compassWrapper, UDim2.fromOffset(0, -12) },
-		{ sideMenu, UDim2.fromOffset(12, 0) },
+	local intro: { { GuiObject | UDim2 } } = {
+		{ stardustWrapper, UDim2.fromOffset(-10, 0) },
+		{ weatherWrapper, UDim2.fromOffset(0, -10) },
+		{ compassWrapper, UDim2.fromOffset(0, -10) },
+		{ sideMenu, UDim2.fromOffset(10, 0) },
 	}
-	for i, entry in intro do
-		local gui = entry[1] :: GuiObject
-		local target = gui.Position
-		gui.Position = target + (entry[2] :: UDim2)
-		task.delay(0.08 * i, function()
-			UIUtil.tween(gui, TweenInfo.new(0.7, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = target })
-		end)
+	if not Settings.reducedMotion() then
+		for i, entry in ipairs(intro) do
+			local gui = entry[1] :: GuiObject
+			local target = gui.Position
+			gui.Position = target + (entry[2] :: UDim2)
+			task.delay(0.06 * i, function()
+				UIUtil.tween(gui, TweenInfo.new(0.55, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = target })
+			end)
+		end
+		task.delay(0.06 * #intro + 0.6, layoutTopStack, true)
 	end
-	-- The intro tweens to the boot-time slots; re-apply in case the event bar moved them meanwhile.
-	task.delay(0.08 * #intro + 0.75, layoutTopStack, true)
 end
 
--- Hydrate from whatever ClientState already knows, then start it (idempotent).
 local existingProfile = ClientState.GetProfile()
 if existingProfile then
 	applyProfile(existingProfile, "Initial")

@@ -253,7 +253,7 @@ local function refreshBoardDisplay()
 				card.BarFill.Size = UDim2.fromScale(ratio, 1)
 
 				if isDone then
-					card.StatusLabel.Text = "✓ Accompli"
+					card.StatusLabel.Text = "Accompli"
 					card.StatusLabel.TextColor3 = ACCENT_GOLD_COLOR
 					card.BarFill.BackgroundColor3 = ACCENT_GOLD_COLOR
 					card.Frame.BackgroundColor3 = UI_CARD_DONE_BG

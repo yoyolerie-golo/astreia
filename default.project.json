@@ -112,6 +112,9 @@
         "GetRitualState": {
           "$className": "RemoteFunction"
         },
+        "RequestAfkTeleport": {
+          "$className": "RemoteFunction"
+        },
         "ProfileUpdated": {
           "$className": "RemoteEvent"
         },
@@ -173,6 +176,15 @@
           "$className": "RemoteEvent"
         },
         "BadgeUnlocked": {
+          "$className": "RemoteEvent"
+        },
+        "RequestMarkIntroSeen": {
+          "$className": "RemoteEvent"
+        },
+        "RequestSetEmote": {
+          "$className": "RemoteEvent"
+        },
+        "PlayerEmoteChanged": {
           "$className": "RemoteEvent"
         }
       }

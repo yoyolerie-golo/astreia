@@ -30,6 +30,7 @@
 	plus the server placeholder models of the same names).
 ]]
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -66,11 +67,11 @@ local C = {
 	StoneWarm = Color3.fromRGB(196, 182, 170),
 	Brass = Color3.fromRGB(214, 168, 96),
 	Wood = Color3.fromRGB(110, 78, 66),
-	AuroraTeal = Color3.fromRGB(88, 232, 214),
-	NebulaViolet = Color3.fromRGB(170, 120, 255),
-	WarmGold = Color3.fromRGB(255, 200, 120),
-	RosePink = Color3.fromRGB(255, 140, 200),
-	IceBlue = Color3.fromRGB(150, 210, 255),
+	AuroraTeal = Color3.fromRGB(118, 202, 196),
+	NebulaViolet = Color3.fromRGB(164, 134, 214),
+	WarmGold = Color3.fromRGB(224, 184, 128),
+	RosePink = Color3.fromRGB(214, 146, 182),
+	IceBlue = Color3.fromRGB(152, 192, 224),
 }
 
 local ISLAND_THEME = {
@@ -83,7 +84,7 @@ local ISLAND_THEME = {
 	},
 	WhisperingAtoll = {
 		grass = Color3.fromRGB(46, 100, 110),
-		flowers = { C.AuroraTeal, C.IceBlue, Color3.fromRGB(180, 255, 230) },
+		flowers = { C.AuroraTeal, C.IceBlue, Color3.fromRGB(164, 214, 202) },
 		crystal = C.AuroraTeal,
 		treeLeaves = { Color3.fromRGB(70, 160, 160), Color3.fromRGB(110, 190, 210) },
 		trees = 6,
@@ -128,14 +129,23 @@ local function solid(className: string, props: Props): any
 	return make(className, props)
 end
 
--- Decoration: invisible to raycasts, never blocks spawns.
+-- Decoration: invisible to raycasts, touch events, and shadows; never blocks spawns.
 local function decor(className: string, props: Props): any
 	if props.CanCollide == nil then
 		props.CanCollide = false
 	end
 	props.CanQuery = false
 	props.CanTouch = false
+	if props.CastShadow == nil then
+		props.CastShadow = false
+	end
 	return make(className, props)
+end
+
+local function setPersistent(m: Model)
+	pcall(function()
+		m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 end
 
 -- Vertical disc (Cylinder axis is X): top surface at topY.
@@ -144,7 +154,7 @@ local function discCFrame(center: Vector3, topY: number, height: number): CFrame
 end
 
 local function light(parent: Instance, color: Color3, range: number, brightness: number)
-	make("PointLight", { Color = color, Range = range, Brightness = brightness, Shadows = false, Parent = parent })
+	make("PointLight", { Color = color, Range = range, Brightness = math.min(brightness, 2.2), Shadows = false, Parent = parent })
 end
 
 local function model(name: string, parent: Instance): Model
@@ -189,6 +199,7 @@ local function reservedFor(island: any): { Reserved }
 		table.insert(list, { position = island.Center + Vector3.new(-22, 0, 28), radius = 10 }) -- quest board
 		table.insert(list, { position = island.Center + Vector3.new(22, 0, 28), radius = 10 }) -- leaderboard
 		table.insert(list, { position = island.Center + Vector3.new(0, 0, 42), radius = 8 }) -- spawn
+		table.insert(list, { position = island.Center + Vector3.new(0, 0, 24), radius = 8 }) -- wishing well (server)
 		table.insert(list, { position = island.Center + Vector3.new(-28, 0, -4), radius = 10 }) -- daily reward shrine (server)
 		table.insert(list, { position = island.Center + Vector3.new(28, 0, -4), radius = 10 }) -- sanctuary campfire (server)
 		table.insert(list, { position = island.Center, radius = 26 }) -- observatory plaza
@@ -330,6 +341,7 @@ local function buildIslandBase(island: any, theme: any, parent: Model, rng: Rand
 			Name = "HangingCrystal",
 			Material = Enum.Material.Neon,
 			Color = theme.crystal,
+			Transparency = 0.24,
 			Size = Vector3.new(0.9, len, 0.9),
 			CFrame = CFrame.new(p.X, depth - len / 2, p.Z) * CFrame.Angles(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0, 3), rng:NextNumber(-0.3, 0.3)),
 			Parent = underside,
@@ -484,6 +496,7 @@ local function starTree(parent: Instance, pos: Vector3, theme: any, rng: Random)
 			Shape = Enum.PartType.Ball,
 			Material = Enum.Material.Neon,
 			Color = theme.crystal,
+			Transparency = 0.26,
 			Size = Vector3.one * 0.7,
 			CFrame = CFrame.new(fruitPos),
 			Parent = tree,
@@ -704,6 +717,7 @@ local function lanternPost(parent: Instance, pos: Vector3, color: Color3)
 		Shape = Enum.PartType.Ball,
 		Material = Enum.Material.Neon,
 		Color = color,
+		Transparency = 0.22,
 		Size = Vector3.one * 0.9,
 		CFrame = CFrame.new(pos + Vector3.new(1.2, 4.3, 0)),
 		Parent = parent,
@@ -723,6 +737,7 @@ end
 
 local function buildObservatory(island: any, parent: Model, rng: Random)
 	local obs = model("Observatory", parent)
+	setPersistent(obs)
 	local c = island.Center
 	local top = c.Y
 
@@ -764,6 +779,7 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 
 	-- ---------------- Gacha altar (centre) ----------------
 	local altar = model("GachaAltar", obs)
+	setPersistent(altar)
 	altar:SetAttribute("AstreiaRole", "GachaAltar")
 	solid("Part", {
 		Name = "AltarBase",
@@ -791,6 +807,7 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 			Name = "CrystalTop",
 			Material = Enum.Material.Neon,
 			Color = C.WarmGold,
+			Transparency = 0.22,
 			Size = Vector3.new(1.6, 3.2, 1.6),
 			CFrame = CFrame.new(crystalCenter + Vector3.new(0, 1.6, 0)) * CFrame.Angles(0, yaw, 0) * CFrame.new(-0.8, 0, 0.8),
 			Parent = altar,
@@ -799,6 +816,7 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 			Name = "CrystalBottom",
 			Material = Enum.Material.Neon,
 			Color = C.RosePink:Lerp(C.WarmGold, 0.5),
+			Transparency = 0.24,
 			Size = Vector3.new(1.6, 3.2, 1.6),
 			CFrame = CFrame.new(crystalCenter - Vector3.new(0, 1.6, 0))
 				* CFrame.Angles(math.rad(180), yaw, 0)
@@ -811,11 +829,30 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 		Shape = Enum.PartType.Ball,
 		Material = Enum.Material.Neon,
 		Color = C.WarmGold,
+		Transparency = 0.20,
 		Size = Vector3.one * 2.2,
 		CFrame = CFrame.new(crystalCenter),
 		Parent = altar,
 	})
 	light(core, C.WarmGold, 24, 1.3)
+
+	local gachaPromptAnchor = decor("Part", {
+		Name = "GachaPromptAnchor",
+		Transparency = 1,
+		Size = Vector3.new(2, 2, 2),
+		CFrame = CFrame.new(c + Vector3.new(0, top + 5.5, 0)),
+		Parent = altar,
+	})
+	local gachaPrompt = make("ProximityPrompt", {
+		Name = "GachaAltarPrompt",
+		ActionText = "Ouvrir les Vœux",
+		ObjectText = "Autel des Vœux (G)",
+		HoldDuration = 0,
+		MaxActivationDistance = 14,
+		RequiresLineOfSight = false,
+		Parent = gachaPromptAnchor,
+	})
+	CollectionService:AddTag(gachaPrompt, "AstreiaGachaPrompt")
 	make("ParticleEmitter", {
 		Name = "Wishes",
 		Color = ColorSequence.new(C.WarmGold, C.RosePink),
@@ -837,6 +874,7 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 			Name = "OrbitStone",
 			Material = Enum.Material.Neon,
 			Color = if i % 2 == 0 then C.AuroraTeal else C.WarmGold,
+			Transparency = 0.26,
 			Size = Vector3.new(0.5, 0.5, 0.9),
 			CFrame = CFrame.new(crystalCenter + Vector3.new(math.cos(a) * 4.5, math.sin(a * 2) * 0.4, math.sin(a) * 4.5))
 				* CFrame.Angles(0, -a, 0),
@@ -893,6 +931,7 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 			Name = "RuneStrip",
 			Material = Enum.Material.Neon,
 			Color = C.AuroraTeal,
+			Transparency = 0.28,
 			Size = Vector3.new(0.2, height * 0.6, 0.5),
 			CFrame = CFrame.new(pillarPos + Vector3.new(side * -1.55, height * 0.5, 0)),
 			Parent = arch,
@@ -955,36 +994,36 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 	-- ---------------- Stylised telescope (north) ----------------
 	local base = Vector3.new(c.X, top + 1.4, c.Z - 12)
 	-- Imported Blender hero mesh (assets/blender/export/AstreiaTelescope.fbx),
-	-- if the user imported it into ReplicatedStorage.AstreiaMeshes.
-	-- Looked up in ReplicatedStorage.AstreiaMeshes, .AstreiaWorld, or directly
-	-- in ReplicatedStorage (wherever the import was dropped).
-	local heroScope: Instance? = nil
-	for _, container in { ReplicatedStorage:FindFirstChild("AstreiaMeshes"), ReplicatedStorage:FindFirstChild("AstreiaWorld"), ReplicatedStorage } do
-		local found = container and container:FindFirstChild("AstreiaTelescope")
-		if found and found:IsA("Model") then
-			heroScope = found
-			break
+	-- via AssetModels.TryCloneImported (AstreiaAssets / AstreiaMeshes / AstreiaWorld).
+	local importedScope: Model? = nil
+	local assetModelsMod = script.Parent and script.Parent:FindFirstChild("AssetModels")
+	if assetModelsMod and assetModelsMod:IsA("ModuleScript") then
+		local ok, assetModels = pcall(require, assetModelsMod)
+		if ok and assetModels and assetModels.TryCloneImported then
+			local cloneOk, cloned = pcall(assetModels.TryCloneImported, "AstreiaTelescope")
+			if cloneOk and cloned and typeof(cloned) == "Instance" and cloned:IsA("Model") then
+				importedScope = cloned
+			end
 		end
 	end
-	if heroScope and heroScope:IsA("Model") then
-		local clone = (heroScope :: Model):Clone()
-		-- Restore colours/materials lost by the FBX import.
-		local ok, assetModels = pcall(require, script.Parent:FindFirstChild("AssetModels") :: ModuleScript)
-		if ok and assetModels and assetModels.StyleImported then
-			assetModels.StyleImported(clone)
-		end
+	if importedScope then
+		local clone = importedScope
 		clone.Name = "Telescope"
 		clone:SetAttribute("AstreiaBuilt", true)
 		clone:SetAttribute("AstreiaRole", "Telescope")
+		setPersistent(clone)
+		CollectionService:AddTag(clone, "AstreiaTelescope")
 		for _, d in clone:GetDescendants() do
 			if d:IsA("BasePart") then
 				d.Anchored = true
 				d.CanQuery = false
+				d.CanTouch = false
+				d.CastShadow = false
 			end
 		end
 		-- Model pivot = between the tripod feet; optional "YawDegrees" attribute
 		-- on the source model lets you turn it toward the north sky.
-		local yaw = heroScope:GetAttribute("YawDegrees")
+		local yaw = clone:GetAttribute("YawDegrees")
 		clone:PivotTo(CFrame.new(base) * CFrame.Angles(0, math.rad(if type(yaw) == "number" then yaw else 0), 0))
 		clone.Parent = obs
 		-- Lens glow (FBX has no lights)
@@ -998,78 +1037,77 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 		if lens then
 			light(lens, C.AuroraTeal, 12, 1.1)
 		end
-	end
-	local scope = model(if heroScope then "TelescopeProcedural" else "Telescope", obs)
-	scope:SetAttribute("AstreiaRole", "Telescope")
-	-- Tripod
-	for i = 0, 2 do
-		local a = i * math.pi * 2 / 3
-		local foot = base + Vector3.new(math.cos(a) * 3.2, 0, math.sin(a) * 3.2)
-		local head = base + Vector3.new(0, 6, 0)
-		local mid = (foot + head) / 2
-		decor("Part", {
-			Name = "Leg",
-			Material = Enum.Material.Wood,
-			Color = C.Wood,
-			Size = Vector3.new(0.45, (head - foot).Magnitude, 0.45),
-			CFrame = CFrame.lookAt(mid, head) * CFrame.Angles(math.rad(90), 0, 0),
-			CanCollide = true,
+	else
+		local scope = model("Telescope", obs)
+		scope:SetAttribute("AstreiaRole", "Telescope")
+		setPersistent(scope)
+		CollectionService:AddTag(scope, "AstreiaTelescope")
+		-- Tripod
+		for i = 0, 2 do
+			local a = i * math.pi * 2 / 3
+			local foot = base + Vector3.new(math.cos(a) * 3.2, 0, math.sin(a) * 3.2)
+			local head = base + Vector3.new(0, 6, 0)
+			local mid = (foot + head) / 2
+			decor("Part", {
+				Name = "Leg",
+				Material = Enum.Material.Wood,
+				Color = C.Wood,
+				Size = Vector3.new(0.45, (head - foot).Magnitude, 0.45),
+				CFrame = CFrame.lookAt(mid, head) * CFrame.Angles(math.rad(90), 0, 0),
+				CanCollide = true,
+				Parent = scope,
+			})
+		end
+		local mount = decor("Part", {
+			Name = "Mount",
+			Shape = Enum.PartType.Ball,
+			Material = Enum.Material.Metal,
+			Color = C.Brass,
+			Size = Vector3.one * 1.4,
+			CFrame = CFrame.new(base + Vector3.new(0, 6.2, 0)),
 			Parent = scope,
 		})
-	end
-	local mount = decor("Part", {
-		Name = "Mount",
-		Shape = Enum.PartType.Ball,
-		Material = Enum.Material.Metal,
-		Color = C.Brass,
-		Size = Vector3.one * 1.4,
-		CFrame = CFrame.new(base + Vector3.new(0, 6.2, 0)),
-		Parent = scope,
-	})
-	-- Tube pointing up toward the north sky (local +X = objective end)
-	local tubeCF = CFrame.new(mount.Position) * CFrame.Angles(math.rad(38), 0, 0) * CFrame.Angles(0, math.rad(90), 0)
-	local tubeLength = 11
-	decor("Part", {
-		Name = "Tube",
-		Shape = Enum.PartType.Cylinder,
-		Material = Enum.Material.Metal,
-		Color = C.Brass,
-		Size = Vector3.new(tubeLength, 2, 2),
-		CFrame = tubeCF * CFrame.new(tubeLength * 0.25, 0, 0),
-		Parent = scope,
-	})
-	decor("Part", {
-		Name = "TubeBand",
-		Shape = Enum.PartType.Cylinder,
-		Material = Enum.Material.Metal,
-		Color = Color3.fromRGB(90, 70, 120),
-		Size = Vector3.new(0.6, 2.3, 2.3),
-		CFrame = tubeCF * CFrame.new(tubeLength * 0.6, 0, 0),
-		Parent = scope,
-	})
-	decor("Part", {
-		Name = "Eyepiece",
-		Shape = Enum.PartType.Cylinder,
-		Material = Enum.Material.Metal,
-		Color = C.Brass,
-		Size = Vector3.new(2, 0.9, 0.9),
-		CFrame = tubeCF * CFrame.new(-tubeLength * 0.3, 0, 0),
-		Parent = scope,
-	})
-	local lens = decor("Part", {
-		Name = "Lens",
-		Shape = Enum.PartType.Cylinder,
-		Material = Enum.Material.Neon,
-		Color = C.AuroraTeal,
-		Size = Vector3.new(0.3, 2.1, 2.1),
-		CFrame = tubeCF * CFrame.new(tubeLength * 0.75 + 0.1, 0, 0),
-		Parent = scope,
-	})
-	light(lens, C.AuroraTeal, 12, 1.2)
-
-	-- The imported hero mesh replaces the procedural telescope.
-	if heroScope then
-		scope:Destroy()
+		-- Tube pointing up toward the north sky (local +X = objective end)
+		local tubeCF = CFrame.new(mount.Position) * CFrame.Angles(math.rad(38), 0, 0) * CFrame.Angles(0, math.rad(90), 0)
+		local tubeLength = 11
+		decor("Part", {
+			Name = "Tube",
+			Shape = Enum.PartType.Cylinder,
+			Material = Enum.Material.Metal,
+			Color = C.Brass,
+			Size = Vector3.new(tubeLength, 2, 2),
+			CFrame = tubeCF * CFrame.new(tubeLength * 0.25, 0, 0),
+			Parent = scope,
+		})
+		decor("Part", {
+			Name = "TubeBand",
+			Shape = Enum.PartType.Cylinder,
+			Material = Enum.Material.Metal,
+			Color = Color3.fromRGB(90, 70, 120),
+			Size = Vector3.new(0.6, 2.3, 2.3),
+			CFrame = tubeCF * CFrame.new(tubeLength * 0.6, 0, 0),
+			Parent = scope,
+		})
+		decor("Part", {
+			Name = "Eyepiece",
+			Shape = Enum.PartType.Cylinder,
+			Material = Enum.Material.Metal,
+			Color = C.Brass,
+			Size = Vector3.new(2, 0.9, 0.9),
+			CFrame = tubeCF * CFrame.new(-tubeLength * 0.3, 0, 0),
+			Parent = scope,
+		})
+		local lens = decor("Part", {
+			Name = "Lens",
+			Shape = Enum.PartType.Cylinder,
+			Material = Enum.Material.Neon,
+			Color = C.AuroraTeal,
+			Transparency = 0.24,
+			Size = Vector3.new(0.3, 2.1, 2.1),
+			CFrame = tubeCF * CFrame.new(tubeLength * 0.75 + 0.1, 0, 0),
+			Parent = scope,
+		})
+		light(lens, C.AuroraTeal, 12, 1.2)
 	end
 
 	-- ---------------- Lantern posts around the plaza ----------------
@@ -1146,7 +1184,7 @@ local function crystalCluster(parent: Instance, pos: Vector3, color: Color3, rng
 			Size = Vector3.new(w, h, w),
 			CFrame = CFrame.new(pos + Vector3.new(rng:NextNumber(-1.5, 1.5) * scale, h / 2 - 0.4, rng:NextNumber(-1.5, 1.5) * scale))
 				* CFrame.Angles(rng:NextNumber(-0.45, 0.45), rng:NextNumber(0, 3), rng:NextNumber(-0.45, 0.45)),
-			CanCollide = i == 1,
+			CanCollide = false,
 			Parent = cluster,
 		})
 	end
@@ -1236,6 +1274,7 @@ local function buildSpireFeatures(island: any, theme: any, parent: Model, rng: R
 			Name = "ObeliskRune",
 			Material = Enum.Material.Neon,
 			Color = theme.crystal,
+			Transparency = 0.26,
 			Size = Vector3.new(0.3, 16, 0.6),
 			CFrame = CFrame.new(obeliskCenter) * CFrame.Angles(0, math.rad(45) + i * math.pi / 2, 0) * CFrame.new(0, 0, 2.55),
 			Parent = feats,
@@ -1246,11 +1285,12 @@ local function buildSpireFeatures(island: any, theme: any, parent: Model, rng: R
 		Shape = Enum.PartType.Ball,
 		Material = Enum.Material.Neon,
 		Color = theme.crystal,
+		Transparency = 0.22,
 		Size = Vector3.one * 3,
 		CFrame = CFrame.new(obeliskCenter - Vector3.new(0, 13, 0)),
 		Parent = feats,
 	})
-	light(heart, theme.crystal, 40, 2)
+	light(heart, theme.crystal, 40, 1.8)
 	-- Light beam from the obelisk heart down to the ground
 	local a0 = make("Attachment", { Parent = heart })
 	local a1 = make("Attachment", { Position = Vector3.new(0, -(obeliskCenter.Y - 13 - c.Y), 0), Parent = heart })
@@ -1337,6 +1377,7 @@ local function buildBridge(parent: Instance, from: any, to: any)
 			Name = "StepGlow",
 			Material = Enum.Material.Neon,
 			Color = C.AuroraTeal:Lerp(C.NebulaViolet, t),
+			Transparency = 0.28,
 			Size = Vector3.new(6.2, 0.15, 0.3),
 			CFrame = stepCF * CFrame.new(0, -0.45, -stepLength / 2),
 			Parent = bridge,
@@ -1349,6 +1390,7 @@ local function buildBridge(parent: Instance, from: any, to: any)
 					Name = "RailPost",
 					Material = Enum.Material.Neon,
 					Color = C.AuroraTeal,
+					Transparency = 0.24,
 					Size = Vector3.new(0.3, 2.6, 0.3),
 					CFrame = postCF,
 					Parent = bridge,
@@ -1399,6 +1441,7 @@ local function buildSky(rng: Random)
 		existing:Destroy()
 	end
 	local sky = model("AstreiaSky", Workspace)
+	setPersistent(sky)
 
 	local center = Vector3.zero
 	for _, island in Config.Islands do
@@ -1436,6 +1479,7 @@ local function buildSky(rng: Random)
 				Name = "FarCrystal",
 				Material = Enum.Material.Neon,
 				Color = if i % 2 == 0 then C.AuroraTeal else C.NebulaViolet,
+				Transparency = 0.26,
 				Size = Vector3.new(1.5, s * 0.4, 1.5),
 				CFrame = CFrame.new(p - Vector3.new(0, s * 1.3, 0)),
 				Parent = rock,
@@ -1482,6 +1526,7 @@ function MapBuilder.Build()
 		local rng = Random.new(SEED + index * 101)
 		local theme = (ISLAND_THEME :: any)[island.Id] or ISLAND_THEME.SanctuaryIsle
 		local islandModel = model(island.Id, root)
+		setPersistent(islandModel)
 		islandModel:SetAttribute("IslandId", island.Id)
 
 		buildIslandBase(island, theme, islandModel, rng)
@@ -1510,6 +1555,7 @@ function MapBuilder.Build()
 
 	-- Bridges: Sanctuary <-> each capture island
 	local bridges = model("LuminousBridges", root)
+	setPersistent(bridges)
 	local sanctuary = Config.IslandsById.SanctuaryIsle
 	for _, island in Config.Islands do
 		if island.Id ~= "SanctuaryIsle" then

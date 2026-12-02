@@ -27,6 +27,7 @@ local ContextActionService = game:GetService("ContextActionService")
 local HapticService = game:GetService("HapticService")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local Theme = require(script.Parent.Theme)
 local UIUtil = require(script.Parent.UIUtil)
@@ -39,6 +40,10 @@ local create = UIUtil.create
 local Colors = Theme.Colors
 local O = Ornate.Colors
 
+local NIGHT_BG = Color3.fromHex("#0D152B")
+local GOLD_CHAMPAGNE = Color3.fromHex("#E6C27A")
+local GOLD_LIGHT = Color3.fromHex("#F5E6C4")
+
 local STRIKE_ACTION = "AstreiaCatchStrike"
 local CANCEL_ACTION = "AstreiaCatchCancel"
 local STRIKE_COOLDOWN = 0.2
@@ -48,9 +53,14 @@ local SEAL_MIN_SECONDS = 0.7 -- the "sealing" beat always lasts at least this
 local SEAL_SAFETY = 0.12 -- extra margin over minDuration
 local MISS_ACCURACY_PENALTY = 0.12
 local PERFECT_CORE_RATIO = 0.35
+local COMPACT_BREAKPOINT = 900
 
-local PANEL_SIZE = Vector2.new(600, 186)
-local TRACK_SIZE = Vector2.new(532, 40)
+local PANEL_SIZE_DESKTOP = Vector2.new(600, 186)
+local TRACK_SIZE_DESKTOP = Vector2.new(532, 40)
+local PANEL_COMPACT_MAX_W = 500 -- strictly <= 520 px on compact screens (< 900)
+local PANEL_COMPACT_MIN_W = 380
+local PANEL_COMPACT_H = 186
+local TRACK_COMPACT_H = 42
 local TRAIL_LENGTH = 5
 
 export type Outcome = "Success" | "Fail" | "Timeout" | "Cancelled"
@@ -97,6 +107,10 @@ export type CatchBar = typeof(setmetatable(
 		_outcome: Outcome?,
 		_thread: thread?,
 		_connections: { RBXScriptConnection },
+		_cameraConn: RBXScriptConnection?,
+		_currentCameraConn: RBXScriptConnection?,
+		_hapticEffect: Instance?,
+		_hapticToken: number,
 		_ui: { [string]: any },
 		_tuning: { [string]: number },
 		_state: { [string]: any },
@@ -109,7 +123,7 @@ function CatchBar.new(params: Params): CatchBar
 	local bonus = math.clamp(params.catchBonus, 0, 0.8)
 
 	-- V2: the server sends the exact tool stats. timingZoneBonus widens the
-	-- green window; catchSpeedMultiplier fills the catch faster (fewer hits).
+	-- target window; catchSpeedMultiplier fills the catch faster (fewer hits).
 	-- V1 fallback: derive both from effectiveCatchBonus.
 	local zoneBonus = if params.timingZoneBonus ~= nil then math.clamp(params.timingZoneBonus, 0, 0.6) else bonus * 0.8
 	local speedMult = if params.catchSpeedMultiplier ~= nil then math.clamp(params.catchSpeedMultiplier, 0.5, 2.5) else 1
@@ -132,6 +146,10 @@ function CatchBar.new(params: Params): CatchBar
 		_outcome = nil,
 		_thread = nil,
 		_connections = {},
+		_cameraConn = nil,
+		_currentCameraConn = nil,
+		_hapticEffect = nil,
+		_hapticToken = 0,
 		_ui = {},
 		_tuning = tuning,
 		_state = {
@@ -194,17 +212,30 @@ function CatchBar._build(self: CatchBar)
 		}),
 	})
 
+	-- Full-screen transparent tap zone behind the Cancel button so mobile/tablet
+	-- players can tap anywhere comfortably without interfering with Cancel.
+	local touchTapZone: TextButton = create("TextButton", {
+		Name = "TouchTapZone",
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 41,
+		Parent = root,
+	})
+	ui.touchTapZone = touchTapZone
+
 	-- Ornate chrome (same kit as Modules/Panel): night-blue glass, double gold border, corner stars.
 	local wrapper: Frame = create("Frame", {
 		Name = "Panel",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -110),
-		Size = UDim2.fromOffset(PANEL_SIZE.X, PANEL_SIZE.Y),
-		ZIndex = 41,
+		Size = UDim2.fromOffset(PANEL_SIZE_DESKTOP.X, PANEL_SIZE_DESKTOP.Y),
+		ZIndex = 42,
 		Parent = root,
 	})
-	local face = Ornate.frame({ Name = "Face", Size = UDim2.fromScale(1, 1), ZIndex = 41, Parent = wrapper })
+	local face = Ornate.frame({ Name = "Face", Size = UDim2.fromScale(1, 1), ZIndex = 42, Parent = wrapper })
 	ui.wrapper = wrapper
 	ui.face = face
 	ui.panelScale = create("UIScale", { Scale = 0.85, Parent = wrapper })
@@ -217,10 +248,10 @@ function CatchBar._build(self: CatchBar)
 		FontFace = Ornate.Fonts.Title,
 		TextSize = 27,
 		TextColor3 = Color3.new(1, 1, 1),
-		Position = UDim2.fromOffset(40, 14),
-		Size = UDim2.fromOffset(330, 32),
+		Position = UDim2.fromOffset(36, 14),
+		Size = UDim2.new(1, -220, 0, 32),
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		ZIndex = 43,
+		ZIndex = 44,
 		Parent = face,
 	})
 	create("UIGradient", {
@@ -240,24 +271,24 @@ function CatchBar._build(self: CatchBar)
 		BackgroundColor3 = p.rarityColor,
 		BackgroundTransparency = 0.78,
 		AutomaticSize = Enum.AutomaticSize.X,
-		Position = UDim2.fromOffset(40, 48),
+		Position = UDim2.fromOffset(36, 48),
 		Size = UDim2.fromOffset(0, 20),
 		FontFace = Theme.Fonts.BodyBold,
 		Text = UIUtil.upperFrench(p.rarityName),
 		TextColor3 = p.rarityColor,
 		TextSize = 12,
-		ZIndex = 43,
+		ZIndex = 44,
 		Parent = face,
 	}, { UIUtil.corner(UDim.new(1, 0)), UIUtil.padding(0, 8), UIUtil.stroke(p.rarityColor, 0.4) })
 
-	-- Lives (moons), top-right
+	-- Lives (moons), top-right with generous clearance from the 44x44 Cancel button
 	local livesRow = create("Frame", {
 		Name = "Lives",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -50, 0, 16),
+		Position = UDim2.new(1, -56, 0, 16),
 		Size = UDim2.fromOffset(120, 18),
-		ZIndex = 43,
+		ZIndex = 44,
 		Parent = face,
 	}, {
 		create("UIListLayout", {
@@ -273,16 +304,17 @@ function CatchBar._build(self: CatchBar)
 			Name = "Moon" .. i,
 			Size = UDim2.fromOffset(18, 18),
 			LayoutOrder = i,
-			ZIndex = 44,
+			ZIndex = 45,
 		})
 		table.insert(ui.lives, moon)
 	end
 
-	-- Close button (also: Q / Backspace): the round gold Ornate one, sized for this compact window
-	local close: TextButton = Ornate.closeButton(face, 46)
-	close.Size = UDim2.fromOffset(34, 34)
-	close.Position = UDim2.new(1, -24, 0, 24)
+	-- Close / Cancel button (also: Q / Backspace): >= 44x44 touch target clearly separated at top-right corner
+	local close: TextButton = Ornate.closeButton(face, 52)
+	close.Size = UDim2.fromOffset(44, 44)
+	close.Position = UDim2.new(1, -8, 0, 8)
 	close.TextSize = 18
+	ui.close = close
 	UIUtil.bindButton(close, function()
 		self:Cancel()
 	end)
@@ -294,7 +326,7 @@ function CatchBar._build(self: CatchBar)
 		BackgroundTransparency = 0.1,
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 76),
-		Size = UDim2.fromOffset(TRACK_SIZE.X, TRACK_SIZE.Y),
+		Size = UDim2.fromOffset(TRACK_SIZE_DESKTOP.X, TRACK_SIZE_DESKTOP.Y),
 		ClipsDescendants = true,
 		ZIndex = 42,
 		Parent = face,
@@ -448,7 +480,7 @@ function CatchBar._build(self: CatchBar)
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 130),
-		Size = UDim2.fromOffset(TRACK_SIZE.X, 18),
+		Size = UDim2.fromOffset(TRACK_SIZE_DESKTOP.X, 18),
 		ZIndex = 43,
 		Parent = face,
 	}, {
@@ -459,6 +491,7 @@ function CatchBar._build(self: CatchBar)
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
 	})
+	ui.pipsRow = pips
 	ui.pips = {}
 	for i = 1, t.requiredHits do
 		local pip = create("Frame", {
@@ -476,38 +509,41 @@ function CatchBar._build(self: CatchBar)
 	end
 
 	-- Hint ("lueur" tinted like the glowing window)
-	local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	local isTouch = UserInputService.TouchEnabled
+	local touchOnly = isTouch and not UserInputService.KeyboardEnabled
 	local gamepad = UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled
 	local lueur = string.format('<font color="#%s">lueur</font>', p.rarityColor:Lerp(Color3.new(1, 1, 1), 0.2):ToHex())
 	ui.hint = UIUtil.label({
 		Name = "Hint",
-		Text = if touch
-			then "Touche l'écran quand la comète traverse la " .. lueur
+		Text = if touchOnly
+			then "Touche quand la comète traverse la " .. lueur
 			elseif gamepad then "Appuie sur A quand la comète traverse la " .. lueur
 			else "Espace ou clic quand la comète traverse la " .. lueur,
 		RichText = true,
 		FontFace = Theme.Fonts.Body,
-		TextSize = 16,
+		TextSize = 15,
 		TextColor3 = O.Ink,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -14),
-		Size = UDim2.new(1, -120, 0, 20),
+		Size = UDim2.new(1, -64, 0, 20),
 		ZIndex = 43,
 		Parent = face,
 	})
 
-	-- Active tool stats (V2), top-right under the moons
+	-- Active tool stats (V2), top-right under the moons (champagne gold palette)
 	if p.toolLabel then
-		UIUtil.label({
+		ui.toolLabel = UIUtil.label({
 			Name = "Tool",
 			Text = p.toolLabel,
-			TextSize = 12,
-			TextColor3 = Colors.Luck,
+			FontFace = Theme.DS.Fonts.BodyBold,
+			TextSize = 11,
+			TextColor3 = GOLD_CHAMPAGNE,
+			TextTruncate = Enum.TextTruncate.AtEnd,
 			TextXAlignment = Enum.TextXAlignment.Right,
 			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -26, 0, 48),
-			Size = UDim2.fromOffset(330, 16),
+			Position = UDim2.new(1, -32, 0, 48),
+			Size = UDim2.new(0.52, 0, 0, 16),
 			ZIndex = 43,
 			Parent = face,
 		})
@@ -519,11 +555,12 @@ function CatchBar._build(self: CatchBar)
 		BackgroundColor3 = O.NightDeep,
 		BackgroundTransparency = 0.2,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 76 + TRACK_SIZE.Y + 5),
-		Size = UDim2.fromOffset(TRACK_SIZE.X - 24, 3),
+		Position = UDim2.new(0.5, 0, 0, 76 + TRACK_SIZE_DESKTOP.Y + 5),
+		Size = UDim2.fromOffset(TRACK_SIZE_DESKTOP.X - 24, 3),
 		ZIndex = 43,
 		Parent = face,
 	}, { UIUtil.corner(UDim.new(1, 0)) })
+	ui.timerRail = timerRail
 	ui.timer = create("Frame", {
 		Name = "Timer",
 		BackgroundColor3 = p.rarityColor,
@@ -546,15 +583,194 @@ function CatchBar._build(self: CatchBar)
 		TextXAlignment = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 76),
-		Size = UDim2.fromOffset(TRACK_SIZE.X, TRACK_SIZE.Y),
+		Size = UDim2.fromOffset(TRACK_SIZE_DESKTOP.X, TRACK_SIZE_DESKTOP.Y),
 		ZIndex = 47,
 		Parent = face,
 	})
+
+	-- Discreet champagne-gold mobile/tablet tap invitation beneath the panel (non-blocking)
+	local touchPrompt: Frame = create("Frame", {
+		Name = "TouchTapPrompt",
+		BackgroundColor3 = NIGHT_BG,
+		BackgroundTransparency = 0.28,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 1, 14),
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 30),
+		Visible = isTouch,
+		Active = false,
+		ZIndex = 44,
+		Parent = wrapper,
+	}, {
+		create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+		create("UIStroke", {
+			Name = "PromptStroke",
+			Color = GOLD_CHAMPAGNE,
+			Thickness = 1.2,
+			Transparency = 0.4,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
+		create("UIPadding", {
+			PaddingLeft = UDim.new(0, 16),
+			PaddingRight = UDim.new(0, 16),
+		}),
+	})
+	local touchPromptLabel: TextLabel = create("TextLabel", {
+		Name = "PromptText",
+		BackgroundTransparency = 1,
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 30),
+		FontFace = Theme.DS.Fonts.BodyBold,
+		Text = "TOUCHER N'IMPORTE OÙ POUR CAPTURER",
+		TextColor3 = GOLD_CHAMPAGNE,
+		TextSize = 12,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Active = false,
+		ZIndex = 45,
+		Parent = touchPrompt,
+	})
+	ui.touchPrompt = touchPrompt
+	ui.touchPromptLabel = touchPromptLabel
+	ui.touchPromptStroke = touchPrompt:FindFirstChild("PromptStroke")
+
+	if isTouch and not Settings.reducedMotion() then
+		UIUtil.tween(touchPromptLabel, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
+			TextTransparency = 0.35,
+		})
+	end
+
+	self:_applyLayout()
+end
+
+function CatchBar._applyLayout(self: CatchBar)
+	local ui = self._ui
+	local wrapper = ui.wrapper :: Frame?
+	if not wrapper or not wrapper.Parent then
+		return
+	end
+
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	local isTouch = UserInputService.TouchEnabled
+	local isCompact = viewport.X < COMPACT_BREAKPOINT
+
+	local scaleObj = self._params.parent:FindFirstChildOfClass("UIScale")
+	local scale = if scaleObj and scaleObj.Scale > 0.01 then scaleObj.Scale else 1
+	local virtualW = viewport.X / scale
+
+	local panelW: number
+	local panelH: number
+	local trackW: number
+	local trackH: number
+	if isCompact then
+		panelW = math.clamp(math.floor(virtualW - 44), PANEL_COMPACT_MIN_W, PANEL_COMPACT_MAX_W)
+		panelH = PANEL_COMPACT_H
+		trackW = panelW - 56
+		trackH = TRACK_COMPACT_H
+	else
+		panelW = PANEL_SIZE_DESKTOP.X
+		panelH = PANEL_SIZE_DESKTOP.Y
+		trackW = TRACK_SIZE_DESKTOP.X
+		trackH = TRACK_SIZE_DESKTOP.Y
+	end
+
+	wrapper.Size = UDim2.fromOffset(panelW, panelH)
+	if isTouch or isCompact then
+		-- Elevated comfortably above bottom-left joystick & bottom-right jump button,
+		-- leaving a wide unobstructed thumb tap zone below the panel.
+		wrapper.AnchorPoint = Vector2.new(0.5, 1)
+		wrapper.Position = UDim2.new(0.5, 0, 0.64, 0)
+	else
+		wrapper.AnchorPoint = Vector2.new(0.5, 1)
+		wrapper.Position = UDim2.new(0.5, 0, 1, -110)
+	end
+
+	local track = ui.track :: Frame
+	track.Size = UDim2.fromOffset(trackW, trackH)
+	ui.trackBase = track.Position
+
+	local timerRail = ui.timerRail :: Frame
+	timerRail.Position = UDim2.new(0.5, 0, 0, 76 + trackH + 5)
+	timerRail.Size = UDim2.fromOffset(trackW - 24, 3)
+
+	local pipsRow = ui.pipsRow :: Frame
+	pipsRow.Position = UDim2.new(0.5, 0, 0, 76 + trackH + 14)
+	pipsRow.Size = UDim2.fromOffset(trackW, 18)
+
+	local seal = ui.seal :: TextLabel
+	seal.Size = UDim2.fromOffset(trackW, trackH)
+
+	local title = ui.title :: TextLabel
+	title.TextSize = if isCompact then 23 else 27
+	title.Size = UDim2.new(1, if isCompact then -190 else -220, 0, 32)
+
+	local hint = ui.hint :: TextLabel
+	hint.TextSize = if isCompact then 14 else 15
+
+	if ui.touchPrompt then
+		(ui.touchPrompt :: Frame).Visible = isTouch and self._state.phase ~= "Sealing" and not self._done
+	end
 end
 
 -- ============================================================================
 -- Feedback helpers
 -- ============================================================================
+
+local function spawnTapRipple(root: Frame, screenPos: Vector2)
+	if not root.Parent then
+		return
+	end
+	local rootSize = root.AbsoluteSize
+	if rootSize.X <= 0 or rootSize.Y <= 0 then
+		return
+	end
+	local relX = (screenPos.X - root.AbsolutePosition.X) / rootSize.X
+	local relY = (screenPos.Y - root.AbsolutePosition.Y) / rootSize.Y
+
+	local reduced = Settings.reducedMotion()
+	local startSize = if reduced then 48 else 22
+	local ring: Frame = create("Frame", {
+		Name = "TapRipple",
+		BackgroundColor3 = GOLD_LIGHT,
+		BackgroundTransparency = if reduced then 0.82 else 0.78,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(relX, relY),
+		Size = UDim2.fromOffset(startSize, startSize),
+		Active = false,
+		ZIndex = 49,
+		Parent = root,
+	}, {
+		create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+	})
+	local ringStroke: UIStroke = create("UIStroke", {
+		Color = GOLD_CHAMPAGNE,
+		Thickness = if reduced then 2 else 2.5,
+		Transparency = 0.08,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = ring,
+	})
+
+	local duration = if reduced then 0.18 else 0.24
+	local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	local expandGoal: { [string]: any } = if reduced
+		then { BackgroundTransparency = 1 }
+		else { Size = UDim2.fromOffset(124, 124), BackgroundTransparency = 1 }
+	local expandTween = UIUtil.tween(ring, tweenInfo, expandGoal)
+	UIUtil.tween(ringStroke, tweenInfo, {
+		Transparency = 1,
+		Thickness = 0.8,
+	})
+	expandTween.Completed:Once(function()
+		if ring.Parent then
+			ring:Destroy()
+		end
+	end)
+	task.delay(duration + 0.08, function()
+		if ring.Parent then
+			ring:Destroy()
+		end
+	end)
+end
 
 function CatchBar._flashFeedback(self: CatchBar, text: string, color: Color3)
 	local ui = self._ui
@@ -598,21 +814,86 @@ function CatchBar._relocateZone(self: CatchBar)
 	s.zoneBase = newBase
 end
 
--- Short gamepad rumble (no-op without a vibrating gamepad).
-local function rumble(strength: number, seconds: number)
-	if Settings.reducedMotion() then
+function CatchBar._stopHaptics(self: CatchBar)
+	self._hapticToken += 1
+	pcall(function()
+		local pad = Enum.UserInputType.Gamepad1
+		local motor = Enum.VibrationMotor.Small
+		if HapticService:IsVibrationSupported(pad) and HapticService:IsMotorSupported(pad, motor) then
+			HapticService:SetMotor(pad, motor, 0)
+		end
+	end)
+	local effect = self._hapticEffect
+	self._hapticEffect = nil
+	if effect then
+		pcall(function()
+			(effect :: any):Stop()
+		end)
+		pcall(function()
+			effect:Destroy()
+		end)
+	end
+end
+
+-- Safe haptic pulse via HapticEffect (Roblox mobile) + HapticService (gamepad/motor).
+function CatchBar._triggerHaptic(self: CatchBar, kind: "Hit" | "Perfect" | "Miss")
+	if self._done or Settings.reducedMotion() then
 		return
 	end
-	task.spawn(function()
-		pcall(function()
-			local pad = Enum.UserInputType.Gamepad1
-			if not HapticService:IsVibrationSupported(pad) then
-				return
+
+	local strength = if kind == "Perfect" then 0.65 elseif kind == "Miss" then 0.85 else 0.35
+	local duration = if kind == "Perfect" then 0.07 elseif kind == "Miss" then 0.11 else 0.04
+
+	-- 1. Mobile-native HapticEffect when available in the current Roblox runtime.
+	pcall(function()
+		local effect: any = self._hapticEffect
+		if not effect or not effect.Parent then
+			if self._root and self._root.Parent then
+				effect = Instance.new("HapticEffect")
+				effect.Parent = self._root
+				self._hapticEffect = effect
 			end
-			HapticService:SetMotor(pad, Enum.VibrationMotor.Small, strength)
-			task.wait(seconds)
-			HapticService:SetMotor(pad, Enum.VibrationMotor.Small, 0)
+		end
+		if effect then
+			effect.Looped = false
+			local hapticTypes: any = (Enum :: any).HapticEffectType
+			if hapticTypes then
+				if kind == "Perfect" and hapticTypes.GameplayCollision then
+					effect.Type = hapticTypes.GameplayCollision
+				elseif kind == "Miss" and hapticTypes.UINotification then
+					effect.Type = hapticTypes.UINotification
+				elseif hapticTypes.UIClick then
+					effect.Type = hapticTypes.UIClick
+				end
+			end
+			effect:Play()
+		end
+	end)
+
+	-- 2. HapticService motor impulse (checked with IsVibrationSupported + IsMotorSupported).
+	self._hapticToken += 1
+	local token = self._hapticToken
+	task.spawn(function()
+		local pad = Enum.UserInputType.Gamepad1
+		local motor = Enum.VibrationMotor.Small
+		local started = false
+		pcall(function()
+			if HapticService:IsVibrationSupported(pad) and HapticService:IsMotorSupported(pad, motor) then
+				HapticService:SetMotor(pad, motor, strength)
+				started = true
+			end
 		end)
+		if not started then
+			return
+		end
+		task.wait(duration)
+		if self._hapticToken == token and not self._done then
+			pcall(function()
+				if HapticService:IsVibrationSupported(pad) and HapticService:IsMotorSupported(pad, motor) then
+					HapticService:SetMotor(pad, motor, 0)
+				end
+			end)
+		end
 	end)
 end
 
@@ -671,7 +952,7 @@ function CatchBar._strike(self: CatchBar)
 			cometStroke.Color = if s.perfectStreak >= 2 then Colors.Stardust else self._params.starColor
 			cometStroke.Thickness = if s.perfectStreak >= 2 then Theme.STROKE + 1 else Theme.STROKE
 		end
-		rumble(if perfect then 0.5 else 0.3, 0.07)
+		self:_triggerHaptic(if perfect then "Perfect" else "Hit")
 
 		if perfect then
 			self:_flashFeedback(
@@ -694,7 +975,7 @@ function CatchBar._strike(self: CatchBar)
 	else
 		s.misses += 1
 		s.perfectStreak = 0
-		rumble(0.8, 0.16)
+		self:_triggerHaptic("Miss")
 		local missStroke = ui.cursor:FindFirstChildOfClass("UIStroke")
 		if missStroke then
 			missStroke.Color = self._params.starColor
@@ -744,6 +1025,15 @@ function CatchBar._beginSeal(self: CatchBar)
 	end
 	UIUtil.tween(ui.seal, TweenInfo.new(0.4), { TextTransparency = 0 })
 	UIUtil.tween(ui.hint, TweenInfo.new(0.3), { TextTransparency = 1 })
+	if ui.touchPrompt and (ui.touchPrompt :: Frame).Visible then
+		UIUtil.tween(ui.touchPrompt, TweenInfo.new(0.25), { BackgroundTransparency = 1 })
+		if ui.touchPromptLabel then
+			UIUtil.tween(ui.touchPromptLabel, TweenInfo.new(0.25), { TextTransparency = 1 })
+		end
+		if ui.touchPromptStroke then
+			UIUtil.tween(ui.touchPromptStroke, TweenInfo.new(0.25), { Transparency = 1 })
+		end
+	end
 
 	-- Pips pulse in sequence while sealing.
 	task.spawn(function()
@@ -786,6 +1076,22 @@ function CatchBar._finish(self: CatchBar, outcome: Outcome)
 	self._done = true
 	self._outcome = outcome
 	self._state.phase = "Done"
+
+	self:_stopHaptics()
+	if self._ui.touchTapZone then
+		local tapZone = self._ui.touchTapZone :: TextButton
+		tapZone.Active = false
+		tapZone.Visible = false
+	end
+
+	if self._cameraConn then
+		self._cameraConn:Disconnect()
+		self._cameraConn = nil
+	end
+	if self._currentCameraConn then
+		self._currentCameraConn:Disconnect()
+		self._currentCameraConn = nil
+	end
 
 	for _, conn in self._connections do
 		conn:Disconnect()
@@ -888,13 +1194,66 @@ function CatchBar.Run(self: CatchBar): Result
 	UIUtil.tween(ui.panelScale, Theme.Motion.Pop, { Scale = 1 })
 	UIUtil.tween(ui.vignette, Theme.Motion.Normal, { BackgroundTransparency = 0 })
 
+	-- Dynamic responsive re-layout on screen resize / rotation
+	local function bindCameraViewport()
+		if self._cameraConn then
+			self._cameraConn:Disconnect()
+			self._cameraConn = nil
+		end
+		local cam = Workspace.CurrentCamera
+		if cam then
+			self._cameraConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+				self:_applyLayout()
+			end)
+		end
+		self:_applyLayout()
+	end
+	self._currentCameraConn = Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCameraViewport)
+	bindCameraViewport()
+
+	-- Full-screen / lower TouchTapZone: triggers strike + immediate golden tap ripple
+	-- while strictly respecting the Cancel button's hit area.
+	local touchTapZone = ui.touchTapZone :: TextButton
+	local closeBtn = ui.close :: TextButton
+	table.insert(
+		self._connections,
+		touchTapZone.InputBegan:Connect(function(input: InputObject)
+			if self._done then
+				return
+			end
+			if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+				return
+			end
+			local pos = Vector2.new(input.Position.X, input.Position.Y)
+			-- Extra hit-rect guard around Cancel button so rapid taps never interfere with Cancel.
+			if closeBtn and closeBtn.Parent then
+				local cPos = closeBtn.AbsolutePosition
+				local cSize = closeBtn.AbsoluteSize
+				local pad = 4
+				if
+					pos.X >= cPos.X - pad
+					and pos.X <= cPos.X + cSize.X + pad
+					and pos.Y >= cPos.Y - pad
+					and pos.Y <= cPos.Y + cSize.Y + pad
+				then
+					return
+				end
+			end
+			if s.phase == "Play" then
+				spawnTapRipple(self._root, pos)
+				self:_strike()
+			end
+		end)
+	)
+
+	-- Keyboard & gamepad strike (pointer/touch handled cleanly by TouchTapZone above)
 	ContextActionService:BindActionAtPriority(STRIKE_ACTION, function(_, inputState)
 		if inputState == Enum.UserInputState.Begin then
 			self:_strike()
 			return Enum.ContextActionResult.Sink
 		end
 		return Enum.ContextActionResult.Pass
-	end, false, Enum.ContextActionPriority.High.Value + 50, Enum.KeyCode.Space, Enum.KeyCode.ButtonA, Enum.KeyCode.ButtonR2, Enum.UserInputType.MouseButton1, Enum.UserInputType.Touch)
+	end, false, Enum.ContextActionPriority.High.Value + 50, Enum.KeyCode.Space, Enum.KeyCode.ButtonA, Enum.KeyCode.ButtonR2)
 
 	ContextActionService:BindActionAtPriority(CANCEL_ACTION, function(_, inputState)
 		if inputState == Enum.UserInputState.Begin then
@@ -938,6 +1297,12 @@ end
 -- Fades the panel out and destroys it. `celebrate` = small upward lift.
 function CatchBar.Destroy(self: CatchBar, celebrate: boolean?)
 	self:_finish("Cancelled")
+	self:_stopHaptics()
+	if self._ui.touchTapZone then
+		local tapZone = self._ui.touchTapZone :: TextButton
+		tapZone.Active = false
+		tapZone.Visible = false
+	end
 	local ui = self._ui
 	local root = self._root
 	if not root or not root.Parent then

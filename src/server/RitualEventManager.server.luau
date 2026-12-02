@@ -66,6 +66,7 @@ local lastContributorName: string? = nil
 local activeTopContributorName: string? = nil
 local activeTopContributorCount: number? = nil
 local activeTargetSnapshot = SMALL_SERVER_TARGET
+local lastSyncedTarget = SMALL_SERVER_TARGET
 local announcedPercentMilestones: { [number]: boolean } = {}
 local contributionsByUserId: { [number]: ContributorRecord } = {}
 
@@ -86,7 +87,7 @@ end
 local function findTopContributor(): ContributorRecord?
 	local best: ContributorRecord? = nil
 	for _, rec in pairs(contributionsByUserId) do
-		if best == nil or rec.Count > best.Count then
+		if best == nil or rec.Count > best.Count or (rec.Count == best.Count and rec.UserId < best.UserId) then
 			best = rec
 		end
 	end
@@ -119,8 +120,10 @@ local function buildSnapshot(): Types.RitualStateData
 end
 
 local function syncWorkspaceAttributes()
+	local targetNow = computeEffectiveTarget()
+	lastSyncedTarget = targetNow
 	workspace:SetAttribute("RitualProgress", currentProgress)
-	workspace:SetAttribute("RitualTarget", computeEffectiveTarget())
+	workspace:SetAttribute("RitualTarget", targetNow)
 	workspace:SetAttribute("RitualActive", isActive)
 	workspace:SetAttribute("RitualEndsAt", endsAt)
 	workspace:SetAttribute("RitualLuckMultiplier", if isActive then BLESSING_LUCK_MULTIPLIER else 1.0)
@@ -168,11 +171,19 @@ local function grantTopContributorFreeRoll(topRecord: ContributorRecord?): boole
 end
 
 local function activateBlessing(triggerPlayer: Player?)
+	local wasActive = isActive
 	local targetNow = computeEffectiveTarget()
 	local now = workspace:GetServerTimeNow()
 
-	local topRecord = findTopContributor()
-	local rewardedTop = grantTopContributorFreeRoll(topRecord)
+	local topRecord: ContributorRecord? = nil
+	local rewardedTop = false
+	if not wasActive then
+		topRecord = findTopContributor()
+		rewardedTop = grantTopContributorFreeRoll(topRecord)
+		-- Clear contributions immediately on activation to strictly prevent duplicate rewards on re-trigger
+		table.clear(contributionsByUserId)
+		table.clear(announcedPercentMilestones)
+	end
 
 	isActive = true
 	activeTargetSnapshot = targetNow
@@ -183,12 +194,14 @@ local function activateBlessing(triggerPlayer: Player?)
 		lastContributorName = if triggerPlayer.DisplayName ~= "" then triggerPlayer.DisplayName else triggerPlayer.Name
 	end
 
-	if topRecord then
-		activeTopContributorName = topRecord.DisplayName
-		activeTopContributorCount = topRecord.Count
-	else
-		activeTopContributorName = lastContributorName
-		activeTopContributorCount = nil
+	if not wasActive then
+		if topRecord then
+			activeTopContributorName = topRecord.DisplayName
+			activeTopContributorCount = topRecord.Count
+		else
+			activeTopContributorName = lastContributorName
+			activeTopContributorCount = nil
+		end
 	end
 
 	local snapshot = broadcastState()
@@ -203,14 +216,16 @@ local function activateBlessing(triggerPlayer: Player?)
 			topText = string.format(" • Top Contributeur : %s (%d captures)%s", topRecord.DisplayName, topRecord.Count, rewardNote)
 		end
 
+		local durationMinutes = math.max(1, math.floor(BLESSING_DURATION / 60 + 0.5))
 		socialManager.AnnounceSystemEvent(
 			"WeatherEvent",
 			"BÉNÉDICTION COSMIQUE (x4 CHANCE)",
 			string.format(
-				"Rituel Coopératif complété (%d/%d) ! Chance x%.0f pour tout le serveur pendant 3 minutes%s !",
+				"Rituel Coopératif complété (%d/%d) ! Chance x%.0f pour tout le serveur pendant %d minutes%s !",
 				targetNow,
 				targetNow,
 				BLESSING_LUCK_MULTIPLIER,
+				durationMinutes,
 				topText
 			),
 			COLOR_COSMIC_BLESSING
@@ -219,11 +234,12 @@ local function activateBlessing(triggerPlayer: Player?)
 
 	if RunService:IsStudio() then
 		print(string.format(
-			"[ASTREIA.RitualEventManager] Bénédiction Cosmique activée ! (objectif=%d, x%.1f Luck / %ds, top=%s).",
+			"[ASTREIA.RitualEventManager] Bénédiction Cosmique activée ! (objectif=%d, x%.1f Luck / %ds, top=%s, refresh=%s).",
 			targetNow,
 			BLESSING_LUCK_MULTIPLIER,
 			BLESSING_DURATION,
-			tostring(activeTopContributorName)
+			tostring(activeTopContributorName),
+			tostring(wasActive)
 		))
 	end
 
@@ -271,17 +287,22 @@ local function expireBlessingIfNeeded()
 	end
 end
 
-local function onServerPopulationChanged()
+local function onServerPopulationChanged(joiningPlayer: Player?)
 	expireBlessingIfNeeded()
 	if isActive then
+		if joiningPlayer and joiningPlayer.Parent == Players then
+			RitualStateChangedEvent:FireClient(joiningPlayer, buildSnapshot())
+		end
 		return
 	end
 
 	local targetNow = computeEffectiveTarget()
 	if currentProgress >= targetNow then
 		activateBlessing(nil)
-	else
+	elseif targetNow ~= lastSyncedTarget then
 		broadcastState()
+	elseif joiningPlayer and joiningPlayer.Parent == Players then
+		RitualStateChangedEvent:FireClient(joiningPlayer, buildSnapshot())
 	end
 end
 
@@ -305,13 +326,14 @@ end
 local function recordServerCatch(player: Player?, amount: number?): Types.RitualStateData
 	expireBlessingIfNeeded()
 
-	local delta = if amount ~= nil and amount > 0 then math.floor(amount) else 1
+	local delta = if amount ~= nil and ServerUtils.IsFiniteNumber(amount) and amount > 0
+		then math.floor(amount)
+		else 1
 	if isActive then
 		return buildSnapshot()
 	end
 
 	local targetNow = computeEffectiveTarget()
-	local previous = currentProgress
 	currentProgress = math.min(targetNow, currentProgress + delta)
 
 	if player then
@@ -338,18 +360,20 @@ local function recordServerCatch(player: Player?, amount: number?): Types.Ritual
 	-- Proportional milestone hype announcements (e.g. 50% and 90% of active target)
 	local socialManager = Services.GetOptional("SocialManager") :: ServerTypes.SocialManagerApi?
 	if socialManager then
+		local durationMinutes = math.max(1, math.floor(BLESSING_DURATION / 60 + 0.5))
 		for _, percent in ipairs(RITUAL_CFG.MilestoneThresholds) do
 			local scaledThreshold = math.max(1, math.floor((targetNow * percent) / 100 + 0.5))
-			if previous < scaledThreshold and currentProgress >= scaledThreshold and not announcedPercentMilestones[percent] then
+			if currentProgress >= scaledThreshold and not announcedPercentMilestones[percent] then
 				announcedPercentMilestones[percent] = true
 				local remaining = targetNow - currentProgress
 				socialManager.AnnounceSystemEvent(
 					"WeatherEvent",
 					string.format("RITUEL COOPÉRATIF : %d / %d", currentProgress, targetNow),
 					string.format(
-						"Plus que %d captures sur le serveur pour éveiller la Bénédiction Cosmique (x%.0f Chance, 3 min) !",
+						"Plus que %d captures sur le serveur pour éveiller la Bénédiction Cosmique (x%.0f Chance, %d min) !",
 						remaining,
-						BLESSING_LUCK_MULTIPLIER
+						BLESSING_LUCK_MULTIPLIER,
+						durationMinutes
 					),
 					COLOR_MILESTONE_HYPE
 				)
@@ -380,9 +404,12 @@ end
 -- Population Listeners, Expiration Loop & Service Registration
 -- ============================================================================
 
-Players.PlayerAdded:Connect(onServerPopulationChanged)
-Players.PlayerRemoving:Connect(function()
-	task.defer(onServerPopulationChanged)
+Players.PlayerAdded:Connect(function(player: Player)
+	onServerPopulationChanged(player)
+end)
+Players.PlayerRemoving:Connect(function(player: Player)
+	contributionsByUserId[player.UserId] = nil
+	task.defer(onServerPopulationChanged, nil)
 end)
 
 syncWorkspaceAttributes()

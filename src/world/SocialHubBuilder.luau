@@ -26,6 +26,7 @@
 		require(<AstreiaWorld>.SocialHubBuilder).Build(sanctuaryIslandConfig, sanctuaryModel)
 ]]
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")) :: any
@@ -39,14 +40,24 @@ local SocialHubBuilder = {}
 -- Offsets from the Sanctuary centre (Y ignored). South arc behind the spawn
 -- (spawn at +42 Z, wishing well at +24 Z, boards at ±22 / +28).
 local MONOLITHS = {
-	{ category = "Stardust", offset = Vector3.new(-24, 0, 58), height = 24, accent = Color3.fromRGB(110, 226, 255) },
-	{ category = "Rarity", offset = Vector3.new(0, 0, 63), height = 28, accent = Color3.fromRGB(255, 206, 120) },
-	{ category = "Index", offset = Vector3.new(24, 0, 58), height = 24, accent = Color3.fromRGB(255, 206, 120) },
+	{ category = "Stardust", offset = Vector3.new(-24, 0, 58), height = 24, accent = Color3.fromRGB(132, 198, 226) },
+	{ category = "Rarity", offset = Vector3.new(0, 0, 63), height = 28, accent = Color3.fromRGB(224, 188, 132) },
+	{ category = "Index", offset = Vector3.new(24, 0, 58), height = 24, accent = Color3.fromRGB(224, 188, 132) },
 }
 
 -- West of the plaza (daily shrine at -28 / -4, Spire stele further north).
 local SHOP_OFFSET = Vector3.new(-62, 0, 18)
 local SHOP_RADIUS = 16
+
+-- East of the plaza (symmetric to CelestialShop; clear of Campfire at +28 / -4
+-- and LeaderboardBoard at +22 / +28).
+local FORGE_OFFSET = Vector3.new(60, 0, 18)
+local FORGE_RADIUS = 13
+
+-- North of the plaza behind the Observatory telescope (clear of NW Spire and
+-- NE Atoll corridors and steles).
+local RITUAL_OFFSET = Vector3.new(0, 0, -56)
+local RITUAL_RADIUS = 14
 
 local C = {
 	RockDark = Color3.fromRGB(46, 40, 72),
@@ -56,8 +67,13 @@ local C = {
 	Moss = Color3.fromRGB(78, 122, 86),
 	MossLight = Color3.fromRGB(112, 156, 104),
 	Brass = Color3.fromRGB(214, 168, 96),
-	Gold = Color3.fromRGB(255, 206, 120),
-	Holo = Color3.fromRGB(110, 190, 255),
+	Gold = Color3.fromRGB(224, 188, 132),
+	ForgeObsidian = Color3.fromRGB(13, 21, 43),
+	ForgeObsidianMid = Color3.fromRGB(24, 34, 66),
+	ForgeGold = Color3.fromRGB(214, 182, 126),
+	AuroraTeal = Color3.fromRGB(118, 202, 196),
+	NebulaViolet = Color3.fromRGB(164, 134, 214),
+	Holo = Color3.fromRGB(130, 182, 224),
 	ScreenGlass = Color3.fromRGB(12, 20, 46),
 	Wood = Color3.fromRGB(110, 78, 66),
 	Canopy = Color3.fromRGB(78, 52, 140),
@@ -88,9 +104,18 @@ local function make(className: string, props: Props): any
 		if props.CanCollide == nil then
 			instance.CanCollide = false
 		end
+		if props.CastShadow == nil and not instance.CanCollide then
+			instance.CastShadow = false
+		end
 	end
 	instance.Parent = parent
 	return instance
+end
+
+local function setPersistent(m: Model)
+	pcall(function()
+		m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 end
 
 local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material, extra: Props?): BasePart
@@ -122,11 +147,12 @@ local function cylinder(parent: Instance, name: string, height: number, diameter
 end
 
 local function neon(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, transparency: number?): BasePart
-	return part(parent, name, size, cf, color, Enum.Material.Neon, { Transparency = transparency or 0, CastShadow = false })
+	local resolvedTransparency = if transparency ~= nil then math.max(transparency, 0.18) else 0.24
+	return part(parent, name, size, cf, color, Enum.Material.Neon, { Transparency = resolvedTransparency, CastShadow = false })
 end
 
 local function light(parent: Instance, color: Color3, range: number, brightness: number)
-	make("PointLight", { Color = color, Range = range, Brightness = brightness, Shadows = false, Parent = parent })
+	make("PointLight", { Color = color, Range = range, Brightness = math.min(brightness, 2.2), Shadows = false, Parent = parent })
 end
 
 local function model(name: string, parent: Instance): Model
@@ -182,6 +208,7 @@ local function sanitize(m: Model)
 			d.CanCollide = false
 			d.CanQuery = false
 			d.CanTouch = false
+			d.CastShadow = false
 		elseif d:IsA("Script") or d:IsA("LocalScript") then
 			d:Destroy()
 		end
@@ -228,12 +255,12 @@ local function trophy(parent: Instance, cf: CFrame, color: Color3)
 	local t = model("Trophy", parent)
 	t:SetAttribute("AstreiaFloat", 0.5)
 	t:SetAttribute("AstreiaSpin", 35)
-	cylinder(t, "Foot", 0.35, 1.5, cf * CFrame.new(0, -1.35, 0), color, Enum.Material.Neon)
-	cylinder(t, "Stem", 0.9, 0.35, cf * CFrame.new(0, -0.8, 0), color, Enum.Material.Neon)
-	blob(t, "Cup", Vector3.new(1.7, 1.5, 1.7), cf * CFrame.new(0, 0.15, 0), color, Enum.Material.Neon)
-	cylinder(t, "Rim", 0.2, 1.9, cf * CFrame.new(0, 0.75, 0), Color3.new(1, 1, 1):Lerp(color, 0.4), Enum.Material.Neon)
+	cylinder(t, "Foot", 0.35, 1.5, cf * CFrame.new(0, -1.35, 0), color, Enum.Material.Neon, { Transparency = 0.22, CastShadow = false })
+	cylinder(t, "Stem", 0.9, 0.35, cf * CFrame.new(0, -0.8, 0), color, Enum.Material.Neon, { Transparency = 0.22, CastShadow = false })
+	blob(t, "Cup", Vector3.new(1.7, 1.5, 1.7), cf * CFrame.new(0, 0.15, 0), color, Enum.Material.Neon, { Transparency = 0.22, CastShadow = false })
+	cylinder(t, "Rim", 0.2, 1.9, cf * CFrame.new(0, 0.75, 0), Color3.fromRGB(236, 230, 244):Lerp(color, 0.55), Enum.Material.Neon, { Transparency = 0.24, CastShadow = false })
 	for side = -1, 1, 2 do
-		part(t, "Handle", Vector3.new(0.18, 0.9, 0.18), cf * CFrame.new(side * 1.0, 0.2, 0) * CFrame.Angles(0, 0, math.rad(side * 25)), color, Enum.Material.Neon)
+		part(t, "Handle", Vector3.new(0.18, 0.9, 0.18), cf * CFrame.new(side * 1.0, 0.2, 0) * CFrame.Angles(0, 0, math.rad(side * 25)), color, Enum.Material.Neon, { Transparency = 0.24, CastShadow = false })
 	end
 	local core = t:FindFirstChild("Cup") :: BasePart
 	light(core, color, 10, 0.6)
@@ -244,6 +271,7 @@ end
 
 local function buildMonolith(parent: Instance, spec: any, base: CFrame, rng: Random)
 	local m = model("Monolith_" .. spec.category, parent)
+	setPersistent(m)
 	m:SetAttribute("AstreiaRole", "LeaderboardMonolith")
 	m:SetAttribute("LeaderboardCategory", spec.category)
 
@@ -325,7 +353,7 @@ local function buildMonolith(parent: Instance, spec: any, base: CFrame, rng: Ran
 	trophy(m, base * CFrame.new(0, screenY + screenH / 2 + 2.6, screenZ), accent)
 
 	-- Ground projector + light beam fanning up to the screen
-	local projector = cylinder(m, "Projector", 0.3, 1.6, base * CFrame.new(0, 0.5, screenZ - 0.4), C.Holo, Enum.Material.Neon)
+	local projector = cylinder(m, "Projector", 0.3, 1.6, base * CFrame.new(0, 0.5, screenZ - 0.4), C.Holo, Enum.Material.Neon, { Transparency = 0.26, CastShadow = false })
 	local a0 = make("Attachment", { Name = "BeamFrom", Parent = projector })
 	local a1 = make("Attachment", { Name = "BeamTo", Parent = projector })
 	a1.WorldPosition = (base * CFrame.new(0, screenY - screenH / 2, screenZ - 0.2)).Position
@@ -357,7 +385,7 @@ end
 
 local WOOD_DARK = Color3.fromRGB(86, 60, 48)
 local WOOD_LIGHT = Color3.fromRGB(140, 104, 78)
-local BULB = Color3.fromRGB(255, 222, 150)
+local BULB = Color3.fromRGB(230, 200, 146)
 
 -- One display = an invisible "Column" anchor (ShopUI camera/labels use its
 -- top), a "Halo" ring (highlighted by ShopUI) and the floating "Item" model.
@@ -455,13 +483,14 @@ local function barrel(parent: Instance, cf: CFrame, rng: Random)
 	end
 	-- Glowing stars piled on top
 	for i = 1, 3 do
-		local orb = neon(parent, "StarPile", Vector3.new(0.5, 0.5, 0.5), cf * CFrame.new(math.cos(i * 2.1) * 0.45, 2.5, math.sin(i * 2.1) * 0.45), if i == 2 then C.Holo else C.Gold, 0.05)
+		local orb = neon(parent, "StarPile", Vector3.new(0.5, 0.5, 0.5), cf * CFrame.new(math.cos(i * 2.1) * 0.45, 2.5, math.sin(i * 2.1) * 0.45), if i == 2 then C.Holo else C.Gold, 0.22)
 		orb.Shape = Enum.PartType.Ball
 	end
 end
 
 local function buildShop(parent: Instance, base: CFrame, AssetModels: any, rng: Random)
 	local shop = model("CelestialShop", parent)
+	setPersistent(shop)
 	shop:SetAttribute("AstreiaRole", "CelestialShop")
 
 	-- Wooden deck (ShopUI uses "Platform" as the stall centre)
@@ -551,7 +580,7 @@ local function buildShop(parent: Instance, base: CFrame, AssetModels: any, rng: 
 
 	-- Back wall with three shelves of glowing jars and star plushies
 	part(shop, "BackWall", Vector3.new(19, postH - 0.5, 0.5), base * CFrame.new(0, floorY + (postH - 0.5) / 2, 6.6), WOOD_DARK, Enum.Material.WoodPlanks, { CanCollide = true })
-	local jarColors = { C.Holo, Color3.fromRGB(255, 150, 210), C.Gold, Color3.fromRGB(150, 255, 200), Color3.fromRGB(190, 150, 255) }
+	local jarColors = { C.Holo, Color3.fromRGB(214, 154, 192), C.Gold, Color3.fromRGB(148, 206, 182), Color3.fromRGB(176, 152, 218) }
 	for s, shelfY in { 3.2, 5.6, 8.0 } do
 		local shelfCf = base * CFrame.new(0, floorY + shelfY, 5.6)
 		part(shop, "Shelf", Vector3.new(17.5, 0.3, 1.6), shelfCf, WOOD_LIGHT, Enum.Material.Wood)
@@ -562,7 +591,7 @@ local function buildShop(parent: Instance, base: CFrame, AssetModels: any, rng: 
 			if kind <= 2 then
 				local h = rng:NextNumber(0.8, 1.4)
 				cylinder(shop, "Jar", h, 0.8, shelfCf * CFrame.new(x, 0.15 + h / 2, 0), Color3.fromRGB(220, 230, 255), Enum.Material.Glass, { Transparency = 0.55 })
-				local jarGlow = cylinder(shop, "JarGlow", h * 0.7, 0.55, shelfCf * CFrame.new(x, 0.15 + h * 0.38, 0), color, Enum.Material.Neon)
+				local jarGlow = cylinder(shop, "JarGlow", h * 0.7, 0.55, shelfCf * CFrame.new(x, 0.15 + h * 0.38, 0), color, Enum.Material.Neon, { Transparency = 0.26, CastShadow = false })
 				cylinder(shop, "Cork", 0.2, 0.5, shelfCf * CFrame.new(x, 0.25 + h, 0), WOOD_LIGHT, Enum.Material.Wood)
 				if s == 2 and rng:NextNumber() < 0.5 then
 					light(jarGlow, color, 5, 0.3)
@@ -570,7 +599,7 @@ local function buildShop(parent: Instance, base: CFrame, AssetModels: any, rng: 
 			elseif kind == 3 then
 				neonStar(shop, shelfCf * CFrame.new(x, 0.75, 0), 1.1, C.Gold)
 			else
-				local orb = neon(shop, "Orb", Vector3.new(0.7, 0.7, 0.7), shelfCf * CFrame.new(x, 0.5, 0), color, 0.05)
+				local orb = neon(shop, "Orb", Vector3.new(0.7, 0.7, 0.7), shelfCf * CFrame.new(x, 0.5, 0), color, 0.24)
 				orb.Shape = Enum.PartType.Ball
 			end
 			x += rng:NextNumber(1.1, 1.7)
@@ -648,6 +677,523 @@ local function buildShop(parent: Instance, base: CFrame, AssetModels: any, rng: 
 end
 
 -- ============================================================================
+-- POI 1: Star Forge Anvil (Obsidian & Gold runic forge, east of the plaza)
+-- ============================================================================
+
+local function tryClonePOI(AssetModels: any, assetName: string): Model?
+	if AssetModels and AssetModels.TryCloneImported then
+		local ok, cloned = pcall(AssetModels.TryCloneImported, assetName)
+		if ok and cloned and typeof(cloned) == "Instance" and cloned:IsA("Model") then
+			return cloned
+		end
+	end
+	return nil
+end
+
+-- Regular octagon slab constructed from 4 rotated overlapping rectangles.
+local function octagonSlab(
+	parent: Instance,
+	name: string,
+	apothem: number,
+	height: number,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	extra: Props?
+)
+	local width = apothem * 2
+	local depth = width * math.tan(math.pi / 8)
+	for i = 0, 3 do
+		part(parent, name, Vector3.new(width, height, depth), cf * CFrame.Angles(0, i * math.pi / 4, 0), color, material, extra)
+	end
+end
+
+local function buildForgeBillboard(parent: Instance, anchorCf: CFrame)
+	local anchor = make("Part", {
+		Name = "ForgeLabelAnchor",
+		Size = Vector3.one * 0.2,
+		CFrame = anchorCf,
+		Transparency = 1,
+		CastShadow = false,
+		Parent = parent,
+	})
+	local billboard = make("BillboardGui", {
+		Name = "ForgeBillboard",
+		Adornee = anchor,
+		Size = UDim2.fromOffset(220, 50),
+		StudsOffset = Vector3.new(0, 0.4, 0),
+		MaxDistance = 85,
+		AlwaysOnTop = false,
+		LightInfluence = 0,
+		Parent = anchor,
+	})
+	local pill = make("Frame", {
+		Name = "Backdrop",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = C.ForgeObsidian,
+		BackgroundTransparency = 0.16,
+		BorderSizePixel = 0,
+		Parent = billboard,
+	})
+	make("UICorner", { CornerRadius = UDim.new(0, 12), Parent = pill })
+	make("UIStroke", {
+		Color = C.ForgeGold,
+		Thickness = 1.6,
+		Transparency = 0.2,
+		Parent = pill,
+	})
+	make("TextLabel", {
+		Name = "TitleLabel",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		FontFace = Font.fromEnum(Enum.Font.GothamBold),
+		Text = "Forge Stellaire",
+		TextSize = 18,
+		TextColor3 = Color3.fromRGB(246, 232, 198),
+		TextStrokeColor3 = Color3.fromRGB(10, 14, 28),
+		TextStrokeTransparency = 0.3,
+		Parent = pill,
+	})
+end
+
+local function buildForgePrism(parent: Instance, prismCf: CFrame): BasePart
+	local holder = model("ForgePrismGroup", parent)
+	holder:SetAttribute("AstreiaFloat", 0.42)
+	holder:SetAttribute("AstreiaSpin", 34)
+
+	local prism = neon(holder, "ForgePrism", Vector3.new(1.35, 1.35, 1.35), prismCf * CFrame.Angles(math.rad(45), 0, math.rad(45)), C.AuroraTeal, 0.20)
+	-- Translucent golden faceted shell & orbiting star fins
+	part(holder, "ForgePrismShell", Vector3.new(1.75, 1.75, 1.75), prismCf * CFrame.Angles(math.rad(45), math.rad(45), math.rad(45)), C.ForgeGold, Enum.Material.Glass, {
+		Transparency = 0.62,
+		CastShadow = false,
+	})
+	for i = 0, 3 do
+		local a = i * math.pi / 2
+		neon(holder, "PrismFin", Vector3.new(0.18, 0.72, 0.18), prismCf * CFrame.Angles(0, a, 0) * CFrame.new(1.25, 0, 0) * CFrame.Angles(0, 0, math.rad(45)), C.ForgeGold, 0.24)
+	end
+
+	light(prism, C.AuroraTeal, 18, 1.45)
+	make("ParticleEmitter", {
+		Name = "ForgeSparks",
+		Texture = "rbxasset://textures/particles/sparkles_main.dds",
+		Color = ColorSequence.new(C.AuroraTeal, C.ForgeGold),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.25, 0.34),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.25, 0.12),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Lifetime = NumberRange.new(1.8, 3.2),
+		Rate = 12,
+		Speed = NumberRange.new(1.2, 2.6),
+		EmissionDirection = Enum.NormalId.Top,
+		SpreadAngle = Vector2.new(38, 38),
+		Acceleration = Vector3.new(0, 1.8, 0),
+		Parent = prism,
+	})
+
+	holder.WorldPivot = prismCf
+	return prism
+end
+
+local function attachForgePrompt(host: BasePart, offset: Vector3)
+	local promptAnchor = make("Attachment", {
+		Name = "PromptAnchor",
+		Position = offset,
+		Parent = host,
+	})
+	local prompt = make("ProximityPrompt", {
+		Name = "StarForgePrompt",
+		ActionText = "Ouvrir la Forge",
+		ObjectText = "Forge Stellaire",
+		KeyboardKeyCode = Enum.KeyCode.E,
+		GamepadKeyCode = Enum.KeyCode.ButtonX,
+		HoldDuration = 0,
+		MaxActivationDistance = 12,
+		RequiresLineOfSight = false,
+		Parent = promptAnchor,
+	})
+	CollectionService:AddTag(prompt, "AstreiaForgePrompt")
+end
+
+local function buildStarForgeAnvil(parent: Instance, base: CFrame, AssetModels: any): Model
+	local forge = model("StarForgeAnvil", parent)
+	forge:SetAttribute("AstreiaRole", "StarForgeAnvil")
+	setPersistent(forge)
+	CollectionService:AddTag(forge, "AstreiaForgeAnvil")
+
+	local imported = tryClonePOI(AssetModels, "AstreiaForgeAnvil")
+	if imported then
+		imported.Name = "ImportedForgeAnvil"
+		imported.Parent = forge
+		local boxCf, boxSize = imported:GetBoundingBox()
+		local bottomY = boxCf.Position.Y - boxSize.Y * 0.5
+		local currentPivot = imported:GetPivot()
+		local yLift = currentPivot.Position.Y - bottomY
+		imported:PivotTo(base * CFrame.new(0, yLift, 0))
+		local host = imported.PrimaryPart or imported:FindFirstChildWhichIsA("BasePart", true)
+		if host and host:IsA("BasePart") then
+			forge.PrimaryPart = host
+			attachForgePrompt(host, Vector3.new(0, math.min(boxSize.Y * 0.4, 2.2), 0))
+		end
+		if not forge:FindFirstChild("ForgePrism", true) then
+			buildForgePrism(forge, base * CFrame.new(0, boxSize.Y + 2.4, 0))
+		end
+		buildForgeBillboard(forge, base * CFrame.new(0, boxSize.Y + 5.2, 0))
+		return forge
+	end
+
+	-- Octagonal runic plinth (two stepped obsidian tiers + golden rim)
+	local lowerH = 0.7
+	local upperH = 0.65
+	local plinthTop = lowerH + upperH
+	octagonSlab(forge, "PlinthLower", 5.2, lowerH, base * CFrame.new(0, lowerH / 2, 0), C.ForgeObsidianMid, Enum.Material.Slate, { CanCollide = true })
+	octagonSlab(forge, "PlinthUpper", 3.6, upperH, base * CFrame.new(0, lowerH + upperH / 2, 0), C.ForgeObsidian, Enum.Material.Slate, { CanCollide = true })
+	octagonSlab(forge, "PlinthGoldTrim", 3.72, 0.14, base * CFrame.new(0, plinthTop - 0.08, 0), C.ForgeGold, Enum.Material.Metal, { CastShadow = false })
+	runeRing(forge, base * CFrame.new(0, lowerH + 0.04, 0), 4.45, 16, C.AuroraTeal, 0.24)
+	runeRing(forge, base * CFrame.new(0, plinthTop + 0.04, 0), 2.95, 12, C.ForgeGold, 0.28)
+
+	-- Four corner rune bollards framing the anvil
+	for i = 0, 3 do
+		local a = math.pi / 4 + i * math.pi / 2
+		local pCf = base * CFrame.new(math.cos(a) * 4.55, lowerH, math.sin(a) * 4.55) * CFrame.Angles(0, -a, 0)
+		part(forge, "CornerPillar", Vector3.new(0.85, 2.5, 0.85), pCf * CFrame.new(0, 1.25, 0), C.ForgeObsidian, Enum.Material.Slate, { CanCollide = true })
+		part(forge, "CornerCap", Vector3.new(1.05, 0.22, 1.05), pCf * CFrame.new(0, 2.55, 0), C.ForgeGold, Enum.Material.Metal, { CastShadow = false })
+		neon(forge, "CornerRune", Vector3.new(0.14, 1.5, 0.14), pCf * CFrame.new(-0.44, 1.3, 0), C.AuroraTeal, 0.24)
+		local tip = neon(forge, "CornerCrystal", Vector3.new(0.42, 0.7, 0.42), pCf * CFrame.new(0, 3.0, 0) * CFrame.Angles(0, math.rad(45), 0), if i % 2 == 0 then C.AuroraTeal else C.ForgeGold, 0.22)
+		if i % 2 == 0 then
+			light(tip, C.AuroraTeal, 8, 0.5)
+		end
+	end
+
+	-- Obsidian & gold anvil
+	local anvilBaseY = plinthTop
+	part(forge, "AnvilFoot", Vector3.new(3.6, 0.75, 2.3), base * CFrame.new(0, anvilBaseY + 0.375, 0), C.ForgeObsidian, Enum.Material.Basalt, { CanCollide = true })
+	part(forge, "AnvilFootTrim", Vector3.new(3.75, 0.16, 2.45), base * CFrame.new(0, anvilBaseY + 0.72, 0), C.ForgeGold, Enum.Material.Metal, { CastShadow = false })
+	part(forge, "AnvilWaist", Vector3.new(2.1, 1.1, 1.45), base * CFrame.new(0, anvilBaseY + 1.3, 0), C.ForgeObsidianMid, Enum.Material.Slate, { CanCollide = true })
+	part(forge, "AnvilWaistBand", Vector3.new(2.26, 0.2, 1.6), base * CFrame.new(0, anvilBaseY + 1.3, 0), C.ForgeGold, Enum.Material.Metal, { CastShadow = false })
+	local anvilBody = part(forge, "AnvilBody", Vector3.new(4.4, 1.35, 2.2), base * CFrame.new(0, anvilBaseY + 2.5, 0), C.ForgeObsidian, Enum.Material.Metal, { CanCollide = true })
+	part(forge, "AnvilFaceTrim", Vector3.new(4.56, 0.16, 2.34), base * CFrame.new(0, anvilBaseY + 3.12, 0), C.ForgeGold, Enum.Material.Metal, { CastShadow = false })
+	-- Tapered horn (-X) and stepped heel (+X)
+	make("WedgePart", {
+		Name = "AnvilHorn",
+		Size = Vector3.new(1.5, 1.25, 2.2),
+		CFrame = base * CFrame.new(-3.25, anvilBaseY + 2.52, 0) * CFrame.Angles(0, math.rad(90), math.rad(180)),
+		Color = C.ForgeObsidian,
+		Material = Enum.Material.Metal,
+		CanCollide = true,
+		Parent = forge,
+	})
+	part(forge, "AnvilHeel", Vector3.new(1.2, 0.9, 1.9), base * CFrame.new(2.7, anvilBaseY + 2.72, 0), C.ForgeObsidianMid, Enum.Material.Metal, { CanCollide = true })
+	-- Bioluminescent rune inlay along the front and back flanks of the anvil
+	for side = -1, 1, 2 do
+		neon(forge, "AnvilRune", Vector3.new(3.2, 0.16, 0.12), base * CFrame.new(0, anvilBaseY + 2.5, side * 1.12), C.AuroraTeal, 0.22)
+		neon(forge, "AnvilRuneAccent", Vector3.new(0.45, 0.45, 0.14), base * CFrame.new(0, anvilBaseY + 2.5, side * 1.13) * CFrame.Angles(0, 0, math.rad(45)), C.ForgeGold, 0.20)
+	end
+
+	forge.PrimaryPart = anvilBody
+	attachForgePrompt(anvilBody, Vector3.new(0, 1.2, -1.6))
+
+	-- Floating bioluminescent star prism + ascending sparks + billboard
+	buildForgePrism(forge, base * CFrame.new(0, anvilBaseY + 5.6, 0))
+	buildForgeBillboard(forge, base * CFrame.new(0, anvilBaseY + 8.5, 0))
+
+	return forge
+end
+
+-- ============================================================================
+-- POI 2: Cooperative Ritual Altar (Moonstone podium, crystal, dual rings, beam)
+-- ============================================================================
+
+local function buildRitualRing(
+	parent: Instance,
+	ringName: string,
+	centerCf: CFrame,
+	radius: number,
+	tiltCf: CFrame,
+	primaryColor: Color3,
+	secondaryColor: Color3,
+	spinSpeed: number
+): Model
+	local ringModel = model(ringName, parent)
+	ringModel:SetAttribute("AstreiaSpin", spinSpeed)
+
+	local hubCore = make("Part", {
+		Name = "RingPivot",
+		Size = Vector3.one * 0.2,
+		CFrame = centerCf,
+		Transparency = 1,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Parent = ringModel,
+	})
+	ringModel.PrimaryPart = hubCore
+
+	local tilted = centerCf * tiltCf
+	local segments = 18
+	local segLen = (2 * math.pi * radius / segments) * 0.72
+	for i = 1, segments do
+		local a = (i / segments) * math.pi * 2
+		local color = if i % 3 == 0 then secondaryColor else primaryColor
+		neon(
+			ringModel,
+			"RingSegment",
+			Vector3.new(segLen, 0.16, 0.26),
+			tilted * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, -radius),
+			color,
+			0.24
+		)
+	end
+
+	ringModel.WorldPivot = centerCf
+	return ringModel
+end
+
+local function buildRitualBillboard(parent: Instance, anchorCf: CFrame)
+	local anchor = make("Part", {
+		Name = "RitualLabelAnchor",
+		Size = Vector3.one * 0.2,
+		CFrame = anchorCf,
+		Transparency = 1,
+		CastShadow = false,
+		Parent = parent,
+	})
+	local billboard = make("BillboardGui", {
+		Name = "RitualBillboard",
+		Adornee = anchor,
+		Size = UDim2.fromOffset(300, 56),
+		StudsOffset = Vector3.new(0, 0.4, 0),
+		MaxDistance = 95,
+		AlwaysOnTop = false,
+		LightInfluence = 0,
+		Parent = anchor,
+	})
+	local pill = make("Frame", {
+		Name = "Backdrop",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = C.ForgeObsidian,
+		BackgroundTransparency = 0.16,
+		BorderSizePixel = 0,
+		Parent = billboard,
+	})
+	make("UICorner", { CornerRadius = UDim.new(0, 12), Parent = pill })
+	make("UIStroke", {
+		Color = C.AuroraTeal,
+		Thickness = 1.6,
+		Transparency = 0.22,
+		Parent = pill,
+	})
+	make("TextLabel", {
+		Name = "StatusLabel",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		FontFace = Font.fromEnum(Enum.Font.GothamBold),
+		Text = "Rituel Coopératif • 0 / 60",
+		TextSize = 18,
+		TextColor3 = Color3.fromRGB(224, 245, 255),
+		TextStrokeColor3 = Color3.fromRGB(10, 14, 28),
+		TextStrokeTransparency = 0.3,
+		Parent = pill,
+	})
+end
+
+local function attachRitualBeam(crystal: BasePart)
+	if crystal:FindFirstChild("RitualBeam") then
+		return
+	end
+	local a0 = make("Attachment", {
+		Name = "BeamStart",
+		Position = Vector3.zero,
+		Parent = crystal,
+	})
+	local a1 = make("Attachment", {
+		Name = "BeamEnd",
+		Position = Vector3.new(0, 90, 0),
+		Parent = crystal,
+	})
+	make("Beam", {
+		Name = "RitualBeam",
+		Attachment0 = a0,
+		Attachment1 = a1,
+		Color = ColorSequence.new(C.AuroraTeal, C.NebulaViolet),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.72),
+			NumberSequenceKeypoint.new(0.55, 0.88),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Width0 = 1.6,
+		Width1 = 3.2,
+		FaceCamera = true,
+		Segments = 12,
+		Parent = crystal,
+	})
+end
+
+local function buildRitualCrystal(parent: Instance, crystalCf: CFrame): BasePart
+	local holder = model("RitualCrystalGroup", parent)
+	holder:SetAttribute("AstreiaFloat", 0.55)
+	holder:SetAttribute("AstreiaSpin", 18)
+
+	local crystal = neon(
+		holder,
+		"RitualCrystal",
+		Vector3.new(1.85, 3.8, 1.85),
+		crystalCf * CFrame.Angles(0, math.rad(45), 0),
+		C.AuroraTeal,
+		0.20
+	)
+	-- Faceted top & bottom crystal tips + translucent violet glass aura shell
+	for i = 0, 3 do
+		local yaw = i * math.pi / 2 + math.rad(45)
+		make("CornerWedgePart", {
+			Name = "CrystalTipTop",
+			Material = Enum.Material.Neon,
+			Color = C.NebulaViolet:Lerp(C.AuroraTeal, 0.45),
+			Transparency = 0.22,
+			Size = Vector3.new(0.92, 1.6, 0.92),
+			CFrame = crystalCf * CFrame.new(0, 2.7, 0) * CFrame.Angles(0, yaw, 0) * CFrame.new(-0.46, 0, 0.46),
+			CastShadow = false,
+			Parent = holder,
+		})
+		make("CornerWedgePart", {
+			Name = "CrystalTipBottom",
+			Material = Enum.Material.Neon,
+			Color = C.NebulaViolet,
+			Transparency = 0.22,
+			Size = Vector3.new(0.92, 1.6, 0.92),
+			CFrame = crystalCf * CFrame.new(0, -2.7, 0) * CFrame.Angles(math.rad(180), yaw, 0) * CFrame.new(-0.46, 0, 0.46),
+			CastShadow = false,
+			Parent = holder,
+		})
+	end
+	part(holder, "CrystalAuraShell", Vector3.new(2.55, 4.5, 2.55), crystalCf * CFrame.Angles(0, math.rad(45), 0), C.NebulaViolet, Enum.Material.Glass, {
+		Transparency = 0.64,
+		CastShadow = false,
+	})
+
+	make("PointLight", {
+		Name = "RitualLight",
+		Color = C.AuroraTeal,
+		Range = 26,
+		Brightness = 1.6,
+		Shadows = false,
+		Parent = crystal,
+	})
+	make("ParticleEmitter", {
+		Name = "RitualMotes",
+		Texture = "rbxasset://textures/particles/sparkles_main.dds",
+		Color = ColorSequence.new(C.AuroraTeal, C.NebulaViolet),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.3, 0.36),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.3, 0.15),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Lifetime = NumberRange.new(2.2, 3.8),
+		Rate = 10,
+		Speed = NumberRange.new(0.8, 1.8),
+		SpreadAngle = Vector2.new(180, 180),
+		Acceleration = Vector3.new(0, 1.2, 0),
+		Parent = crystal,
+	})
+	attachRitualBeam(crystal)
+
+	holder.WorldPivot = crystalCf
+	return crystal
+end
+
+local function buildRitualAltar(parent: Instance, base: CFrame, AssetModels: any): Model
+	local altar = model("RitualAltar", parent)
+	altar:SetAttribute("AstreiaRole", "RitualAltar")
+	setPersistent(altar)
+	CollectionService:AddTag(altar, "AstreiaRitualAltar")
+
+	local imported = tryClonePOI(AssetModels, "AstreiaRitualAltar")
+	if imported then
+		imported.Name = "ImportedRitualAltar"
+		imported.Parent = altar
+		local boxCf, boxSize = imported:GetBoundingBox()
+		local bottomY = boxCf.Position.Y - boxSize.Y * 0.5
+		local currentPivot = imported:GetPivot()
+		local yLift = currentPivot.Position.Y - bottomY
+		imported:PivotTo(base * CFrame.new(0, yLift, 0))
+		if imported.PrimaryPart then
+			altar.PrimaryPart = imported.PrimaryPart
+		end
+		local crystalCf = base * CFrame.new(0, math.max(boxSize.Y + 2.0, 7.0), 0)
+		local existingCrystal = altar:FindFirstChild("RitualCrystal", true)
+		if existingCrystal and existingCrystal:IsA("BasePart") then
+			attachRitualBeam(existingCrystal)
+		else
+			buildRitualCrystal(altar, crystalCf)
+		end
+		if not altar:FindFirstChild("RitualRing1", true) then
+			buildRitualRing(altar, "RitualRing1", crystalCf, 3.8, CFrame.Angles(math.rad(22), 0, math.rad(14)), C.AuroraTeal, C.ForgeGold, 22)
+		end
+		if not altar:FindFirstChild("RitualRing2", true) then
+			buildRitualRing(altar, "RitualRing2", crystalCf, 5.2, CFrame.Angles(math.rad(-25), 0, math.rad(-18)), C.NebulaViolet, C.AuroraTeal, -15)
+		end
+		if not altar:FindFirstChild("StatusLabel", true) then
+			buildRitualBillboard(altar, crystalCf * CFrame.new(0, 5.4, 0))
+		end
+		return altar
+	end
+
+	-- Three-tier stepped moonstone podium (walkable)
+	local t1H, t2H, t3H = 0.6, 0.6, 0.7
+	local podiumTop = t1H + t2H + t3H
+	local step1 = cylinder(altar, "PodiumStep1", t1H, 17.5, base * CFrame.new(0, t1H / 2, 0), C.StonePale:Lerp(C.RockLight, 0.35), Enum.Material.Marble, { CanCollide = true })
+	cylinder(altar, "PodiumStep2", t2H, 13.0, base * CFrame.new(0, t1H + t2H / 2, 0), C.StonePale:Lerp(C.RockLight, 0.18), Enum.Material.Marble, { CanCollide = true })
+	cylinder(altar, "PodiumStep3", t3H, 8.4, base * CFrame.new(0, t1H + t2H + t3H / 2, 0), C.StonePale, Enum.Material.Marble, { CanCollide = true })
+	cylinder(altar, "AltarCradle", 0.55, 4.4, base * CFrame.new(0, podiumTop + 0.275, 0), C.ForgeObsidian, Enum.Material.Slate, { CanCollide = true })
+	cylinder(altar, "CradleTrim", 0.14, 4.65, base * CFrame.new(0, podiumTop + 0.52, 0), C.ForgeGold, Enum.Material.Metal, { CastShadow = false })
+	altar.PrimaryPart = step1
+
+	-- Inlaid glowing ritual rune circles on the moonstone tiers
+	runeRing(altar, base * CFrame.new(0, t1H + 0.04, 0), 7.6, 22, C.NebulaViolet, 0.28)
+	runeRing(altar, base * CFrame.new(0, t1H + t2H + 0.04, 0), 5.4, 18, C.AuroraTeal, 0.24)
+	runeRing(altar, base * CFrame.new(0, podiumTop + 0.04, 0), 3.3, 14, C.ForgeGold, 0.26)
+
+	-- Four twilight crystal obelisks framing the ritual podium
+	for i = 0, 3 do
+		local a = math.pi / 4 + i * math.pi / 2
+		local obCf = base * CFrame.new(math.cos(a) * 6.9, t1H, math.sin(a) * 6.9) * CFrame.Angles(0, -a, 0)
+		part(altar, "ObeliskBase", Vector3.new(1.5, 0.7, 1.5), obCf * CFrame.new(0, 0.35, 0), C.RockMid, Enum.Material.Slate, { CanCollide = true })
+		part(altar, "ObeliskShaft", Vector3.new(0.95, 5.4, 0.95), obCf * CFrame.new(-0.25, 3.2, 0) * CFrame.Angles(0, 0, math.rad(7)), C.ForgeObsidianMid, Enum.Material.Slate, { CanCollide = true })
+		neon(altar, "ObeliskRune", Vector3.new(0.14, 3.4, 0.2), obCf * CFrame.new(-0.74, 3.2, 0) * CFrame.Angles(0, 0, math.rad(7)), if i % 2 == 0 then C.AuroraTeal else C.NebulaViolet, 0.24)
+		local orb = neon(altar, "ObeliskTip", Vector3.new(0.65, 0.65, 0.65), obCf * CFrame.new(-0.62, 6.25, 0) * CFrame.Angles(math.rad(45), 0, math.rad(45)), if i % 2 == 0 then C.AuroraTeal else C.NebulaViolet, 0.22)
+		if i % 2 == 0 then
+			light(orb, C.NebulaViolet, 10, 0.55)
+		end
+	end
+
+	-- Floating central crystal + dual concentric runic rings + sky beam + status billboard
+	local crystalCf = base * CFrame.new(0, podiumTop + 5.6, 0)
+	buildRitualCrystal(altar, crystalCf)
+	buildRitualRing(altar, "RitualRing1", crystalCf, 3.8, CFrame.Angles(math.rad(22), 0, math.rad(14)), C.AuroraTeal, C.ForgeGold, 22)
+	buildRitualRing(altar, "RitualRing2", crystalCf, 5.2, CFrame.Angles(math.rad(-25), 0, math.rad(-18)), C.NebulaViolet, C.AuroraTeal, -15)
+	buildRitualBillboard(altar, crystalCf * CFrame.new(0, 5.5, 0))
+
+	return altar
+end
+
+-- ============================================================================
 -- Public API
 -- ============================================================================
 
@@ -661,6 +1207,8 @@ function SocialHubBuilder.Reserved(island: any): { { position: Vector3, radius: 
 		table.insert(list, { position = island.Center + spec.offset, radius = 11 })
 	end
 	table.insert(list, { position = island.Center + SHOP_OFFSET, radius = SHOP_RADIUS + 2 })
+	table.insert(list, { position = island.Center + FORGE_OFFSET, radius = FORGE_RADIUS })
+	table.insert(list, { position = island.Center + RITUAL_OFFSET, radius = RITUAL_RADIUS })
 	return list
 end
 
@@ -685,9 +1233,11 @@ function SocialHubBuilder.Build(island: any?, parent: Instance?): Model?
 	end
 
 	local hub = model("SocialHub", root)
+	setPersistent(hub)
 	local c: Vector3 = sanctuary.Center
 	local flatCenter = Vector3.new(c.X, c.Y, c.Z)
 	local rng = Random.new(31337)
+	local assetModels = loadAssetModels()
 
 	for _, spec in MONOLITHS do
 		local pos = c + spec.offset
@@ -695,7 +1245,13 @@ function SocialHubBuilder.Build(island: any?, parent: Instance?): Model?
 	end
 
 	local shopPos = c + SHOP_OFFSET
-	buildShop(hub, CFrame.lookAt(shopPos, flatCenter), loadAssetModels(), rng)
+	buildShop(hub, CFrame.lookAt(shopPos, flatCenter), assetModels, rng)
+
+	local forgePos = c + FORGE_OFFSET
+	buildStarForgeAnvil(hub, CFrame.lookAt(forgePos, flatCenter), assetModels)
+
+	local ritualPos = c + RITUAL_OFFSET
+	buildRitualAltar(hub, CFrame.lookAt(ritualPos, flatCenter), assetModels)
 
 	return hub
 end
