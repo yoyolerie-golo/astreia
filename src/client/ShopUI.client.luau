@@ -47,6 +47,8 @@ local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
+local DS = Theme.DS
+local D = DS.Colors
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
@@ -60,9 +62,8 @@ local LIST_Y = 126
 local ROW_H = 44
 local ROW_GAP = 5
 local DETAIL_Y = LIST_Y + 4 * (ROW_H + ROW_GAP) + 6
-local GOLD = Color3.fromRGB(255, 206, 120)
+local GOLD = D.Gold
 local HOLO = Color3.fromRGB(110, 190, 255)
-local GREEN = Color3.fromRGB(70, 158, 112)
 local TIERS = { "I", "II", "III", "IV", "V" }
 local FREEZE_ACTION = "AstreiaCelestialShopFreeze"
 local CLOSE_ACTION = "AstreiaCelestialShopClose"
@@ -292,14 +293,39 @@ local panel: Frame = create("Frame", {
 	AnchorPoint = Vector2.new(1, 0.5),
 	Position = UDim2.new(1, -24, 0.5, 0),
 	Size = UDim2.new(0, PANEL_W, 1, -60),
-	BackgroundColor3 = Colors.Panel,
-	BackgroundTransparency = Theme.PANEL_TRANSPARENCY,
+	BackgroundColor3 = Color3.new(1, 1, 1),
+	BackgroundTransparency = DS.WindowTransparency,
 	Parent = canvas,
 }, {
-	UIUtil.corner(UDim.new(0, 22)),
-	UIUtil.stroke(GOLD, 0.35),
-	UIUtil.verticalGradient(Colors.PanelTop, Colors.PanelBottom),
+	create("UICorner", { CornerRadius = DS.WindowCorner }),
+	create("UIStroke", {
+		Color = D.Gold,
+		Thickness = DS.OuterStroke,
+		Transparency = DS.OuterStrokeTransparency,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}),
+	create("UIGradient", {
+		Color = ColorSequence.new(D.WindowTop, D.WindowBottom),
+		Rotation = 90,
+	}),
 	create("UISizeConstraint", { MaxSize = Vector2.new(PANEL_W, 720) }),
+})
+create("Frame", {
+	Name = "InnerBorder",
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.new(1, -DS.InnerInset * 2, 1, -DS.InnerInset * 2),
+	ZIndex = 2,
+	Parent = panel,
+}, {
+	create("UICorner", { CornerRadius = UDim.new(0, math.max(2, DS.WindowCorner.Offset - DS.InnerInset)) }),
+	create("UIStroke", {
+		Color = D.Gold,
+		Thickness = DS.InnerStroke,
+		Transparency = DS.InnerStrokeTransparency,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}),
 })
 
 -- Header ------------------------------------------------------------------
@@ -314,10 +340,10 @@ create("TextLabel", {
 	BackgroundTransparency = 1,
 	Position = UDim2.fromOffset(24, 16),
 	Size = UDim2.new(1, -90, 0, 36),
-	FontFace = Theme.Fonts.Title,
-	Text = "Échoppe Céleste",
-	TextColor3 = GOLD,
-	TextSize = 32,
+	FontFace = DS.Fonts.Title,
+	Text = "ÉCHOPPE CÉLESTE",
+	TextColor3 = D.Title,
+	TextSize = 26,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	Parent = header,
 })
@@ -325,10 +351,10 @@ create("TextLabel", {
 	BackgroundTransparency = 1,
 	Position = UDim2.fromOffset(24, 52),
 	Size = UDim2.new(1, -90, 0, 20),
-	FontFace = Theme.Fonts.Body,
+	FontFace = DS.Fonts.Body,
 	Text = "Filets et lanternes tissés de lumière.",
-	TextColor3 = Colors.InkSoft,
-	TextSize = 16,
+	TextColor3 = D.Secondary,
+	TextSize = 14,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	Parent = header,
 })
@@ -337,14 +363,23 @@ local closeButton: TextButton = create("TextButton", {
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -18, 0, 18),
 	Size = UDim2.fromOffset(40, 40),
-	BackgroundColor3 = Colors.PanelHover,
+	BackgroundColor3 = D.SecondaryBg,
+	BackgroundTransparency = DS.SecondaryTransparency,
 	AutoButtonColor = false,
-	FontFace = Theme.Fonts.Title,
+	FontFace = DS.Fonts.BodyBold,
 	Text = "X",
-	TextColor3 = Colors.Ink,
-	TextSize = 20,
+	TextColor3 = D.Gold,
+	TextSize = 18,
 	Parent = header,
-}, { UIUtil.corner(UDim.new(1, 0)), UIUtil.stroke(Colors.StrokeSoft, 0.3) })
+}, {
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+	create("UIStroke", {
+		Color = D.Gold,
+		Thickness = DS.OuterStroke,
+		Transparency = DS.OuterStrokeTransparency,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}),
+})
 
 local balanceHolder: Frame = create("Frame", {
 	Name = "Balance",
@@ -398,11 +433,12 @@ local detail: CanvasGroup = create("CanvasGroup", {
 	Name = "Detail",
 	Position = UDim2.fromOffset(24, DETAIL_Y),
 	Size = UDim2.new(1, -48, 1, -DETAIL_Y - 16),
-	BackgroundColor3 = Colors.Shadow,
-	BackgroundTransparency = 0.45,
+	BackgroundColor3 = D.CardBg,
+	BackgroundTransparency = DS.CardTransparency,
 	Parent = panel,
 }, {
-	UIUtil.corner(UDim.new(0, 16)),
+	create("UICorner", { CornerRadius = DS.CardCorner }),
+	create("UIStroke", { Color = D.CardStroke, Thickness = 1, Transparency = 0.35 }),
 	UIUtil.padding(14),
 })
 local detailScroll: ScrollingFrame = create("ScrollingFrame", {
@@ -473,36 +509,38 @@ local statsGrid: Frame = create("Frame", {
 	}),
 })
 
+local actionStroke: UIStroke = create("UIStroke", {
+	Color = D.GoldLight,
+	Thickness = 1,
+	Transparency = 0.35,
+	ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+})
 local actionButton: TextButton = create("TextButton", {
 	Name = "Action",
 	AnchorPoint = Vector2.new(0, 1),
 	Position = UDim2.fromScale(0, 1),
 	Size = UDim2.new(1, 0, 0, 48),
-	BackgroundColor3 = GREEN,
+	BackgroundColor3 = Color3.new(1, 1, 1),
+	BackgroundTransparency = 0,
 	AutoButtonColor = false,
-	FontFace = Theme.Fonts.Title,
+	FontFace = DS.Fonts.BodyBold,
 	Text = "",
-	TextColor3 = Colors.Ink,
-	TextSize = 21,
+	TextColor3 = D.ButtonText,
+	TextSize = 18,
 	Parent = detail,
 }, {
-	UIUtil.corner(UDim.new(0, 14)),
-	UIUtil.stroke(Color3.new(1, 1, 1), 0.6),
+	create("UICorner", { CornerRadius = DS.ButtonCorner }),
+	actionStroke,
 })
 local shimmer: UIGradient = create("UIGradient", {
 	Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
-		ColorSequenceKeypoint.new(0.45, Color3.new(1, 1, 1)),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 250, 225)),
-		ColorSequenceKeypoint.new(0.55, Color3.new(1, 1, 1)),
-		ColorSequenceKeypoint.new(1, Color3.new(1, 1, 1)),
+		ColorSequenceKeypoint.new(0, D.ButtonTop),
+		ColorSequenceKeypoint.new(0.45, D.ButtonTop),
+		ColorSequenceKeypoint.new(0.5, D.GoldLight),
+		ColorSequenceKeypoint.new(0.55, D.ButtonBottom),
+		ColorSequenceKeypoint.new(1, D.ButtonBottom),
 	}),
-	Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.08),
-		NumberSequenceKeypoint.new(0.5, 0),
-		NumberSequenceKeypoint.new(1, 0.08),
-	}),
-	Rotation = 20,
+	Rotation = 25,
 	Offset = Vector2.new(-1, 0),
 	Parent = actionButton,
 })
@@ -577,18 +615,42 @@ local function renderAction(item: Item)
 	local enabled = not busy
 	if s == "Equipped" then
 		actionButton.Text = "Équipé"
-		actionButton.BackgroundColor3 = Colors.PanelHover
+		shimmer.Enabled = false
+		actionButton.BackgroundColor3 = D.SecondaryBg
+		actionButton:SetAttribute("BaseBgTransparency", DS.SecondaryTransparency)
+		actionButton.TextColor3 = D.Gold
+		actionButton.FontFace = DS.Fonts.Body
+		actionStroke.Color = D.SecondaryStroke
+		actionStroke.Transparency = DS.SecondaryStrokeTransparency
 		enabled = false
 	elseif s == "Owned" then
 		actionButton.Text = "Équiper"
-		actionButton.BackgroundColor3 = Color3.fromRGB(96, 120, 220)
+		shimmer.Enabled = false
+		actionButton.BackgroundColor3 = D.SecondaryBg
+		actionButton:SetAttribute("BaseBgTransparency", DS.SecondaryTransparency)
+		actionButton.TextColor3 = D.SecondaryText
+		actionButton.FontFace = DS.Fonts.Body
+		actionStroke.Color = D.SecondaryStroke
+		actionStroke.Transparency = DS.SecondaryStrokeTransparency
 	elseif confirmId == item.Id and os.clock() <= confirmUntil then
 		actionButton.Text = "Confirmer l'achat ?"
-		actionButton.BackgroundColor3 = Color3.fromRGB(214, 150, 60)
+		shimmer.Enabled = true
+		actionButton.BackgroundColor3 = Color3.new(1, 1, 1)
+		actionButton:SetAttribute("BaseBgTransparency", 0)
+		actionButton.TextColor3 = D.ButtonText
+		actionButton.FontFace = DS.Fonts.BodyBold
+		actionStroke.Color = D.GoldLight
+		actionStroke.Transparency = 0.2
 	else
 		local affordable = profile ~= nil and profile.Stardust >= item.Cost
 		actionButton.Text = "Acheter · " .. UIUtil.formatNumber(item.Cost) .. " Stardust"
-		actionButton.BackgroundColor3 = if affordable then GREEN else Color3.fromRGB(120, 76, 96)
+		shimmer.Enabled = true
+		actionButton.BackgroundColor3 = Color3.new(1, 1, 1)
+		actionButton:SetAttribute("BaseBgTransparency", if affordable then 0 else 0.45)
+		actionButton.TextColor3 = D.ButtonText
+		actionButton.FontFace = DS.Fonts.BodyBold
+		actionStroke.Color = D.GoldLight
+		actionStroke.Transparency = if affordable then 0.35 else 0.65
 	end
 	Widgets.setEnabled(actionButton, enabled)
 end
@@ -608,13 +670,18 @@ local function makeRow(item: Item, order: number)
 		AutoButtonColor = false,
 		Text = "",
 		Size = UDim2.new(1, 0, 0, ROW_H),
-		BackgroundColor3 = Colors.PanelHover,
-		BackgroundTransparency = 0.35,
+		BackgroundColor3 = D.CardBg,
+		BackgroundTransparency = DS.CardTransparency,
 		LayoutOrder = order,
 		Parent = list,
-	}, { UIUtil.corner(UDim.new(0, 14)) })
-	local stroke = UIUtil.stroke(item.Color, 0.7)
-	stroke.Parent = row
+	}, { create("UICorner", { CornerRadius = DS.CardCorner }) })
+	local stroke: UIStroke = create("UIStroke", {
+		Color = D.CardStroke,
+		Thickness = DS.CardStroke,
+		Transparency = 0.35,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = row,
+	})
 
 	Icons.new(row, item.Category .. string.sub(item.Id, 1, -#item.Category - 1), {
 		AnchorPoint = Vector2.new(0, 0.5),
@@ -682,7 +749,7 @@ local function rebuildRows(animate: boolean)
 			row.BackgroundTransparency = 1
 			task.delay(order * 0.05, function()
 				UIUtil.tween(scale, Theme.Motion.Pop, { Scale = 1 })
-				UIUtil.tween(row, Theme.Motion.Normal, { BackgroundTransparency = 0.35 })
+				UIUtil.tween(row, Theme.Motion.Normal, { BackgroundTransparency = DS.CardTransparency })
 			end)
 		end
 	end
@@ -704,19 +771,16 @@ local function renderRows()
 			ref.status.TextColor3 = if profile and profile.Stardust >= item.Cost then Colors.Stardust else Colors.Danger
 		end
 		local selected = id == selectedId
-		ref.stroke.Transparency = if selected then 0 else 0.7
-		ref.stroke.Thickness = if selected then 3 else 2
-		ref.frame.BackgroundColor3 = if selected then Colors.PanelHover:Lerp(item.Color, 0.25) else Colors.PanelHover
+		ref.stroke.Color = if selected then D.CardStrokeHot else D.CardStroke
+		ref.stroke.Transparency = if selected then 0.05 else 0.35
+		ref.stroke.Thickness = if selected then 2 else DS.CardStroke
+		ref.frame.BackgroundColor3 = if selected then Color3.fromHex("#1F3058") else D.CardBg
 	end
 end
 
 local function renderTabs()
 	for cat, button in tabButtons do
-		local on = cat == category
-		UIUtil.tween(button, Theme.Motion.Normal, {
-			BackgroundColor3 = if on then GOLD else Colors.PanelHover,
-			TextColor3 = if on then Colors.InkOnLight else Colors.InkSoft,
-		})
+		Widgets.setTabActive(button, cat == category)
 	end
 end
 
@@ -1021,18 +1085,15 @@ end)
 UIUtil.bindButton(closeButton, close)
 
 local function addTab(cat: Category, text: string, order: number)
-	local button: TextButton = create("TextButton", {
-		Name = cat,
-		AutoButtonColor = false,
-		Size = UDim2.fromOffset(150, 36),
-		BackgroundColor3 = Colors.PanelHover,
-		FontFace = Theme.Fonts.BodyBold,
-		Text = text,
-		TextColor3 = Colors.InkSoft,
-		TextSize = 17,
-		LayoutOrder = order,
-		Parent = tabsRow,
-	}, { UIUtil.corner(UDim.new(1, 0)) })
+	local button = Widgets.button({
+		text = text,
+		variant = "secondary",
+		size = Vector2.new(150, 36),
+		textSize = 16,
+		layoutOrder = order,
+		parent = tabsRow,
+	})
+	button.Name = cat
 	tabButtons[cat] = button
 	UIUtil.bindButton(button, function()
 		if category == cat then

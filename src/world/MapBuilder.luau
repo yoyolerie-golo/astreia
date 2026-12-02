@@ -67,11 +67,11 @@ local C = {
 	StoneWarm = Color3.fromRGB(196, 182, 170),
 	Brass = Color3.fromRGB(214, 168, 96),
 	Wood = Color3.fromRGB(110, 78, 66),
-	AuroraTeal = Color3.fromRGB(88, 232, 214),
-	NebulaViolet = Color3.fromRGB(170, 120, 255),
-	WarmGold = Color3.fromRGB(255, 200, 120),
-	RosePink = Color3.fromRGB(255, 140, 200),
-	IceBlue = Color3.fromRGB(150, 210, 255),
+	AuroraTeal = Color3.fromRGB(118, 202, 196),
+	NebulaViolet = Color3.fromRGB(164, 134, 214),
+	WarmGold = Color3.fromRGB(224, 184, 128),
+	RosePink = Color3.fromRGB(214, 146, 182),
+	IceBlue = Color3.fromRGB(152, 192, 224),
 }
 
 local ISLAND_THEME = {
@@ -84,7 +84,7 @@ local ISLAND_THEME = {
 	},
 	WhisperingAtoll = {
 		grass = Color3.fromRGB(46, 100, 110),
-		flowers = { C.AuroraTeal, C.IceBlue, Color3.fromRGB(180, 255, 230) },
+		flowers = { C.AuroraTeal, C.IceBlue, Color3.fromRGB(164, 214, 202) },
 		crystal = C.AuroraTeal,
 		treeLeaves = { Color3.fromRGB(70, 160, 160), Color3.fromRGB(110, 190, 210) },
 		trees = 6,
@@ -154,7 +154,7 @@ local function discCFrame(center: Vector3, topY: number, height: number): CFrame
 end
 
 local function light(parent: Instance, color: Color3, range: number, brightness: number)
-	make("PointLight", { Color = color, Range = range, Brightness = brightness, Shadows = false, Parent = parent })
+	make("PointLight", { Color = color, Range = range, Brightness = math.min(brightness, 2.2), Shadows = false, Parent = parent })
 end
 
 local function model(name: string, parent: Instance): Model
@@ -341,6 +341,7 @@ local function buildIslandBase(island: any, theme: any, parent: Model, rng: Rand
 			Name = "HangingCrystal",
 			Material = Enum.Material.Neon,
 			Color = theme.crystal,
+			Transparency = 0.24,
 			Size = Vector3.new(0.9, len, 0.9),
 			CFrame = CFrame.new(p.X, depth - len / 2, p.Z) * CFrame.Angles(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0, 3), rng:NextNumber(-0.3, 0.3)),
 			Parent = underside,
@@ -495,6 +496,7 @@ local function starTree(parent: Instance, pos: Vector3, theme: any, rng: Random)
 			Shape = Enum.PartType.Ball,
 			Material = Enum.Material.Neon,
 			Color = theme.crystal,
+			Transparency = 0.26,
 			Size = Vector3.one * 0.7,
 			CFrame = CFrame.new(fruitPos),
 			Parent = tree,
@@ -715,6 +717,7 @@ local function lanternPost(parent: Instance, pos: Vector3, color: Color3)
 		Shape = Enum.PartType.Ball,
 		Material = Enum.Material.Neon,
 		Color = color,
+		Transparency = 0.22,
 		Size = Vector3.one * 0.9,
 		CFrame = CFrame.new(pos + Vector3.new(1.2, 4.3, 0)),
 		Parent = parent,
@@ -804,6 +807,7 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 			Name = "CrystalTop",
 			Material = Enum.Material.Neon,
 			Color = C.WarmGold,
+			Transparency = 0.22,
 			Size = Vector3.new(1.6, 3.2, 1.6),
 			CFrame = CFrame.new(crystalCenter + Vector3.new(0, 1.6, 0)) * CFrame.Angles(0, yaw, 0) * CFrame.new(-0.8, 0, 0.8),
 			Parent = altar,
@@ -812,6 +816,7 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 			Name = "CrystalBottom",
 			Material = Enum.Material.Neon,
 			Color = C.RosePink:Lerp(C.WarmGold, 0.5),
+			Transparency = 0.24,
 			Size = Vector3.new(1.6, 3.2, 1.6),
 			CFrame = CFrame.new(crystalCenter - Vector3.new(0, 1.6, 0))
 				* CFrame.Angles(math.rad(180), yaw, 0)
@@ -824,6 +829,7 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 		Shape = Enum.PartType.Ball,
 		Material = Enum.Material.Neon,
 		Color = C.WarmGold,
+		Transparency = 0.20,
 		Size = Vector3.one * 2.2,
 		CFrame = CFrame.new(crystalCenter),
 		Parent = altar,
@@ -850,6 +856,7 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 			Name = "OrbitStone",
 			Material = Enum.Material.Neon,
 			Color = if i % 2 == 0 then C.AuroraTeal else C.WarmGold,
+			Transparency = 0.26,
 			Size = Vector3.new(0.5, 0.5, 0.9),
 			CFrame = CFrame.new(crystalCenter + Vector3.new(math.cos(a) * 4.5, math.sin(a * 2) * 0.4, math.sin(a) * 4.5))
 				* CFrame.Angles(0, -a, 0),
@@ -906,6 +913,7 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 			Name = "RuneStrip",
 			Material = Enum.Material.Neon,
 			Color = C.AuroraTeal,
+			Transparency = 0.28,
 			Size = Vector3.new(0.2, height * 0.6, 0.5),
 			CFrame = CFrame.new(pillarPos + Vector3.new(side * -1.55, height * 0.5, 0)),
 			Parent = arch,
@@ -1076,6 +1084,7 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 			Shape = Enum.PartType.Cylinder,
 			Material = Enum.Material.Neon,
 			Color = C.AuroraTeal,
+			Transparency = 0.24,
 			Size = Vector3.new(0.3, 2.1, 2.1),
 			CFrame = tubeCF * CFrame.new(tubeLength * 0.75 + 0.1, 0, 0),
 			Parent = scope,
@@ -1247,6 +1256,7 @@ local function buildSpireFeatures(island: any, theme: any, parent: Model, rng: R
 			Name = "ObeliskRune",
 			Material = Enum.Material.Neon,
 			Color = theme.crystal,
+			Transparency = 0.26,
 			Size = Vector3.new(0.3, 16, 0.6),
 			CFrame = CFrame.new(obeliskCenter) * CFrame.Angles(0, math.rad(45) + i * math.pi / 2, 0) * CFrame.new(0, 0, 2.55),
 			Parent = feats,
@@ -1257,11 +1267,12 @@ local function buildSpireFeatures(island: any, theme: any, parent: Model, rng: R
 		Shape = Enum.PartType.Ball,
 		Material = Enum.Material.Neon,
 		Color = theme.crystal,
+		Transparency = 0.22,
 		Size = Vector3.one * 3,
 		CFrame = CFrame.new(obeliskCenter - Vector3.new(0, 13, 0)),
 		Parent = feats,
 	})
-	light(heart, theme.crystal, 40, 2)
+	light(heart, theme.crystal, 40, 1.8)
 	-- Light beam from the obelisk heart down to the ground
 	local a0 = make("Attachment", { Parent = heart })
 	local a1 = make("Attachment", { Position = Vector3.new(0, -(obeliskCenter.Y - 13 - c.Y), 0), Parent = heart })
@@ -1348,6 +1359,7 @@ local function buildBridge(parent: Instance, from: any, to: any)
 			Name = "StepGlow",
 			Material = Enum.Material.Neon,
 			Color = C.AuroraTeal:Lerp(C.NebulaViolet, t),
+			Transparency = 0.28,
 			Size = Vector3.new(6.2, 0.15, 0.3),
 			CFrame = stepCF * CFrame.new(0, -0.45, -stepLength / 2),
 			Parent = bridge,
@@ -1360,6 +1372,7 @@ local function buildBridge(parent: Instance, from: any, to: any)
 					Name = "RailPost",
 					Material = Enum.Material.Neon,
 					Color = C.AuroraTeal,
+					Transparency = 0.24,
 					Size = Vector3.new(0.3, 2.6, 0.3),
 					CFrame = postCF,
 					Parent = bridge,
@@ -1448,6 +1461,7 @@ local function buildSky(rng: Random)
 				Name = "FarCrystal",
 				Material = Enum.Material.Neon,
 				Color = if i % 2 == 0 then C.AuroraTeal else C.NebulaViolet,
+				Transparency = 0.26,
 				Size = Vector3.new(1.5, s * 0.4, 1.5),
 				CFrame = CFrame.new(p - Vector3.new(0, s * 1.3, 0)),
 				Parent = rock,

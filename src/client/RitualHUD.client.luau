@@ -1,16 +1,16 @@
 --!strict
 --[[
-	ASTREIA - Co-op Server Ritual HUD & VFX (V5 Phase 13)
-	Top-center bar under the Compass (356x38, Position (0.5, 0, 0, 184)):
-	  - Charge mode: night-blue / gold ornate bar, turquoise -> gold gradient fill,
-	    "Rituel Cooperatif • X / Y", gentle pulse on each catch
-	  - Cosmic Blessing mode (IsActive == true): bright gold border, live countdown
-	    "BENEDICTION COSMIQUE • x4 CHANCE • M:SS" + discrete sub-line "Top : <Name>"
-	  - Activation VFX (false -> true): soft fullscreen radial turquoise/gold burst (1.4s)
-	    + 4s aurora ParticleEmitter burst on HumanoidRootPart + Audio (respects ReducedMotion)
-	  - Hydrates via GetRitualState (pcall), listens to RitualStateChanged & Workspace attributes
+	ASTREIA - Co-op Server Ritual HUD & VFX (Micro-Gauge)
+	Top-center micro-gauge directly beneath the minimalist Compass (340x24):
+	  - Strictly hidden when Progress == 0 and IsActive == false (zero clutter)
+	  - Publishes `AstreiaRitualVisible` and `AstreiaTopStackBottom` so Toast.luau
+	    always sits cleanly underneath with zero overlap
+	  - Announces 50% / 80% milestones and Cosmic Blessing activation through Toast.luau
+	  - Keeps soft activation VFX (radial burst + 4s aurora burst on character)
+	  - Respects Focus mode & Modal Respiration (UIBus.ModalOpenChanged)
 ]]
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -26,12 +26,18 @@ local Theme = require(Modules:WaitForChild("Theme"))
 local UIUtil = require(Modules:WaitForChild("UIUtil"))
 local UIBus = require(Modules:WaitForChild("UIBus"))
 local Audio = require(Modules:WaitForChild("Audio"))
+local Toast = require(Modules:WaitForChild("Toast"))
 local Settings = require(Modules:WaitForChild("Settings"))
-local Ornate = require(Modules:WaitForChild("Ornate"))
 
 local create = UIUtil.create
 local D = Theme.DS.Colors
 local DSF = Theme.DS.Fonts
+
+local NIGHT_BG = Color3.fromHex("#0D152B")
+local GOLD_BORDER = Color3.fromHex("#E6C27A")
+local IVORY_TEXT = Color3.fromHex("#F5F0E6")
+local AURORA_TEAL = Color3.fromRGB(84, 234, 216)
+local AURORA_VIOLET = Color3.fromRGB(178, 132, 255)
 
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
@@ -45,12 +51,9 @@ local RitualStateChangedEvent = Remotes.GetEvent("RitualStateChanged")
 -- Constants & State
 -- ============================================================================
 
-local BAR_W = 356
-local BAR_H = 38
-local BAR_Y = 184
-
-local AURORA_TEAL = Color3.fromRGB(84, 234, 216)
-local AURORA_VIOLET = Color3.fromRGB(178, 132, 255)
+local BAR_W = 340
+local BAR_H = 24
+local TOP_GAP = 6
 local BLESSING_DURATION = math.max(1, Config.Ritual.BlessingDurationSeconds)
 
 type RitualLocalState = {
@@ -76,7 +79,10 @@ local ritualState: RitualLocalState = {
 }
 
 local hasHydrated = false
-local focusHidden = false
+local focusHidden = UIBus.IsFocused()
+local modalOpen = false
+local announcedHalf = false
+local announcedNear = false
 
 -- ============================================================================
 -- GUI Construction
@@ -91,7 +97,7 @@ local screenGui: ScreenGui = create("ScreenGui", {
 	Parent = playerGui,
 })
 
--- Fullscreen unscaled layer for the soft radial activation burst
+-- Fullscreen unscaled layer for soft activation burst
 local vfxVeil: Frame = create("Frame", {
 	Name = "ActivationVeil",
 	BackgroundColor3 = AURORA_TEAL,
@@ -132,52 +138,62 @@ local canvas: Frame = create("Frame", {
 	ZIndex = 3,
 	Parent = screenGui,
 })
-UIUtil.attachAutoScale(canvas)
+local canvasScale = UIUtil.attachAutoScale(canvas)
 
 local barGroup: CanvasGroup = create("CanvasGroup", {
 	Name = "RitualBarGroup",
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0, BAR_Y),
+	Position = UDim2.new(0.5, 0, 0, 74),
 	Size = UDim2.fromOffset(BAR_W, BAR_H),
 	GroupTransparency = 0,
+	Visible = false,
 	ZIndex = 3,
 	Parent = canvas,
 })
 
 local barScale: UIScale = create("UIScale", { Scale = 1, Parent = barGroup })
 
-local barFrame: Frame = Ornate.frame({
+local barFrame: Frame = create("Frame", {
 	Name = "RitualBar",
-	BackgroundTransparency = 0.14,
+	BackgroundColor3 = NIGHT_BG,
+	BackgroundTransparency = 0.16,
 	Size = UDim2.fromScale(1, 1),
 	ClipsDescendants = true,
 	ZIndex = 3,
 	Parent = barGroup,
-}, { corners = false })
+}, {
+	create("UICorner", { CornerRadius = UDim.new(0, 8) }),
+})
 
-local outerStroke = barFrame:FindFirstChild("OuterStroke") :: UIStroke?
+local outerStroke: UIStroke = create("UIStroke", {
+	Name = "OuterStroke",
+	Color = GOLD_BORDER,
+	Thickness = 1.5,
+	Transparency = 0.15,
+	ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	Parent = barFrame,
+})
 
--- Progress fill inside bar
 local fillContainer: Frame = create("Frame", {
 	Name = "FillClip",
 	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(3, 3),
-	Size = UDim2.new(1, -6, 1, -6),
+	Position = UDim2.fromOffset(2, 2),
+	Size = UDim2.new(1, -4, 1, -4),
 	ClipsDescendants = true,
 	ZIndex = 4,
 	Parent = barFrame,
-}, { create("UICorner", { CornerRadius = UDim.new(0, 11) }) })
+}, { create("UICorner", { CornerRadius = UDim.new(0, 6) }) })
 
 local fillBar: Frame = create("Frame", {
 	Name = "Fill",
 	BackgroundColor3 = Color3.new(1, 1, 1),
-	BackgroundTransparency = 0.25,
+	BackgroundTransparency = 0.32,
 	Size = UDim2.fromScale(0, 1),
 	ZIndex = 4,
 	Parent = fillContainer,
 }, {
-	create("UICorner", { CornerRadius = UDim.new(0, 11) }),
+	create("UICorner", { CornerRadius = UDim.new(0, 6) }),
 })
 
 local fillGradient: UIGradient = create("UIGradient", {
@@ -186,45 +202,66 @@ local fillGradient: UIGradient = create("UIGradient", {
 	Parent = fillBar,
 })
 
-local leftStar = Ornate.star(barFrame, 16, D.GoldBright, 0, 7)
-leftStar.Position = UDim2.new(0, 16, 0.5, 0)
-
-local rightStar = Ornate.star(barFrame, 16, AURORA_TEAL, 0, 7)
-rightStar.Position = UDim2.new(1, -16, 0.5, 0)
-
 local mainText: TextLabel = create("TextLabel", {
 	Name = "MainText",
 	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(28, 0),
-	Size = UDim2.new(1, -56, 1, 0),
+	Position = UDim2.fromOffset(10, 0),
+	Size = UDim2.new(1, -20, 1, 0),
 	FontFace = DSF.BodyBold,
-	Text = "Rituel Coopératif • 0 / 60",
-	TextColor3 = D.Title,
-	TextStrokeColor3 = D.WindowBottom,
-	TextStrokeTransparency = 0.35,
-	TextSize = 13,
+	Text = "",
+	TextColor3 = IVORY_TEXT,
+	TextStrokeColor3 = NIGHT_BG,
+	TextStrokeTransparency = 0.4,
+	TextSize = 11,
 	TextTruncate = Enum.TextTruncate.AtEnd,
 	ZIndex = 8,
 	Parent = barFrame,
 })
 
-local subText: TextLabel = create("TextLabel", {
-	Name = "TopContributor",
-	BackgroundTransparency = 1,
-	AnchorPoint = Vector2.new(0.5, 1),
-	Position = UDim2.new(0.5, 0, 1, -2),
-	Size = UDim2.new(1, -56, 0, 13),
-	FontFace = DSF.Body,
-	Text = "",
-	TextColor3 = D.GoldLight,
-	TextStrokeColor3 = D.WindowBottom,
-	TextStrokeTransparency = 0.45,
-	TextSize = 10,
-	TextTruncate = Enum.TextTruncate.AtEnd,
-	Visible = false,
-	ZIndex = 8,
-	Parent = barFrame,
-})
+-- ============================================================================
+-- Layout & Top-Stack Coordination (publishes AstreiaTopStackBottom)
+-- ============================================================================
+
+local function shouldShowBar(): boolean
+	if focusHidden or modalOpen then
+		return false
+	end
+	return ritualState.IsActive or ritualState.Progress > 0
+end
+
+local function updateLayout(animate: boolean)
+	local scale = math.max(canvasScale.Scale, 0.01)
+	local compassBottom = playerGui:GetAttribute("AstreiaCompassBottom")
+	local baseBottomPx = if type(compassBottom) == "number" and compassBottom > 0
+		then compassBottom
+		else GuiService:GetGuiInset().Y + 68 * scale
+
+	local barTopY = math.round(baseBottomPx / scale) + TOP_GAP
+	local targetPos = UDim2.new(0.5, 0, 0, barTopY)
+	if animate and barGroup.Visible and not Settings.reducedMotion() then
+		UIUtil.tween(barGroup, Theme.Motion.Normal, { Position = targetPos })
+	else
+		barGroup.Position = targetPos
+	end
+
+	local visible = shouldShowBar()
+	barGroup.Visible = visible
+	barGroup.GroupTransparency = if visible then 0 else 1
+
+	playerGui:SetAttribute("AstreiaRitualVisible", visible)
+	local stackBottomPx = if visible then baseBottomPx + (TOP_GAP + BAR_H) * scale else baseBottomPx
+	playerGui:SetAttribute("AstreiaTopStackBottom", stackBottomPx)
+end
+
+playerGui:GetAttributeChangedSignal("AstreiaCompassBottom"):Connect(function()
+	updateLayout(true)
+end)
+canvasScale:GetPropertyChangedSignal("Scale"):Connect(function()
+	updateLayout(false)
+end)
+GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(function()
+	updateLayout(false)
+end)
 
 -- ============================================================================
 -- Activation VFX (false -> true)
@@ -294,7 +331,6 @@ local function spawnAuroraCharacterBurst()
 
 	removingConn = localPlayer.CharacterRemoving:Connect(cleanup)
 
-	-- Keep active for 4 seconds, then stop emitting and destroy cleanly after particle lifetime.
 	task.delay(4.0, function()
 		if cleaned then
 			return
@@ -315,9 +351,8 @@ local function playBlessingActivationVfx()
 		return
 	end
 
-	-- Soft fullscreen radial turquoise/gold burst fading over 1.4 s
 	vfxVeil.Visible = true
-	vfxVeil.BackgroundTransparency = 0.62
+	vfxVeil.BackgroundTransparency = 0.65
 	local veilTween = UIUtil.tween(
 		vfxVeil,
 		TweenInfo.new(1.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
@@ -355,7 +390,7 @@ local function pulseBar()
 	if Settings.reducedMotion() then
 		return
 	end
-	barScale.Scale = 1.055
+	barScale.Scale = 1.05
 	UIUtil.tween(barScale, Theme.Motion.Pop, { Scale = 1 })
 end
 
@@ -370,7 +405,7 @@ local function renderBar()
 
 		UIUtil.tween(fillBar, Theme.Motion.Normal, {
 			Size = UDim2.fromScale(ratio, 1),
-			BackgroundTransparency = 0.12,
+			BackgroundTransparency = 0.2,
 		})
 		fillGradient.Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, D.GoldDark),
@@ -378,10 +413,9 @@ local function renderBar()
 			ColorSequenceKeypoint.new(1, AURORA_TEAL),
 		})
 
-		if outerStroke then
-			outerStroke.Thickness = 2.6
-			outerStroke.Transparency = 0
-		end
+		outerStroke.Color = D.GoldBright
+		outerStroke.Thickness = 2
+		outerStroke.Transparency = 0
 
 		local multNum = math.max(1, math.floor(ritualState.LuckMultiplier + 0.5))
 		mainText.Text = string.format(
@@ -390,24 +424,6 @@ local function renderBar()
 			UIUtil.formatClock(remaining)
 		)
 		mainText.TextColor3 = D.GoldLight
-
-		local topName = ritualState.TopContributorName
-		if type(topName) == "string" and topName ~= "" then
-			mainText.Position = UDim2.fromOffset(28, 3)
-			mainText.Size = UDim2.new(1, -56, 0, 19)
-			mainText.TextSize = 12
-			subText.Visible = true
-			if type(ritualState.TopContributorCount) == "number" and ritualState.TopContributorCount > 0 then
-				subText.Text = string.format("Top : %s (%d)", topName, ritualState.TopContributorCount)
-			else
-				subText.Text = "Top : " .. topName
-			end
-		else
-			mainText.Position = UDim2.fromOffset(28, 0)
-			mainText.Size = UDim2.new(1, -56, 1, 0)
-			mainText.TextSize = 12
-			subText.Visible = false
-		end
 	else
 		local target = math.max(1, ritualState.Target)
 		local progress = math.clamp(ritualState.Progress, 0, target)
@@ -415,27 +431,32 @@ local function renderBar()
 
 		UIUtil.tween(fillBar, Theme.Motion.Normal, {
 			Size = UDim2.fromScale(ratio, 1),
-			BackgroundTransparency = 0.28,
+			BackgroundTransparency = 0.34,
 		})
 		fillGradient.Color = ColorSequence.new(AURORA_TEAL, D.GoldBright)
 
-		if outerStroke then
-			outerStroke.Thickness = Theme.DS.OuterStroke
-			outerStroke.Transparency = Theme.DS.OuterStrokeTransparency
-		end
+		outerStroke.Color = GOLD_BORDER
+		outerStroke.Thickness = 1.5
+		outerStroke.Transparency = 0.15
 
-		mainText.Position = UDim2.fromOffset(28, 0)
-		mainText.Size = UDim2.new(1, -56, 1, 0)
-		mainText.TextSize = 13
-		mainText.TextColor3 = D.Title
+		mainText.TextColor3 = IVORY_TEXT
 		mainText.Text = string.format("Rituel Coopératif • %d / %d", progress, target)
-		subText.Visible = false
 	end
+
+	updateLayout(false)
 end
 
 local function applyStateSnapshot(nextState: RitualLocalState, allowEffects: boolean)
 	local wasActive = ritualState.IsActive
 	local prevProgress = ritualState.Progress
+	local target = math.max(1, nextState.Target)
+	local prevRatio = prevProgress / math.max(1, ritualState.Target)
+	local nextRatio = nextState.Progress / target
+
+	if nextState.Progress == 0 and not nextState.IsActive then
+		announcedHalf = false
+		announcedNear = false
+	end
 
 	ritualState = nextState
 	renderBar()
@@ -444,8 +465,21 @@ local function applyStateSnapshot(nextState: RitualLocalState, allowEffects: boo
 		if (not wasActive) and nextState.IsActive then
 			playBlessingActivationVfx()
 			pulseBar()
+			local multNum = math.max(1, math.floor(nextState.LuckMultiplier + 0.5))
+			local topSuffix = if type(nextState.TopContributorName) == "string" and nextState.TopContributorName ~= ""
+				then (" • Top : " .. nextState.TopContributorName)
+				else ""
+			Toast.show(string.format("Bénédiction Cosmique activée ! Chance x%d%s", multNum, topSuffix), "Rare", 4.5)
 		elseif (not nextState.IsActive) and nextState.Progress > prevProgress then
 			pulseBar()
+			if not announcedNear and prevRatio < 0.8 and nextRatio >= 0.8 then
+				announcedNear = true
+				announcedHalf = true
+				Toast.show(string.format("Rituel Coopératif à 80%% (%d/%d) !", nextState.Progress, target), "Rare", 3.2)
+			elseif not announcedHalf and prevRatio < 0.5 and nextRatio >= 0.5 then
+				announcedHalf = true
+				Toast.show(string.format("Rituel Coopératif à mi-chemin (%d/%d)", nextState.Progress, target), "Info", 2.8)
+			end
 		end
 	end
 end
@@ -489,7 +523,7 @@ local function syncFromWorkspaceAttributes(allowEffects: boolean)
 end
 
 -- ============================================================================
--- Wiring
+-- Wiring & Modal Respiration
 -- ============================================================================
 
 RitualStateChangedEvent.OnClientEvent:Connect(function(payload: Types.RitualStateData)
@@ -515,18 +549,28 @@ end
 
 UIBus.FocusModeChanged:Connect(function(focused: boolean)
 	focusHidden = focused
-	if focused then
-		local t = UIUtil.tween(barGroup, Theme.Motion.Normal, { GroupTransparency = 1 })
-		t.Completed:Once(function()
-			if focusHidden then
-				barGroup.Visible = false
-			end
+	updateLayout(false)
+end)
+
+do
+	local busAny: any = UIBus
+	if type(busAny.IsModalOpen) == "function" then
+		modalOpen = busAny.IsModalOpen() == true
+	end
+	if busAny.ModalOpenChanged ~= nil then
+		busAny.ModalOpenChanged:Connect(function(isOpen: boolean)
+			modalOpen = isOpen == true
+			updateLayout(false)
 		end)
 	else
-		barGroup.Visible = true
-		UIUtil.tween(barGroup, Theme.Motion.Normal, { GroupTransparency = 0 })
+		local openPanels: { [string]: boolean } = {}
+		UIBus.PanelStateChanged:Connect(function(panelName: UIBus.PanelName, isOpen: boolean)
+			openPanels[panelName] = if isOpen then true else nil
+			modalOpen = next(openPanels) ~= nil
+			updateLayout(false)
+		end)
 	end
-end)
+end
 
 -- Initial sync from Workspace attributes (instant), then authoritative hydration via GetRitualState (pcall)
 syncFromWorkspaceAttributes(false)
@@ -548,7 +592,7 @@ end)
 task.spawn(function()
 	while screenGui.Parent do
 		task.wait(1)
-		if ritualState.IsActive and not focusHidden then
+		if ritualState.IsActive and shouldShowBar() then
 			renderBar()
 		end
 	end

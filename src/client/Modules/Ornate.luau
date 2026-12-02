@@ -140,23 +140,13 @@ local function diamond(parent: Instance, size: number, pos: UDim2, color: Color3
 end
 
 local function goldStroke(parent: Instance, thickness: number, transparency: number): UIStroke
-	local stroke: UIStroke = create("UIStroke", {
-		Color = Color3.new(1, 1, 1),
+	return create("UIStroke", {
+		Color = D.Gold,
 		Thickness = thickness,
 		Transparency = transparency,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 		Parent = parent,
 	})
-	create("UIGradient", {
-		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, D.GoldLight),
-			ColorSequenceKeypoint.new(0.5, D.GoldDark),
-			ColorSequenceKeypoint.new(1, D.GoldLight),
-		}),
-		Rotation = 35,
-		Parent = stroke,
-	})
-	return stroke
 end
 
 -- ============================================================================
@@ -164,10 +154,9 @@ end
 -- ============================================================================
 
 --[[
-	Modal window: #0D152B at 0.12 + vertical gradient #131E3D -> #080D1C,
-	corner 14, outer gold-gradient stroke (2 px, 0.15), inner decorative
-	border (1, -10, 1, -10) with a 1 px #E6C27A stroke at 0.6, and small gold
-	stars in the corners like the reference art.
+	Modal window: #0D152B at 0.08 + vertical gradient #0D152B -> #131E3A (Rotation 90),
+	corner 10, outer #E6C27A stroke (1.5 px, 0.25), inner decorative border inset 4 px
+	(1 px #E6C27A stroke at 0.65), and small gold stars in the corners.
 ]]
 function Ornate.frame(props: { [string]: any }, opts: { corners: boolean?, glow: boolean? }?): Frame
 	props.BackgroundColor3 = props.BackgroundColor3 or Color3.new(1, 1, 1)
@@ -175,29 +164,31 @@ function Ornate.frame(props: { [string]: any }, opts: { corners: boolean?, glow:
 	local frame: Frame = create("Frame", props)
 	create("UICorner", { CornerRadius = DS.WindowCorner, Parent = frame })
 	create("UIGradient", {
-		-- Base colour is white so the gradient paints the exact window colours.
-		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, D.WindowTop),
-			ColorSequenceKeypoint.new(0.5, D.WindowBg),
-			ColorSequenceKeypoint.new(1, D.WindowBottom),
-		}),
+		-- Base colour is white so the gradient paints the exact #0D152B -> #131E3A colours.
+		Color = ColorSequence.new(D.WindowTop, D.WindowBottom),
 		Rotation = 90,
 		Parent = frame,
 	})
 	local stroke = goldStroke(frame, DS.OuterStroke, DS.OuterStrokeTransparency)
 	stroke.Name = "OuterStroke"
 	local z = (props.ZIndex or 1) + 1
+	local insetTotal = DS.InnerInset * 2
 	create("Frame", {
 		Name = "InnerBorder",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(1, -DS.InnerInset, 1, -DS.InnerInset),
+		Size = UDim2.new(1, -insetTotal, 1, -insetTotal),
 		ZIndex = z,
 		Parent = frame,
 	}, {
-		create("UICorner", { CornerRadius = UDim.new(0, DS.WindowCorner.Offset - 4) }),
-		create("UIStroke", { Color = D.Gold, Thickness = DS.InnerStroke, Transparency = DS.InnerStrokeTransparency }),
+		create("UICorner", { CornerRadius = UDim.new(0, math.max(2, DS.WindowCorner.Offset - DS.InnerInset)) }),
+		create("UIStroke", {
+			Color = D.Gold,
+			Thickness = DS.InnerStroke,
+			Transparency = DS.InnerStrokeTransparency,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
 	})
 	if not opts or opts.corners ~= false then
 		for _, p in { Vector2.new(0, 0), Vector2.new(1, 0), Vector2.new(0, 1), Vector2.new(1, 1) } do
@@ -339,9 +330,12 @@ export type GoldButtonOptions = {
 	anchor: Vector2?,
 	textSize: number?,
 	z: number?,
+	layoutOrder: number?,
 }
 
--- Gold button: gradient #F7D782 -> #C9953B, dark bold text #0D152B.
+export type SecondaryButtonOptions = GoldButtonOptions
+
+-- Primary CTA button (Or Champagne): gradient #E6C27A -> #C69D52, #0D152B GothamBold, corner 8.
 -- (A glow must be a sibling placed behind it: children always draw on top.)
 function Ornate.goldButton(o: GoldButtonOptions): TextButton
 	local button: TextButton = create("TextButton", {
@@ -351,13 +345,15 @@ function Ornate.goldButton(o: GoldButtonOptions): TextButton
 		Position = o.position or UDim2.new(),
 		Size = UDim2.fromOffset(o.size.X, o.size.Y),
 		BackgroundColor3 = Color3.new(1, 1, 1),
-		FontFace = DS.Fonts.TitleBold,
+		BackgroundTransparency = 0,
+		FontFace = DS.Fonts.BodyBold,
 		Text = o.text,
 		TextColor3 = D.ButtonText,
-		TextSize = o.textSize or 22,
+		TextSize = o.textSize or 20,
+		LayoutOrder = o.layoutOrder or 0,
 		ZIndex = o.z or 5,
 	}, {
-		create("UICorner", { CornerRadius = UDim.new(0, 12) }),
+		create("UICorner", { CornerRadius = DS.ButtonCorner }),
 		create("UIGradient", {
 			Name = "Fill",
 			Color = ColorSequence.new(D.ButtonTop, D.ButtonBottom),
@@ -365,19 +361,52 @@ function Ornate.goldButton(o: GoldButtonOptions): TextButton
 		}),
 		create("UIStroke", {
 			Color = D.GoldLight,
-			Thickness = 1.5,
-			Transparency = 0.15,
+			Thickness = 1,
+			Transparency = 0.35,
 			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 		}),
 	})
+	button:SetAttribute("BaseBgTransparency", 0)
 	if o.parent then
 		button.Parent = o.parent
 	end
 	return button
 end
 
--- Round close button sitting exactly on the window's top-right corner:
--- #1A2442 fill, 2 px #E6C27A rim, gold X.
+-- Secondary button: #162240 at 0.2, #E6C27A 1 px border at 0.5, #F5F0E6 GothamMedium, corner 8.
+function Ornate.secondaryButton(o: SecondaryButtonOptions): TextButton
+	local button: TextButton = create("TextButton", {
+		Name = "SecondaryButton",
+		AutoButtonColor = false,
+		AnchorPoint = o.anchor or Vector2.zero,
+		Position = o.position or UDim2.new(),
+		Size = UDim2.fromOffset(o.size.X, o.size.Y),
+		BackgroundColor3 = D.SecondaryBg,
+		BackgroundTransparency = DS.SecondaryTransparency,
+		FontFace = DS.Fonts.Body,
+		Text = o.text,
+		TextColor3 = D.SecondaryText,
+		TextSize = o.textSize or 16,
+		LayoutOrder = o.layoutOrder or 0,
+		ZIndex = o.z or 5,
+	}, {
+		create("UICorner", { CornerRadius = DS.ButtonCorner }),
+		create("UIStroke", {
+			Color = D.SecondaryStroke,
+			Thickness = 1,
+			Transparency = DS.SecondaryStrokeTransparency,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
+	})
+	button:SetAttribute("BaseBgTransparency", DS.SecondaryTransparency)
+	if o.parent then
+		button.Parent = o.parent
+	end
+	return button
+end
+
+-- Round close button sitting on the window's top-right corner:
+-- #162240 fill at 0.2, 1.5 px #E6C27A rim, gold X.
 function Ornate.closeButton(parent: Instance, z: number?): TextButton
 	local button: TextButton = create("TextButton", {
 		Name = "Close",
@@ -385,16 +414,22 @@ function Ornate.closeButton(parent: Instance, z: number?): TextButton
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(1, 0),
 		Size = UDim2.fromOffset(44, 44),
-		BackgroundColor3 = D.CloseBg,
-		FontFace = DS.Fonts.TitleBold,
+		BackgroundColor3 = D.SecondaryBg,
+		BackgroundTransparency = DS.SecondaryTransparency,
+		FontFace = DS.Fonts.BodyBold,
 		Text = "X",
 		TextColor3 = D.Gold,
-		TextSize = 20,
+		TextSize = 18,
 		ZIndex = z or 10,
 		Parent = parent,
 	}, {
 		create("UICorner", { CornerRadius = UDim.new(1, 0) }),
-		create("UIStroke", { Color = D.Gold, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }),
+		create("UIStroke", {
+			Color = D.Gold,
+			Thickness = DS.OuterStroke,
+			Transparency = DS.OuterStrokeTransparency,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
 	})
 	return button
 end

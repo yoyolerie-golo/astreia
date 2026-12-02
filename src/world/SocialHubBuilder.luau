@@ -40,9 +40,9 @@ local SocialHubBuilder = {}
 -- Offsets from the Sanctuary centre (Y ignored). South arc behind the spawn
 -- (spawn at +42 Z, wishing well at +24 Z, boards at ±22 / +28).
 local MONOLITHS = {
-	{ category = "Stardust", offset = Vector3.new(-24, 0, 58), height = 24, accent = Color3.fromRGB(110, 226, 255) },
-	{ category = "Rarity", offset = Vector3.new(0, 0, 63), height = 28, accent = Color3.fromRGB(255, 206, 120) },
-	{ category = "Index", offset = Vector3.new(24, 0, 58), height = 24, accent = Color3.fromRGB(255, 206, 120) },
+	{ category = "Stardust", offset = Vector3.new(-24, 0, 58), height = 24, accent = Color3.fromRGB(132, 198, 226) },
+	{ category = "Rarity", offset = Vector3.new(0, 0, 63), height = 28, accent = Color3.fromRGB(224, 188, 132) },
+	{ category = "Index", offset = Vector3.new(24, 0, 58), height = 24, accent = Color3.fromRGB(224, 188, 132) },
 }
 
 -- West of the plaza (daily shrine at -28 / -4, Spire stele further north).
@@ -67,13 +67,13 @@ local C = {
 	Moss = Color3.fromRGB(78, 122, 86),
 	MossLight = Color3.fromRGB(112, 156, 104),
 	Brass = Color3.fromRGB(214, 168, 96),
-	Gold = Color3.fromRGB(255, 206, 120),
+	Gold = Color3.fromRGB(224, 188, 132),
 	ForgeObsidian = Color3.fromRGB(13, 21, 43),
 	ForgeObsidianMid = Color3.fromRGB(24, 34, 66),
-	ForgeGold = Color3.fromRGB(230, 194, 122),
-	AuroraTeal = Color3.fromRGB(88, 232, 214),
-	NebulaViolet = Color3.fromRGB(170, 120, 255),
-	Holo = Color3.fromRGB(110, 190, 255),
+	ForgeGold = Color3.fromRGB(214, 182, 126),
+	AuroraTeal = Color3.fromRGB(118, 202, 196),
+	NebulaViolet = Color3.fromRGB(164, 134, 214),
+	Holo = Color3.fromRGB(130, 182, 224),
 	ScreenGlass = Color3.fromRGB(12, 20, 46),
 	Wood = Color3.fromRGB(110, 78, 66),
 	Canopy = Color3.fromRGB(78, 52, 140),
@@ -147,11 +147,12 @@ local function cylinder(parent: Instance, name: string, height: number, diameter
 end
 
 local function neon(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, transparency: number?): BasePart
-	return part(parent, name, size, cf, color, Enum.Material.Neon, { Transparency = transparency or 0, CastShadow = false })
+	local resolvedTransparency = if transparency ~= nil then math.max(transparency, 0.18) else 0.24
+	return part(parent, name, size, cf, color, Enum.Material.Neon, { Transparency = resolvedTransparency, CastShadow = false })
 end
 
 local function light(parent: Instance, color: Color3, range: number, brightness: number)
-	make("PointLight", { Color = color, Range = range, Brightness = brightness, Shadows = false, Parent = parent })
+	make("PointLight", { Color = color, Range = range, Brightness = math.min(brightness, 2.2), Shadows = false, Parent = parent })
 end
 
 local function model(name: string, parent: Instance): Model
@@ -254,12 +255,12 @@ local function trophy(parent: Instance, cf: CFrame, color: Color3)
 	local t = model("Trophy", parent)
 	t:SetAttribute("AstreiaFloat", 0.5)
 	t:SetAttribute("AstreiaSpin", 35)
-	cylinder(t, "Foot", 0.35, 1.5, cf * CFrame.new(0, -1.35, 0), color, Enum.Material.Neon)
-	cylinder(t, "Stem", 0.9, 0.35, cf * CFrame.new(0, -0.8, 0), color, Enum.Material.Neon)
-	blob(t, "Cup", Vector3.new(1.7, 1.5, 1.7), cf * CFrame.new(0, 0.15, 0), color, Enum.Material.Neon)
-	cylinder(t, "Rim", 0.2, 1.9, cf * CFrame.new(0, 0.75, 0), Color3.new(1, 1, 1):Lerp(color, 0.4), Enum.Material.Neon)
+	cylinder(t, "Foot", 0.35, 1.5, cf * CFrame.new(0, -1.35, 0), color, Enum.Material.Neon, { Transparency = 0.22, CastShadow = false })
+	cylinder(t, "Stem", 0.9, 0.35, cf * CFrame.new(0, -0.8, 0), color, Enum.Material.Neon, { Transparency = 0.22, CastShadow = false })
+	blob(t, "Cup", Vector3.new(1.7, 1.5, 1.7), cf * CFrame.new(0, 0.15, 0), color, Enum.Material.Neon, { Transparency = 0.22, CastShadow = false })
+	cylinder(t, "Rim", 0.2, 1.9, cf * CFrame.new(0, 0.75, 0), Color3.fromRGB(236, 230, 244):Lerp(color, 0.55), Enum.Material.Neon, { Transparency = 0.24, CastShadow = false })
 	for side = -1, 1, 2 do
-		part(t, "Handle", Vector3.new(0.18, 0.9, 0.18), cf * CFrame.new(side * 1.0, 0.2, 0) * CFrame.Angles(0, 0, math.rad(side * 25)), color, Enum.Material.Neon)
+		part(t, "Handle", Vector3.new(0.18, 0.9, 0.18), cf * CFrame.new(side * 1.0, 0.2, 0) * CFrame.Angles(0, 0, math.rad(side * 25)), color, Enum.Material.Neon, { Transparency = 0.24, CastShadow = false })
 	end
 	local core = t:FindFirstChild("Cup") :: BasePart
 	light(core, color, 10, 0.6)
@@ -352,7 +353,7 @@ local function buildMonolith(parent: Instance, spec: any, base: CFrame, rng: Ran
 	trophy(m, base * CFrame.new(0, screenY + screenH / 2 + 2.6, screenZ), accent)
 
 	-- Ground projector + light beam fanning up to the screen
-	local projector = cylinder(m, "Projector", 0.3, 1.6, base * CFrame.new(0, 0.5, screenZ - 0.4), C.Holo, Enum.Material.Neon)
+	local projector = cylinder(m, "Projector", 0.3, 1.6, base * CFrame.new(0, 0.5, screenZ - 0.4), C.Holo, Enum.Material.Neon, { Transparency = 0.26, CastShadow = false })
 	local a0 = make("Attachment", { Name = "BeamFrom", Parent = projector })
 	local a1 = make("Attachment", { Name = "BeamTo", Parent = projector })
 	a1.WorldPosition = (base * CFrame.new(0, screenY - screenH / 2, screenZ - 0.2)).Position
@@ -384,7 +385,7 @@ end
 
 local WOOD_DARK = Color3.fromRGB(86, 60, 48)
 local WOOD_LIGHT = Color3.fromRGB(140, 104, 78)
-local BULB = Color3.fromRGB(255, 222, 150)
+local BULB = Color3.fromRGB(230, 200, 146)
 
 -- One display = an invisible "Column" anchor (ShopUI camera/labels use its
 -- top), a "Halo" ring (highlighted by ShopUI) and the floating "Item" model.
@@ -482,7 +483,7 @@ local function barrel(parent: Instance, cf: CFrame, rng: Random)
 	end
 	-- Glowing stars piled on top
 	for i = 1, 3 do
-		local orb = neon(parent, "StarPile", Vector3.new(0.5, 0.5, 0.5), cf * CFrame.new(math.cos(i * 2.1) * 0.45, 2.5, math.sin(i * 2.1) * 0.45), if i == 2 then C.Holo else C.Gold, 0.05)
+		local orb = neon(parent, "StarPile", Vector3.new(0.5, 0.5, 0.5), cf * CFrame.new(math.cos(i * 2.1) * 0.45, 2.5, math.sin(i * 2.1) * 0.45), if i == 2 then C.Holo else C.Gold, 0.22)
 		orb.Shape = Enum.PartType.Ball
 	end
 end
@@ -579,7 +580,7 @@ local function buildShop(parent: Instance, base: CFrame, AssetModels: any, rng: 
 
 	-- Back wall with three shelves of glowing jars and star plushies
 	part(shop, "BackWall", Vector3.new(19, postH - 0.5, 0.5), base * CFrame.new(0, floorY + (postH - 0.5) / 2, 6.6), WOOD_DARK, Enum.Material.WoodPlanks, { CanCollide = true })
-	local jarColors = { C.Holo, Color3.fromRGB(255, 150, 210), C.Gold, Color3.fromRGB(150, 255, 200), Color3.fromRGB(190, 150, 255) }
+	local jarColors = { C.Holo, Color3.fromRGB(214, 154, 192), C.Gold, Color3.fromRGB(148, 206, 182), Color3.fromRGB(176, 152, 218) }
 	for s, shelfY in { 3.2, 5.6, 8.0 } do
 		local shelfCf = base * CFrame.new(0, floorY + shelfY, 5.6)
 		part(shop, "Shelf", Vector3.new(17.5, 0.3, 1.6), shelfCf, WOOD_LIGHT, Enum.Material.Wood)
@@ -590,7 +591,7 @@ local function buildShop(parent: Instance, base: CFrame, AssetModels: any, rng: 
 			if kind <= 2 then
 				local h = rng:NextNumber(0.8, 1.4)
 				cylinder(shop, "Jar", h, 0.8, shelfCf * CFrame.new(x, 0.15 + h / 2, 0), Color3.fromRGB(220, 230, 255), Enum.Material.Glass, { Transparency = 0.55 })
-				local jarGlow = cylinder(shop, "JarGlow", h * 0.7, 0.55, shelfCf * CFrame.new(x, 0.15 + h * 0.38, 0), color, Enum.Material.Neon)
+				local jarGlow = cylinder(shop, "JarGlow", h * 0.7, 0.55, shelfCf * CFrame.new(x, 0.15 + h * 0.38, 0), color, Enum.Material.Neon, { Transparency = 0.26, CastShadow = false })
 				cylinder(shop, "Cork", 0.2, 0.5, shelfCf * CFrame.new(x, 0.25 + h, 0), WOOD_LIGHT, Enum.Material.Wood)
 				if s == 2 and rng:NextNumber() < 0.5 then
 					light(jarGlow, color, 5, 0.3)
@@ -598,7 +599,7 @@ local function buildShop(parent: Instance, base: CFrame, AssetModels: any, rng: 
 			elseif kind == 3 then
 				neonStar(shop, shelfCf * CFrame.new(x, 0.75, 0), 1.1, C.Gold)
 			else
-				local orb = neon(shop, "Orb", Vector3.new(0.7, 0.7, 0.7), shelfCf * CFrame.new(x, 0.5, 0), color, 0.05)
+				local orb = neon(shop, "Orb", Vector3.new(0.7, 0.7, 0.7), shelfCf * CFrame.new(x, 0.5, 0), color, 0.24)
 				orb.Shape = Enum.PartType.Ball
 			end
 			x += rng:NextNumber(1.1, 1.7)
@@ -760,7 +761,7 @@ local function buildForgePrism(parent: Instance, prismCf: CFrame): BasePart
 	holder:SetAttribute("AstreiaFloat", 0.42)
 	holder:SetAttribute("AstreiaSpin", 34)
 
-	local prism = neon(holder, "ForgePrism", Vector3.new(1.35, 1.35, 1.35), prismCf * CFrame.Angles(math.rad(45), 0, math.rad(45)), C.AuroraTeal, 0.05)
+	local prism = neon(holder, "ForgePrism", Vector3.new(1.35, 1.35, 1.35), prismCf * CFrame.Angles(math.rad(45), 0, math.rad(45)), C.AuroraTeal, 0.20)
 	-- Translucent golden faceted shell & orbiting star fins
 	part(holder, "ForgePrismShell", Vector3.new(1.75, 1.75, 1.75), prismCf * CFrame.Angles(math.rad(45), math.rad(45), math.rad(45)), C.ForgeGold, Enum.Material.Glass, {
 		Transparency = 0.62,
@@ -768,7 +769,7 @@ local function buildForgePrism(parent: Instance, prismCf: CFrame): BasePart
 	})
 	for i = 0, 3 do
 		local a = i * math.pi / 2
-		neon(holder, "PrismFin", Vector3.new(0.18, 0.72, 0.18), prismCf * CFrame.Angles(0, a, 0) * CFrame.new(1.25, 0, 0) * CFrame.Angles(0, 0, math.rad(45)), C.ForgeGold, 0.08)
+		neon(holder, "PrismFin", Vector3.new(0.18, 0.72, 0.18), prismCf * CFrame.Angles(0, a, 0) * CFrame.new(1.25, 0, 0) * CFrame.Angles(0, 0, math.rad(45)), C.ForgeGold, 0.24)
 	end
 
 	light(prism, C.AuroraTeal, 18, 1.45)
@@ -855,8 +856,8 @@ local function buildStarForgeAnvil(parent: Instance, base: CFrame, AssetModels: 
 	octagonSlab(forge, "PlinthLower", 5.2, lowerH, base * CFrame.new(0, lowerH / 2, 0), C.ForgeObsidianMid, Enum.Material.Slate, { CanCollide = true })
 	octagonSlab(forge, "PlinthUpper", 3.6, upperH, base * CFrame.new(0, lowerH + upperH / 2, 0), C.ForgeObsidian, Enum.Material.Slate, { CanCollide = true })
 	octagonSlab(forge, "PlinthGoldTrim", 3.72, 0.14, base * CFrame.new(0, plinthTop - 0.08, 0), C.ForgeGold, Enum.Material.Metal, { CastShadow = false })
-	runeRing(forge, base * CFrame.new(0, lowerH + 0.04, 0), 4.45, 16, C.AuroraTeal, 0.18)
-	runeRing(forge, base * CFrame.new(0, plinthTop + 0.04, 0), 2.95, 12, C.ForgeGold, 0.25)
+	runeRing(forge, base * CFrame.new(0, lowerH + 0.04, 0), 4.45, 16, C.AuroraTeal, 0.24)
+	runeRing(forge, base * CFrame.new(0, plinthTop + 0.04, 0), 2.95, 12, C.ForgeGold, 0.28)
 
 	-- Four corner rune bollards framing the anvil
 	for i = 0, 3 do
@@ -864,8 +865,8 @@ local function buildStarForgeAnvil(parent: Instance, base: CFrame, AssetModels: 
 		local pCf = base * CFrame.new(math.cos(a) * 4.55, lowerH, math.sin(a) * 4.55) * CFrame.Angles(0, -a, 0)
 		part(forge, "CornerPillar", Vector3.new(0.85, 2.5, 0.85), pCf * CFrame.new(0, 1.25, 0), C.ForgeObsidian, Enum.Material.Slate, { CanCollide = true })
 		part(forge, "CornerCap", Vector3.new(1.05, 0.22, 1.05), pCf * CFrame.new(0, 2.55, 0), C.ForgeGold, Enum.Material.Metal, { CastShadow = false })
-		neon(forge, "CornerRune", Vector3.new(0.14, 1.5, 0.14), pCf * CFrame.new(-0.44, 1.3, 0), C.AuroraTeal, 0.12)
-		local tip = neon(forge, "CornerCrystal", Vector3.new(0.42, 0.7, 0.42), pCf * CFrame.new(0, 3.0, 0) * CFrame.Angles(0, math.rad(45), 0), if i % 2 == 0 then C.AuroraTeal else C.ForgeGold, 0.08)
+		neon(forge, "CornerRune", Vector3.new(0.14, 1.5, 0.14), pCf * CFrame.new(-0.44, 1.3, 0), C.AuroraTeal, 0.24)
+		local tip = neon(forge, "CornerCrystal", Vector3.new(0.42, 0.7, 0.42), pCf * CFrame.new(0, 3.0, 0) * CFrame.Angles(0, math.rad(45), 0), if i % 2 == 0 then C.AuroraTeal else C.ForgeGold, 0.22)
 		if i % 2 == 0 then
 			light(tip, C.AuroraTeal, 8, 0.5)
 		end
@@ -892,8 +893,8 @@ local function buildStarForgeAnvil(parent: Instance, base: CFrame, AssetModels: 
 	part(forge, "AnvilHeel", Vector3.new(1.2, 0.9, 1.9), base * CFrame.new(2.7, anvilBaseY + 2.72, 0), C.ForgeObsidianMid, Enum.Material.Metal, { CanCollide = true })
 	-- Bioluminescent rune inlay along the front and back flanks of the anvil
 	for side = -1, 1, 2 do
-		neon(forge, "AnvilRune", Vector3.new(3.2, 0.16, 0.12), base * CFrame.new(0, anvilBaseY + 2.5, side * 1.12), C.AuroraTeal, 0.08)
-		neon(forge, "AnvilRuneAccent", Vector3.new(0.45, 0.45, 0.14), base * CFrame.new(0, anvilBaseY + 2.5, side * 1.13) * CFrame.Angles(0, 0, math.rad(45)), C.ForgeGold, 0.05)
+		neon(forge, "AnvilRune", Vector3.new(3.2, 0.16, 0.12), base * CFrame.new(0, anvilBaseY + 2.5, side * 1.12), C.AuroraTeal, 0.22)
+		neon(forge, "AnvilRuneAccent", Vector3.new(0.45, 0.45, 0.14), base * CFrame.new(0, anvilBaseY + 2.5, side * 1.13) * CFrame.Angles(0, 0, math.rad(45)), C.ForgeGold, 0.20)
 	end
 
 	forge.PrimaryPart = anvilBody
@@ -948,7 +949,7 @@ local function buildRitualRing(
 			Vector3.new(segLen, 0.16, 0.26),
 			tilted * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, -radius),
 			color,
-			0.18
+			0.24
 		)
 	end
 
@@ -1049,7 +1050,7 @@ local function buildRitualCrystal(parent: Instance, crystalCf: CFrame): BasePart
 		Vector3.new(1.85, 3.8, 1.85),
 		crystalCf * CFrame.Angles(0, math.rad(45), 0),
 		C.AuroraTeal,
-		0.06
+		0.20
 	)
 	-- Faceted top & bottom crystal tips + translucent violet glass aura shell
 	for i = 0, 3 do
@@ -1058,6 +1059,7 @@ local function buildRitualCrystal(parent: Instance, crystalCf: CFrame): BasePart
 			Name = "CrystalTipTop",
 			Material = Enum.Material.Neon,
 			Color = C.NebulaViolet:Lerp(C.AuroraTeal, 0.45),
+			Transparency = 0.22,
 			Size = Vector3.new(0.92, 1.6, 0.92),
 			CFrame = crystalCf * CFrame.new(0, 2.7, 0) * CFrame.Angles(0, yaw, 0) * CFrame.new(-0.46, 0, 0.46),
 			CastShadow = false,
@@ -1067,6 +1069,7 @@ local function buildRitualCrystal(parent: Instance, crystalCf: CFrame): BasePart
 			Name = "CrystalTipBottom",
 			Material = Enum.Material.Neon,
 			Color = C.NebulaViolet,
+			Transparency = 0.22,
 			Size = Vector3.new(0.92, 1.6, 0.92),
 			CFrame = crystalCf * CFrame.new(0, -2.7, 0) * CFrame.Angles(math.rad(180), yaw, 0) * CFrame.new(-0.46, 0, 0.46),
 			CastShadow = false,
@@ -1163,9 +1166,9 @@ local function buildRitualAltar(parent: Instance, base: CFrame, AssetModels: any
 	altar.PrimaryPart = step1
 
 	-- Inlaid glowing ritual rune circles on the moonstone tiers
-	runeRing(altar, base * CFrame.new(0, t1H + 0.04, 0), 7.6, 22, C.NebulaViolet, 0.25)
-	runeRing(altar, base * CFrame.new(0, t1H + t2H + 0.04, 0), 5.4, 18, C.AuroraTeal, 0.18)
-	runeRing(altar, base * CFrame.new(0, podiumTop + 0.04, 0), 3.3, 14, C.ForgeGold, 0.22)
+	runeRing(altar, base * CFrame.new(0, t1H + 0.04, 0), 7.6, 22, C.NebulaViolet, 0.28)
+	runeRing(altar, base * CFrame.new(0, t1H + t2H + 0.04, 0), 5.4, 18, C.AuroraTeal, 0.24)
+	runeRing(altar, base * CFrame.new(0, podiumTop + 0.04, 0), 3.3, 14, C.ForgeGold, 0.26)
 
 	-- Four twilight crystal obelisks framing the ritual podium
 	for i = 0, 3 do
@@ -1173,8 +1176,8 @@ local function buildRitualAltar(parent: Instance, base: CFrame, AssetModels: any
 		local obCf = base * CFrame.new(math.cos(a) * 6.9, t1H, math.sin(a) * 6.9) * CFrame.Angles(0, -a, 0)
 		part(altar, "ObeliskBase", Vector3.new(1.5, 0.7, 1.5), obCf * CFrame.new(0, 0.35, 0), C.RockMid, Enum.Material.Slate, { CanCollide = true })
 		part(altar, "ObeliskShaft", Vector3.new(0.95, 5.4, 0.95), obCf * CFrame.new(-0.25, 3.2, 0) * CFrame.Angles(0, 0, math.rad(7)), C.ForgeObsidianMid, Enum.Material.Slate, { CanCollide = true })
-		neon(altar, "ObeliskRune", Vector3.new(0.14, 3.4, 0.2), obCf * CFrame.new(-0.74, 3.2, 0) * CFrame.Angles(0, 0, math.rad(7)), if i % 2 == 0 then C.AuroraTeal else C.NebulaViolet, 0.1)
-		local orb = neon(altar, "ObeliskTip", Vector3.new(0.65, 0.65, 0.65), obCf * CFrame.new(-0.62, 6.25, 0) * CFrame.Angles(math.rad(45), 0, math.rad(45)), if i % 2 == 0 then C.AuroraTeal else C.NebulaViolet, 0.05)
+		neon(altar, "ObeliskRune", Vector3.new(0.14, 3.4, 0.2), obCf * CFrame.new(-0.74, 3.2, 0) * CFrame.Angles(0, 0, math.rad(7)), if i % 2 == 0 then C.AuroraTeal else C.NebulaViolet, 0.24)
+		local orb = neon(altar, "ObeliskTip", Vector3.new(0.65, 0.65, 0.65), obCf * CFrame.new(-0.62, 6.25, 0) * CFrame.Angles(math.rad(45), 0, math.rad(45)), if i % 2 == 0 then C.AuroraTeal else C.NebulaViolet, 0.22)
 		if i % 2 == 0 then
 			light(orb, C.NebulaViolet, 10, 0.55)
 		end

@@ -31,6 +31,8 @@ local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
+local DS = Theme.DS
+local D = DS.Colors
 
 local GRID_WIDTH = 590
 local PANE_WIDTH = 270
@@ -50,20 +52,17 @@ local body = panel.body
 
 -- V4: "Échanges" opens the trade history (TradeUI.client)
 do
-	local historyButton: TextButton = create("TextButton", {
-		Name = "TradeHistory",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -64, 0, 16),
-		Size = UDim2.fromOffset(120, 32),
-		BackgroundColor3 = Colors.PanelHover,
-		AutoButtonColor = false,
-		FontFace = Theme.Fonts.BodyBold,
-		Text = "Échanges",
-		TextColor3 = Colors.Stardust,
-		TextSize = 15,
-		ZIndex = 5,
-		Parent = panel.header,
-	}, { UIUtil.corner(UDim.new(1, 0)), UIUtil.stroke(Colors.Stardust, 0.4) })
+	local historyButton = Widgets.button({
+		text = "Échanges",
+		variant = "secondary",
+		size = Vector2.new(120, 32),
+		anchor = Vector2.new(1, 0),
+		position = UDim2.new(1, -64, 0, 14),
+		textSize = 14,
+		z = 5,
+		parent = panel.header,
+	})
+	historyButton.Name = "TradeHistory"
 	UIUtil.bindButton(historyButton, function()
 		UIBus.OpenPanel:Fire("TradeHistory")
 	end)
@@ -104,9 +103,10 @@ local function styleFilters()
 	for key, button in filterButtons do
 		local active = (key == "All" and currentFilter == nil) or key == currentFilter
 		local stroke = button:FindFirstChildOfClass("UIStroke")
-		button.BackgroundTransparency = if active then 0.1 else 0.6
+		button.BackgroundTransparency = if active then 0.08 else 0.45
 		if stroke then
-			stroke.Transparency = if active then 0 else 0.6
+			stroke.Thickness = if active then 1.5 else 1
+			stroke.Transparency = if active then 0.08 else 0.55
 		end
 	end
 end
@@ -115,17 +115,26 @@ local function addFilter(key: string, text: string, color: Color3, order: number
 	local isAll = key == "All"
 	local button: TextButton = create("TextButton", {
 		Name = "Filter" .. key,
-		BackgroundColor3 = if isAll then Colors.PanelHover else color:Lerp(Colors.Panel, 0.55),
+		BackgroundColor3 = if isAll then D.SecondaryBg else color:Lerp(D.SecondaryBg, 0.72),
+		BackgroundTransparency = DS.SecondaryTransparency,
 		AutoButtonColor = false,
 		Size = UDim2.fromOffset(if isAll then 56 else 32, 32),
-		FontFace = Theme.Fonts.BodyBold,
+		FontFace = DS.Fonts.BodyBold,
 		Text = text,
-		TextColor3 = if isAll then Colors.Ink else color,
-		TextSize = 14,
+		TextColor3 = if isAll then D.SecondaryText else color,
+		TextSize = 13,
 		LayoutOrder = order,
 		ZIndex = 5,
 		Parent = filterRow,
-	}, { UIUtil.corner(UDim.new(1, 0)), UIUtil.stroke(color, 0.6) })
+	}, {
+		create("UICorner", { CornerRadius = DS.ButtonCorner }),
+		create("UIStroke", {
+			Color = if isAll then D.SecondaryStroke else color,
+			Thickness = 1,
+			Transparency = DS.SecondaryStrokeTransparency,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
+	})
 	filterButtons[key] = button
 	UIUtil.bindButton(button, function()
 		currentFilter = if isAll then nil else key
@@ -134,7 +143,7 @@ local function addFilter(key: string, text: string, color: Color3, order: number
 	end)
 end
 
-addFilter("All", "Tous", Colors.Stroke, 0)
+addFilter("All", "Tous", D.Gold, 0)
 for _, rarity in Config.Rarities do
 	-- First letter of the rarity as a compact label; full name is in the tooltip-free detail pane.
 	addFilter(rarity.Id, string.sub(rarity.DisplayName, 1, (utf8.offset(rarity.DisplayName, 2) or 2) - 1), rarity.Color, rarity.Order)
@@ -152,6 +161,7 @@ local multiSet: { [string]: boolean } = {}
 
 local multiButton = Widgets.button({
 	text = "Sélection",
+	variant = "secondary",
 	size = Vector2.new(112, 32),
 	position = UDim2.fromOffset(GRID_WIDTH - 124 - 10 - 112, 4),
 	textSize = 14,
@@ -162,13 +172,14 @@ UIUtil.bindButton(multiButton, function()
 	if not multiMode then
 		table.clear(multiSet)
 	end
-	multiButton.BackgroundColor3 = if multiMode then Color3.fromRGB(150, 110, 40) else Colors.PanelHover
+	Widgets.setTabActive(multiButton, multiMode)
 	multiButton.Text = if multiMode then "Sélection : ON" else "Sélection"
 	rebuild()
 end)
 
 local sortButton = Widgets.button({
 	text = SORT_LABELS[sortMode],
+	variant = "secondary",
 	size = Vector2.new(124, 32),
 	position = UDim2.fromOffset(GRID_WIDTH - 124, 4),
 	textSize = 14,
@@ -183,7 +194,7 @@ end)
 
 local sellAllButton = Widgets.button({
 	text = "Tout vendre",
-	color = Color3.fromRGB(70, 150, 110),
+	variant = "primary",
 	size = Vector2.new(PANE_WIDTH, 32),
 	anchor = Vector2.new(1, 0),
 	position = UDim2.new(1, 0, 0, 4),
@@ -197,20 +208,21 @@ local sellAllButton = Widgets.button({
 
 local grid: ScrollingFrame = create("ScrollingFrame", {
 	Name = "Grid",
-	BackgroundColor3 = Colors.Shadow,
-	BackgroundTransparency = 0.6,
+	BackgroundColor3 = D.CardBg,
+	BackgroundTransparency = 0.35,
 	BorderSizePixel = 0,
 	Position = UDim2.fromOffset(0, 50),
 	Size = UDim2.new(0, GRID_WIDTH, 1, -50),
 	CanvasSize = UDim2.fromOffset(0, 0),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 	ScrollBarThickness = 6,
-	ScrollBarImageColor3 = Colors.Stroke,
+	ScrollBarImageColor3 = D.Gold,
 	ScrollingDirection = Enum.ScrollingDirection.Y,
 	ZIndex = 4,
 	Parent = body,
 }, {
-	UIUtil.corner(UDim.new(0, 12)),
+	create("UICorner", { CornerRadius = DS.CardCorner }),
+	create("UIStroke", { Color = D.CardStroke, Thickness = 1, Transparency = 0.45 }),
 	UIUtil.padding(10),
 	create("UIGridLayout", {
 		CellSize = UDim2.fromOffset(CELL.X, CELL.Y),
@@ -239,14 +251,17 @@ local emptyLabel: TextLabel = UIUtil.label({
 
 local pane: Frame = create("Frame", {
 	Name = "Detail",
-	BackgroundColor3 = Colors.Shadow,
-	BackgroundTransparency = 0.6,
+	BackgroundColor3 = D.CardBg,
+	BackgroundTransparency = 0.35,
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, 0, 0, 50),
 	Size = UDim2.new(0, PANE_WIDTH, 1, -50),
 	ZIndex = 4,
 	Parent = body,
-}, { UIUtil.corner(UDim.new(0, 12)) })
+}, {
+	create("UICorner", { CornerRadius = DS.CardCorner }),
+	create("UIStroke", { Color = D.CardStroke, Thickness = 1, Transparency = 0.45 }),
+})
 
 local paneContent: Frame = create("Frame", {
 	Name = "Content",
@@ -375,6 +390,7 @@ local function renderDetail()
 	-- Actions
 	local lockButton = Widgets.button({
 		text = if entry.Locked then "Déverrouiller" else "Verrouiller",
+		variant = "secondary",
 		size = Vector2.new(PANE_WIDTH - 28, 38),
 		position = UDim2.new(0, 14, 1, -92),
 		textSize = 15,
@@ -383,7 +399,7 @@ local function renderDetail()
 	})
 	local sellButton = Widgets.button({
 		text = if entry.Locked then "Verrouillée" else "Vendre",
-		color = Color3.fromRGB(70, 150, 110),
+		variant = "primary",
 		size = Vector2.new(PANE_WIDTH - 28, 38),
 		position = UDim2.new(0, 14, 1, -48),
 		textSize = 15,
@@ -436,25 +452,21 @@ local function makeCell(entry: Types.CaughtStarEntry, order: number)
 
 	local cell: TextButton = create("TextButton", {
 		Name = entry.EntryId,
-		BackgroundColor3 = Colors.PanelTop,
-		BackgroundTransparency = 0.25,
+		BackgroundColor3 = D.CardBg,
+		BackgroundTransparency = DS.CardTransparency,
 		AutoButtonColor = false,
 		Text = "",
 		LayoutOrder = order,
 		ZIndex = 5,
 		Parent = grid,
 	}, {
-		UIUtil.corner(UDim.new(0, 12)),
+		create("UICorner", { CornerRadius = DS.CardCorner }),
 		create("UIStroke", {
 			Name = "Border",
-			Color = if selected then Colors.Stardust elseif rarity then rarity.Color else Colors.Stroke,
-			Thickness = Theme.STROKE,
-			Transparency = if selected then 0 else 0.45,
+			Color = if selected then D.CardStrokeHot elseif rarity then rarity.Color else D.CardStroke,
+			Thickness = if selected then 2 else DS.CardStroke,
+			Transparency = if selected then 0 else 0.4,
 			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-		}),
-		create("UIGradient", {
-			Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(150, 140, 190)),
-			Rotation = 90,
 		}),
 	})
 

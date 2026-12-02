@@ -227,7 +227,7 @@ local function sectionHeading(text: string, order: number): Frame
 end
 
 -- ============================================================================
--- Price buttons (rounded emerald/gold body)
+-- Price buttons (Or Champagne primary CTA, corner 8)
 -- ============================================================================
 
 type Buy = {
@@ -252,29 +252,16 @@ local function priceButton(
 	z: number,
 	prefix: string?
 ): (TextButton, TextLabel)
-	local button: TextButton = create("TextButton", {
-		Name = "Price",
-		AutoButtonColor = false,
-		AnchorPoint = anchor,
-		Position = position,
-		Size = UDim2.fromOffset(size.X, size.Y),
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		FontFace = DSF.TitleBold,
-		Text = "...",
-		TextColor3 = Color3.new(1, 1, 1),
-		TextSize = math.clamp(math.floor(size.Y * 0.42), 14, 19),
-		TextStrokeColor3 = Color3.fromRGB(12, 50, 36),
-		TextStrokeTransparency = 0.6,
-		ZIndex = z,
-		Parent = parent,
-	}, {
-		create("UICorner", { CornerRadius = UDim.new(1, 0) }),
-		create("UIGradient", {
-			Color = ColorSequence.new(Color3.fromRGB(86, 214, 156), Color3.fromRGB(36, 140, 98)),
-			Rotation = 90,
-		}),
-		create("UIStroke", { Color = D.Gold, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }),
+	local button = Ornate.goldButton({
+		text = "...",
+		size = size,
+		position = position,
+		anchor = anchor,
+		textSize = math.clamp(math.floor(size.Y * 0.42), 14, 18),
+		z = z,
+		parent = parent,
 	})
+	button.Name = "Price"
 	Ornate.hover(button)
 
 	local soonTag: TextLabel = create("TextLabel", {
@@ -293,7 +280,7 @@ local function priceButton(
 		ZIndex = z + 1,
 		Parent = card,
 	}, {
-		create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+		create("UICorner", { CornerRadius = UDim.new(0, 6) }),
 		UIUtil.padding(0, 8),
 		create("UIStroke", { Color = D.GoldDark, Thickness = 1 }),
 	})
@@ -452,20 +439,21 @@ for order, pass in PASSES do
 		})
 		local button = priceButton(card, "Gamepass", pass.key, Vector2.new(168, 36), UDim2.new(0.5, 0, 1, -10), Vector2.new(0.5, 1), card, 7, nil)
 		local ownedTag: TextLabel = create("TextLabel", {
-			BackgroundColor3 = D.CloseBg,
+			BackgroundColor3 = D.SecondaryBg,
+			BackgroundTransparency = Theme.DS.SecondaryTransparency,
 			AnchorPoint = Vector2.new(0.5, 1),
 			Position = UDim2.new(0.5, 0, 1, -10),
 			Size = UDim2.fromOffset(168, 36),
-			FontFace = DSF.TitleBold,
+			FontFace = DSF.BodyBold,
 			Text = "Possédé",
-			TextColor3 = D.Claimed,
-			TextSize = 17,
+			TextColor3 = D.Gold,
+			TextSize = 15,
 			Visible = false,
 			ZIndex = 7,
 			Parent = card,
 		}, {
-			create("UICorner", { CornerRadius = UDim.new(1, 0) }),
-			create("UIStroke", { Color = D.Claimed, Thickness = 1.5 }),
+			create("UICorner", { CornerRadius = Theme.DS.ButtonCorner }),
+			create("UIStroke", { Color = D.SecondaryStroke, Thickness = 1, Transparency = Theme.DS.SecondaryStrokeTransparency }),
 		})
 		table.insert(passCards, { key = pass.key, frame = card, stroke = stroke, ownedTag = ownedTag, button = button, accent = pass.accent })
 	end

@@ -290,11 +290,11 @@ local function makeCard(reward: any, index: number)
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(1, 24, 1, 24),
+		Size = UDim2.new(1, 20, 1, 20),
 		ZIndex = 3,
 		Parent = button,
 	}, {
-		create("UICorner", { CornerRadius = UDim.new(0, 18) }),
+		create("UICorner", { CornerRadius = Theme.DS.WindowCorner }),
 		create("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.25), NumberSequenceKeypoint.new(1, 1) }) }),
 	})
 
@@ -441,8 +441,8 @@ local function makeCard(reward: any, index: number)
 		ZIndex = 9,
 		Parent = button,
 	}, {
-		create("UICorner", { CornerRadius = UDim.new(1, 0) }),
-		create("UIStroke", { Color = D.Gold, Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }),
+		create("UICorner", { CornerRadius = UDim.new(0, 6) }),
+		create("UIStroke", { Color = D.Gold, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }),
 	})
 	local check = Icons.new(button, "Check", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -518,7 +518,7 @@ local boxHolder: Frame = create("Frame", {
 	Size = UDim2.new(0.75, -18, 0, 48),
 	ZIndex = 5,
 	Parent = codes,
-}, { create("UICorner", { CornerRadius = UDim.new(0, 12) }) })
+}, { create("UICorner", { CornerRadius = Theme.DS.ButtonCorner }) })
 local boxStroke: UIStroke = create("UIStroke", {
 	Color = D.CardStroke,
 	Thickness = 1.5,
@@ -547,7 +547,7 @@ local redeemButton = Ornate.goldButton({
 	position = UDim2.new(1, -24, 0, 56),
 	anchor = Vector2.new(1, 0),
 	parent = codes,
-	textSize = 21,
+	textSize = 19,
 	z = 6,
 })
 redeemButton.Size = UDim2.new(0.22, -6, 0, 48)
@@ -558,11 +558,11 @@ create("Frame", {
 	BackgroundColor3 = D.GoldBright,
 	AnchorPoint = Vector2.new(1, 0.5),
 	Position = UDim2.new(1, -16, 0, 80),
-	Size = UDim2.new(0.22, 10, 0, 64),
+	Size = UDim2.new(0.22, 10, 0, 62),
 	ZIndex = 5,
 	Parent = codes,
 }, {
-	create("UICorner", { CornerRadius = UDim.new(0, 20) }),
+	create("UICorner", { CornerRadius = Theme.DS.WindowCorner }),
 	create("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.55), NumberSequenceKeypoint.new(1, 1) }) }),
 })
 

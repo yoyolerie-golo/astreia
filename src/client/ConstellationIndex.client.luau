@@ -30,6 +30,8 @@ local Widgets = require(Modules:WaitForChild("Widgets"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
+local DS = Theme.DS
+local D = DS.Colors
 
 local MAP_SIZE = Vector2.new(560, 412)
 local PANE_WIDTH = 300
@@ -71,13 +73,13 @@ local map: Frame = create("Frame", {
 	ZIndex = 4,
 	Parent = body,
 }, {
-	UIUtil.corner(UDim.new(0, 14)),
-	UIUtil.stroke(Colors.StrokeSoft, 0.4),
+	create("UICorner", { CornerRadius = DS.CardCorner }),
+	create("UIStroke", { Color = D.CardStroke, Thickness = 1, Transparency = 0.35 }),
 	create("UIGradient", {
 		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(18, 12, 40)),
-			ColorSequenceKeypoint.new(0.6, Color3.fromRGB(34, 22, 68)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(70, 40, 96)),
+			ColorSequenceKeypoint.new(0, D.WindowBg),
+			ColorSequenceKeypoint.new(0.6, D.CardBg),
+			ColorSequenceKeypoint.new(1, D.WindowBottom),
 		}),
 		Rotation = 90,
 	}),
@@ -147,14 +149,17 @@ local mutationRow: Frame = create("Frame", {
 
 local pane: Frame = create("Frame", {
 	Name = "Detail",
-	BackgroundColor3 = Colors.Shadow,
-	BackgroundTransparency = 0.6,
+	BackgroundColor3 = D.CardBg,
+	BackgroundTransparency = 0.35,
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.fromScale(1, 0),
 	Size = UDim2.new(0, PANE_WIDTH, 1, 0),
 	ZIndex = 4,
 	Parent = body,
-}, { UIUtil.corner(UDim.new(0, 12)) })
+}, {
+	create("UICorner", { CornerRadius = DS.CardCorner }),
+	create("UIStroke", { Color = D.CardStroke, Thickness = 1, Transparency = 0.45 }),
+})
 
 local paneContent: Frame = create("Frame", {
 	Name = "Content",
@@ -170,13 +175,13 @@ local paneContent: Frame = create("Frame", {
 
 local progressView: Frame = create("Frame", {
 	Name = "ProgressView",
-	BackgroundColor3 = Color3.fromRGB(16, 12, 34),
-	BackgroundTransparency = 0.05,
+	BackgroundColor3 = D.WindowBg,
+	BackgroundTransparency = 0.04,
 	Size = UDim2.fromScale(1, 1),
 	Visible = false,
 	ZIndex = 30,
 	Parent = body,
-}, { UIUtil.corner(UDim.new(0, 14)) })
+}, { create("UICorner", { CornerRadius = DS.CardCorner }) })
 
 local viewMode = "Map"
 local tabButtons: { [string]: TextButton } = {}
@@ -184,7 +189,7 @@ local tabRow: Frame = create("Frame", {
 	Name = "Tabs",
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -64, 0, 16),
+	Position = UDim2.new(1, -64, 0, 14),
 	Size = UDim2.fromOffset(320, 34),
 	ZIndex = 5,
 	Parent = panel.header,
@@ -204,7 +209,7 @@ local function setView(mode: string)
 	viewMode = mode
 	progressView.Visible = mode == "Progress"
 	for key, button in tabButtons do
-		button.BackgroundColor3 = if key == mode then Color3.fromRGB(150, 110, 40) else Colors.PanelHover
+		Widgets.setTabActive(button, key == mode)
 	end
 	if mode == "Progress" then
 		if milestoneBadge then
@@ -217,6 +222,7 @@ end
 for i, spec in { { "Map", "Constellation" }, { "Progress", "Paliers & Titres" } } do
 	local button = Widgets.button({
 		text = spec[2],
+		variant = "secondary",
 		size = Vector2.new(if i == 1 then 130 else 160, 32),
 		textSize = 14,
 		layoutOrder = i,
@@ -362,13 +368,16 @@ local function renderDetail()
 		local halfWidth = (PANE_WIDTH - 32 - 8) / 2
 		local equipButton = Widgets.button({
 			text = if equipped then "Retirer aura" else "Aura",
-			color = if equipped then Colors.PanelHover else (if rarity then rarity.Color:Lerp(Colors.Panel, 0.45) else Colors.PanelHover),
+			variant = "secondary",
 			size = Vector2.new(halfWidth, 42),
 			position = UDim2.new(0, 16, 1, -58),
-			textSize = 15,
+			textSize = 14,
 			parent = paneContent,
 			z = 7,
 		})
+		if equipped then
+			Widgets.setTabActive(equipButton, true)
+		end
 		UIUtil.bindButton(equipButton, function()
 			if busy then
 				return
@@ -388,13 +397,16 @@ local function renderDetail()
 		local companionOn = (profile :: any).EquippedCompanion == star.Id
 		local companionButton = Widgets.button({
 			text = if companionOn then "Retirer compagnon" else "Compagnon",
-			color = if companionOn then Colors.PanelHover else Color3.fromRGB(70, 130, 150),
+			variant = "secondary",
 			size = Vector2.new(halfWidth, 42),
 			position = UDim2.new(0, 16 + halfWidth + 8, 1, -58),
-			textSize = 15,
+			textSize = 14,
 			parent = paneContent,
 			z = 7,
 		})
+		if companionOn then
+			Widgets.setTabActive(companionButton, true)
+		end
 		UIUtil.bindButton(companionButton, function()
 			if busy then
 				return
@@ -694,13 +706,20 @@ renderProgress = function()
 		local title = (Config :: any).TitlesById and (Config :: any).TitlesById[ms.RewardTitleId]
 		local accent = if title then title.Color else Colors.Stardust
 		local card: Frame = create("Frame", {
-			BackgroundColor3 = Colors.PanelTop,
-			BackgroundTransparency = if isClaimed then 0.55 else 0.25,
+			BackgroundColor3 = D.CardBg,
+			BackgroundTransparency = if isClaimed then 0.45 else DS.CardTransparency,
 			Size = UDim2.new(1 / math.max(1, #milestones), -8, 1, 0),
 			LayoutOrder = i,
 			ZIndex = 32,
 			Parent = cards,
-		}, { UIUtil.corner(UDim.new(0, 14)), UIUtil.stroke(accent, if reachable and not isClaimed then 0 else 0.5) })
+		}, {
+			create("UICorner", { CornerRadius = DS.CardCorner }),
+			create("UIStroke", {
+				Color = if reachable and not isClaimed then D.CardStrokeHot else D.CardStroke,
+				Thickness = if reachable and not isClaimed then 2 else DS.CardStroke,
+				Transparency = if reachable and not isClaimed then 0.05 else 0.3,
+			}),
+		})
 		UIUtil.label({
 			Text = string.format("%d %%", ms.ThresholdPercent or 0),
 			FontFace = Theme.Fonts.Title,
@@ -755,7 +774,7 @@ renderProgress = function()
 		Widgets.stardustTag(rewardRow, ms.RewardStardust or 0, 16, 33)
 		local button = Widgets.button({
 			text = if isClaimed then "Obtenu" elseif reachable then "Réclamer" else "Verrouillé",
-			color = if reachable and not isClaimed then Color3.fromRGB(70, 158, 112) else Colors.PanelHover,
+			variant = if reachable and not isClaimed then "primary" else "secondary",
 			size = Vector2.new(150, 38),
 			anchor = Vector2.new(0.5, 1),
 			position = UDim2.new(0.5, 0, 1, -10),
@@ -811,14 +830,21 @@ renderProgress = function()
 		local owned = unlockedTitles[title.Id] == true
 		local isEquipped = equippedTitle == title.Id
 		local cell: TextButton = create("TextButton", {
-			BackgroundColor3 = Colors.PanelTop,
-			BackgroundTransparency = if owned then 0.25 else 0.7,
+			BackgroundColor3 = D.CardBg,
+			BackgroundTransparency = if owned then DS.CardTransparency else 0.6,
 			AutoButtonColor = false,
 			Text = "",
 			LayoutOrder = i,
 			ZIndex = 32,
 			Parent = grid,
-		}, { UIUtil.corner(UDim.new(0, 12)), UIUtil.stroke(if isEquipped then Colors.Stardust else title.Color, if isEquipped then 0 else 0.55) })
+		}, {
+			create("UICorner", { CornerRadius = DS.CardCorner }),
+			create("UIStroke", {
+				Color = if isEquipped then D.CardStrokeHot else D.CardStroke,
+				Thickness = if isEquipped then 2 else DS.CardStroke,
+				Transparency = if isEquipped then 0 else 0.4,
+			}),
+		})
 		UIUtil.label({
 			Text = if owned then title.DisplayName else (title.DisplayName .. " · verrouillé"),
 			FontFace = Theme.Fonts.BodyBold,

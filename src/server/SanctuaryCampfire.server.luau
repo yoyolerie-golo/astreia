@@ -45,9 +45,9 @@ local COOP_MUTATION_BONUS = 0.15
 local BENCH_COUNT = 4
 local BENCH_RADIUS = 9.5
 
-local COLOR_RUNIC_AMBER = Color3.fromRGB(255, 192, 112)
-local COLOR_FIRE_CORE = Color3.fromRGB(255, 178, 96)
-local COLOR_FIRE_INNER = Color3.fromRGB(255, 232, 174)
+local COLOR_RUNIC_AMBER = Color3.fromRGB(192, 148, 88)
+local COLOR_FIRE_CORE = Color3.fromRGB(214, 134, 70)
+local COLOR_FIRE_INNER = Color3.fromRGB(236, 188, 124)
 local COLOR_STONE_DARK = Color3.fromRGB(48, 44, 62)
 local COLOR_STONE_MID = Color3.fromRGB(64, 58, 82)
 local COLOR_ASH_BED = Color3.fromRGB(36, 28, 40)
@@ -208,7 +208,7 @@ local function buildRunicRing(parent: Instance, groundCenter: Vector3)
 			false,
 			parent
 		)
-		segment.Transparency = 0.2
+		segment.Transparency = 0.30
 		segment.CanTouch = false
 		segment.CanQuery = false
 		segment.CastShadow = false
@@ -231,7 +231,7 @@ local function buildRunicRing(parent: Instance, groundCenter: Vector3)
 			false,
 			parent
 		)
-		runePip.Transparency = 0.15
+		runePip.Transparency = 0.30
 		runePip.CanTouch = false
 		runePip.CanQuery = false
 		runePip.CastShadow = false
@@ -261,7 +261,7 @@ local function buildHearthStonesAndLogs(parent: Instance, groundCenter: Vector3)
 		false,
 		parent
 	)
-	emberBed.Transparency = 0.35
+	emberBed.Transparency = 0.42
 	emberBed.CanTouch = false
 	emberBed.CanQuery = false
 	emberBed.CastShadow = false
@@ -424,10 +424,11 @@ local function buildCampfireStructure(): (Model, Vector3)
 	fireCore.Anchored = true
 	fireCore.CanCollide = false
 	fireCore.CanTouch = false
+	fireCore.CanQuery = false
 	fireCore.CastShadow = false
 	fireCore.Material = Enum.Material.Neon
 	fireCore.Color = COLOR_FIRE_CORE
-	fireCore.Transparency = 0.08
+	fireCore.Transparency = 0.22
 	fireCore.TopSurface = Enum.SurfaceType.Smooth
 	fireCore.BottomSurface = Enum.SurfaceType.Smooth
 	fireCore.Parent = model
@@ -446,6 +447,7 @@ local function buildCampfireStructure(): (Model, Vector3)
 	fireInner.CastShadow = false
 	fireInner.Material = Enum.Material.Neon
 	fireInner.Color = COLOR_FIRE_INNER
+	fireInner.Transparency = 0.26
 	fireInner.TopSurface = Enum.SurfaceType.Smooth
 	fireInner.BottomSurface = Enum.SurfaceType.Smooth
 	fireInner.Parent = model
@@ -455,7 +457,7 @@ local function buildCampfireStructure(): (Model, Vector3)
 	fireLight.Name = "CampfireLight"
 	fireLight.Color = COLOR_FIRE_CORE
 	fireLight.Range = 28
-	fireLight.Brightness = 1.8
+	fireLight.Brightness = 1.6
 	fireLight.Parent = fireCore
 
 	-- Gentle rising embers/sparks ParticleEmitter
@@ -464,7 +466,7 @@ local function buildCampfireStructure(): (Model, Vector3)
 	sparks.Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, COLOR_FIRE_INNER),
 		ColorSequenceKeypoint.new(0.5, COLOR_FIRE_CORE),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 134, 72)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(204, 114, 68)),
 	})
 	sparks.LightEmission = 0.9
 	sparks.LightInfluence = 0

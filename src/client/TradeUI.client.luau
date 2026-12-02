@@ -279,7 +279,7 @@ local function makeColumn(isMine: boolean): Column
 		Visible = false,
 		ZIndex = 6,
 		Parent = frame,
-	}, { create("UICorner", { CornerRadius = UDim.new(1, 0) }), create("UIStroke", { Color = D.Gold, Thickness = 1 }) })
+	}, { create("UICorner", { CornerRadius = UDim.new(0, 6) }), create("UIStroke", { Color = D.Gold, Thickness = 1 }) })
 
 	create("TextLabel", {
 		BackgroundTransparency = 1,
@@ -344,7 +344,7 @@ local function makeColumn(isMine: boolean): Column
 		ZIndex = 4,
 		Parent = frame,
 	}, {
-		create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+		create("UICorner", { CornerRadius = Theme.DS.CardCorner }),
 		create("UIStroke", { Color = D.CardStroke, Thickness = 1.5 }),
 	})
 	create("TextLabel", {
@@ -468,17 +468,17 @@ create("TextLabel", {
 	create("UIStroke", { Color = D.Gold, Thickness = 2.5 }),
 })
 
--- Footer: glowing CONFIRMER pill straddling the bottom edge + discreet Refuser
+-- Footer: Or Champagne CONFIRMER CTA straddling the bottom edge + secondary Refuser
 local confirmGlow: Frame = create("Frame", {
 	Name = "ConfirmGlow",
 	BackgroundColor3 = D.GoldBright,
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.new(0.5, 0, 1, 0),
-	Size = UDim2.fromOffset(320, 76),
+	Size = UDim2.fromOffset(312, 72),
 	ZIndex = 10,
 	Parent = root,
 }, {
-	create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+	create("UICorner", { CornerRadius = Theme.DS.WindowCorner }),
 	create("UIGradient", {
 		Transparency = NumberSequence.new({
 			NumberSequenceKeypoint.new(0, 1),
@@ -492,45 +492,34 @@ local confirmButton: TextButton = create("TextButton", {
 	AutoButtonColor = false,
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.new(0.5, 0, 1, 0),
-	Size = UDim2.fromOffset(280, 54),
+	Size = UDim2.fromOffset(280, 50),
 	BackgroundColor3 = Color3.new(1, 1, 1),
-	FontFace = DSF.TitleBold,
+	FontFace = DSF.BodyBold,
 	Text = "ACCEPTER L'OFFRE",
 	TextColor3 = D.ButtonText,
-	TextSize = 21,
+	TextSize = 19,
 	ZIndex = 11,
 	Parent = root,
 }, {
-	create("UICorner", { CornerRadius = UDim.new(1, 0) }),
-	create("UIStroke", { Color = D.GoldLight, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }),
+	create("UICorner", { CornerRadius = Theme.DS.ButtonCorner }),
+	create("UIStroke", { Color = D.GoldLight, Thickness = 1, Transparency = 0.35, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }),
 })
 local confirmGradient: UIGradient = create("UIGradient", {
-	Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, D.ButtonTop),
-		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(255, 244, 205)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(120, 226, 240)),
-	}),
+	Color = ColorSequence.new(D.ButtonTop, D.ButtonBottom),
+	Rotation = 90,
 	Parent = confirmButton,
 })
 Ornate.hover(confirmButton)
-local declineButton: TextButton = create("TextButton", {
-	Name = "Decline",
-	AutoButtonColor = false,
-	AnchorPoint = Vector2.new(0, 0.5),
-	Position = UDim2.new(0.5, 158, 1, 0),
-	Size = UDim2.fromOffset(112, 36),
-	BackgroundColor3 = D.CloseBg,
-	BackgroundTransparency = 0.1,
-	FontFace = DSF.Body,
-	Text = "Refuser",
-	TextColor3 = D.Secondary,
-	TextSize = 15,
-	ZIndex = 11,
-	Parent = root,
-}, {
-	create("UICorner", { CornerRadius = UDim.new(1, 0) }),
-	create("UIStroke", { Color = D.CardStroke, Thickness = 1.5 }),
+local declineButton: TextButton = Ornate.secondaryButton({
+	text = "Refuser",
+	size = Vector2.new(112, 36),
+	anchor = Vector2.new(0, 0.5),
+	position = UDim2.new(0.5, 158, 1, 0),
+	textSize = 15,
+	z = 11,
+	parent = root,
 })
+declineButton.Name = "Decline"
 Ornate.hover(declineButton)
 
 -- ============================================================================
@@ -577,20 +566,16 @@ local inviteBar: Frame = create("Frame", {
 	ZIndex = 5,
 	Parent = invite,
 })
-local acceptInvite = Ornate.goldButton({ text = "Accepter", size = Vector2.new(136, 34), position = UDim2.fromOffset(16, 82), parent = invite, textSize = 16 })
-local refuseInvite: TextButton = create("TextButton", {
-	AutoButtonColor = false,
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -16, 0, 82),
-	Size = UDim2.fromOffset(136, 34),
-	BackgroundColor3 = D.CloseBg,
-	FontFace = DSF.Body,
-	Text = "Refuser",
-	TextColor3 = D.Secondary,
-	TextSize = 15,
-	ZIndex = 5,
-	Parent = invite,
-}, { create("UICorner", { CornerRadius = UDim.new(0, 12) }), create("UIStroke", { Color = D.CardStroke, Thickness = 1.5 }) })
+local acceptInvite = Ornate.goldButton({ text = "Accepter", size = Vector2.new(136, 34), position = UDim2.fromOffset(16, 82), parent = invite, textSize = 15 })
+local refuseInvite = Ornate.secondaryButton({
+	text = "Refuser",
+	size = Vector2.new(136, 34),
+	anchor = Vector2.new(1, 0),
+	position = UDim2.new(1, -16, 0, 82),
+	textSize = 15,
+	z = 5,
+	parent = invite,
+})
 
 -- ============================================================================
 -- Rendering
@@ -732,15 +717,23 @@ local function renderPicker()
 	local back: TextButton = create("TextButton", {
 		Name = "Back",
 		AutoButtonColor = false,
-		BackgroundColor3 = D.CloseBg,
-		FontFace = DSF.TitleBold,
+		BackgroundColor3 = D.SecondaryBg,
+		BackgroundTransparency = Theme.DS.SecondaryTransparency,
+		FontFace = DSF.Body,
 		Text = "Retour",
-		TextColor3 = D.Gold,
+		TextColor3 = D.SecondaryText,
 		TextSize = 14,
 		LayoutOrder = 0,
 		ZIndex = 21,
 		Parent = picker,
-	}, { create("UICorner", { CornerRadius = Theme.DS.CardCorner }), create("UIStroke", { Color = D.Gold, Thickness = 1 }) })
+	}, {
+		create("UICorner", { CornerRadius = Theme.DS.ButtonCorner }),
+		create("UIStroke", {
+			Color = D.SecondaryStroke,
+			Thickness = 1,
+			Transparency = Theme.DS.SecondaryStrokeTransparency,
+		}),
+	})
 	back.Activated:Connect(function()
 		picking = false
 		render()
@@ -921,6 +914,7 @@ local function openWindow()
 	picking = false
 	UIBus.CloseAllPanels:Fire()
 	UIBus.SetFocus("Trade", true)
+	UIBus.SetModalBlur("Trade", true, 10)
 	Audio.PlayUI("Open", 1)
 	root.Visible = true
 	dim.Visible = true
@@ -956,6 +950,7 @@ local function closeWindow(delaySeconds: number?)
 	end
 	windowOpen = false
 	picking = false
+	UIBus.SetModalBlur("Trade", false)
 	task.delay(delaySeconds or 0, function()
 		if windowOpen then
 			return
@@ -1101,13 +1096,13 @@ local function renderHistory()
 	for i = #history, 1, -1 do
 		local h = history[i]
 		local row: Frame = create("Frame", {
-			BackgroundColor3 = O.NightSoft,
-			BackgroundTransparency = 0.3,
+			BackgroundColor3 = D.CardBg,
+			BackgroundTransparency = Theme.DS.CardTransparency,
 			Size = UDim2.new(1, -8, 0, 84),
 			LayoutOrder = #history - i,
 			ZIndex = 6,
 			Parent = historyList,
-		}, { UIUtil.corner(UDim.new(0, 12)), create("UIStroke", { Color = O.GoldDeep, Thickness = 1.2 }) })
+		}, { create("UICorner", { CornerRadius = Theme.DS.CardCorner }), create("UIStroke", { Color = D.CardStroke, Thickness = 1.2 }) })
 		create("ImageLabel", {
 			BackgroundColor3 = O.NightDeep,
 			Position = UDim2.fromOffset(12, 12),
@@ -1154,6 +1149,7 @@ local function closeHistory(silent: boolean?)
 		return
 	end
 	historyOpen = false
+	UIBus.SetModalBlur("TradeHistory", false)
 	if not silent then
 		Audio.PlayUI("Close")
 	end
@@ -1167,6 +1163,7 @@ local function openHistory()
 	UIBus.CloseAllPanels:Fire()
 	historyOpen = true
 	UIBus.PanelStateChanged:Fire(HISTORY_PANEL, true)
+	UIBus.SetModalBlur("TradeHistory", true, 10)
 	renderHistory()
 	historyGui.Enabled = true
 	Audio.PlayUI("Open", 1.05)

@@ -12,12 +12,11 @@
 	  Pluie de Météores    - deeper rose sky + meteors that crash onto the
 	                         islands (fiery streak, flash, crater ring, embers)
 	  Aurore Boréale       - night teal/violet grade + waving aurora curtains
-	  Lune de Sang         - crimson/violet night, strong specular so grass and
-	                         ruins catch red reflections, craters + corona on
-	                         the giant moon
+	  Lune de Sang         - deep burgundy/crimson twilight night, subtle moon
+	                         craters + deep burgundy corona around the giant moon
 
-	Top-of-screen event bar (non-calm weathers): "LUNE DE SANG · CHANCE ×2,5"
-	+ countdown, coloured per event.
+	Event weather announcements are routed solely through UIBus.Toast (the HUD
+	weather widget owns the persistent top-of-screen display).
 ]]
 
 local Debris = game:GetService("Debris")
@@ -26,7 +25,6 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -34,7 +32,6 @@ local Config = require(Shared:WaitForChild("Config")) :: any
 
 local Modules = script.Parent:WaitForChild("Modules")
 local ClientState = require(Modules:WaitForChild("ClientState"))
-local Theme = require(Modules:WaitForChild("Theme"))
 local UIUtil = require(Modules:WaitForChild("UIUtil"))
 local UIBus = require(Modules:WaitForChild("UIBus"))
 local Settings = require(Modules:WaitForChild("Settings"))
@@ -44,6 +41,14 @@ local create = UIUtil.create
 local localPlayer = Players.LocalPlayer
 
 ClientState.Start()
+
+-- Clear any stale top-bar offset attribute so the HUD keeps its single weather header.
+do
+	local playerGui = localPlayer:FindFirstChildOfClass("PlayerGui")
+	if playerGui then
+		playerGui:SetAttribute("AstreiaEventBarBottom", 0)
+	end
+end
 
 local TRANSITION = TweenInfo.new(6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
 
@@ -62,65 +67,64 @@ local PROFILES: { [string]: Profile } = {
 	TwilightCalm = {
 		lighting = {
 			ClockTime = 18.35,
-			Brightness = 2.2,
+			Brightness = 1.95,
 			Ambient = Color3.fromRGB(46, 40, 78),
 			OutdoorAmbient = Color3.fromRGB(86, 74, 132),
 			ColorShift_Top = Color3.fromRGB(255, 186, 120),
 			ColorShift_Bottom = Color3.fromRGB(70, 60, 140),
 			EnvironmentSpecularScale = 0.7,
-			ExposureCompensation = 0.15,
+			ExposureCompensation = 0.05,
 		},
 		atmosphere = { Density = 0.36, Offset = 0.22, Color = Color3.fromRGB(122, 98, 168), Decay = Color3.fromRGB(64, 46, 120), Glare = 0.45, Haze = 1.9 },
-		grade = { Brightness = 0.02, Contrast = 0.1, Saturation = 0.14, TintColor = Color3.fromRGB(236, 230, 255) },
-		bloom = { Intensity = 0.35, Size = 22, Threshold = 0.97 },
+		grade = { Brightness = 0.01, Contrast = 0.08, Saturation = 0.04, TintColor = Color3.fromRGB(236, 232, 248) },
+		bloom = { Intensity = 0.24, Size = 20, Threshold = 1.44 },
 	},
 	MeteorShower = {
 		lighting = {
 			ClockTime = 19.4,
-			Brightness = 1.8,
+			Brightness = 1.75,
 			Ambient = Color3.fromRGB(52, 38, 80),
-			OutdoorAmbient = Color3.fromRGB(100, 72, 132),
-			ColorShift_Top = Color3.fromRGB(255, 150, 110),
-			ColorShift_Bottom = Color3.fromRGB(90, 50, 130),
-			EnvironmentSpecularScale = 0.8,
-			ExposureCompensation = 0.1,
+			OutdoorAmbient = Color3.fromRGB(96, 70, 126),
+			ColorShift_Top = Color3.fromRGB(238, 152, 118),
+			ColorShift_Bottom = Color3.fromRGB(84, 52, 122),
+			EnvironmentSpecularScale = 0.75,
+			ExposureCompensation = 0.05,
 		},
-		atmosphere = { Density = 0.32, Offset = 0.2, Color = Color3.fromRGB(178, 112, 162), Decay = Color3.fromRGB(92, 50, 112), Glare = 0.6, Haze = 1.6 },
-		grade = { Brightness = 0.02, Contrast = 0.12, Saturation = 0.2, TintColor = Color3.fromRGB(255, 232, 240) },
-		bloom = { Intensity = 0.45, Size = 24, Threshold = 0.95 },
+		atmosphere = { Density = 0.32, Offset = 0.2, Color = Color3.fromRGB(158, 108, 148), Decay = Color3.fromRGB(82, 46, 104), Glare = 0.45, Haze = 1.6 },
+		grade = { Brightness = 0.01, Contrast = 0.09, Saturation = 0.08, TintColor = Color3.fromRGB(246, 232, 238) },
+		bloom = { Intensity = 0.28, Size = 22, Threshold = 1.40 },
 	},
 	AuroraBorealis = {
 		lighting = {
 			ClockTime = 21,
 			Brightness = 1.4,
-			-- Twilight indigo world with only a teal accent: the aurora is a sky event, not a tint.
+			-- Twilight indigo world with only a soft teal accent: the aurora is a sky event, not a tint.
 			Ambient = Color3.fromRGB(36, 40, 86),
 			OutdoorAmbient = Color3.fromRGB(76, 88, 150),
-			ColorShift_Top = Color3.fromRGB(140, 210, 220),
-			ColorShift_Bottom = Color3.fromRGB(70, 60, 150),
-			EnvironmentSpecularScale = 0.9,
-			ExposureCompensation = 0.2,
+			ColorShift_Top = Color3.fromRGB(134, 198, 212),
+			ColorShift_Bottom = Color3.fromRGB(68, 60, 142),
+			EnvironmentSpecularScale = 0.8,
+			ExposureCompensation = 0.08,
 		},
 		-- Clearer, deeper indigo haze than the other looks so the aurora reads against it.
 		atmosphere = { Density = 0.26, Offset = 0.1, Color = Color3.fromRGB(70, 104, 160), Decay = Color3.fromRGB(36, 44, 110), Glare = 0, Haze = 0.9 },
-		grade = { Brightness = 0.03, Contrast = 0.12, Saturation = 0.14, TintColor = Color3.fromRGB(232, 240, 255) },
-		bloom = { Intensity = 0.45, Size = 26, Threshold = 0.95 },
+		grade = { Brightness = 0.02, Contrast = 0.08, Saturation = 0.06, TintColor = Color3.fromRGB(228, 240, 248) },
+		bloom = { Intensity = 0.28, Size = 22, Threshold = 1.40 },
 	},
 	BloodMoon = {
 		lighting = {
 			ClockTime = 23.5,
-			Brightness = 1.6,
-			Ambient = Color3.fromRGB(70, 22, 42),
-			OutdoorAmbient = Color3.fromRGB(140, 42, 72),
-			ColorShift_Top = Color3.fromRGB(255, 70, 90),
-			ColorShift_Bottom = Color3.fromRGB(110, 30, 90),
-			-- Strong specular: wet-looking red highlights on grass and stone.
-			EnvironmentSpecularScale = 1,
-			ExposureCompensation = 0.25,
+			Brightness = 1.5,
+			Ambient = Color3.fromRGB(50, 24, 38),
+			OutdoorAmbient = Color3.fromRGB(78, 44, 62),
+			ColorShift_Top = Color3.fromRGB(168, 74, 92),
+			ColorShift_Bottom = Color3.fromRGB(68, 26, 54),
+			EnvironmentSpecularScale = 0.75,
+			ExposureCompensation = 0.05,
 		},
-		atmosphere = { Density = 0.38, Offset = 0.24, Color = Color3.fromRGB(196, 74, 106), Decay = Color3.fromRGB(110, 20, 62), Glare = 0.85, Haze = 2.2 },
-		grade = { Brightness = 0.01, Contrast = 0.18, Saturation = 0.25, TintColor = Color3.fromRGB(255, 214, 226) },
-		bloom = { Intensity = 0.5, Size = 28, Threshold = 0.94 },
+		atmosphere = { Density = 0.36, Offset = 0.22, Color = Color3.fromRGB(118, 48, 66), Decay = Color3.fromRGB(58, 20, 34), Glare = 0.35, Haze = 1.9 },
+		grade = { Brightness = -0.02, Contrast = 0.12, Saturation = 0.04, TintColor = Color3.fromRGB(218, 174, 184) },
+		bloom = { Intensity = 0.30, Size = 22, Threshold = 1.38 },
 	},
 }
 
@@ -223,7 +227,8 @@ local function crashMeteor()
 	local head = fxPart({
 		Name = "CrashMeteor",
 		Shape = Enum.PartType.Ball,
-		Color = Color3.fromRGB(255, 200, 140),
+		Color = Color3.fromRGB(232, 184, 134),
+		Transparency = 0.2,
 		Size = Vector3.one * 2.4,
 		CFrame = CFrame.new(start),
 	})
@@ -233,32 +238,32 @@ local function crashMeteor()
 		Attachment0 = a0,
 		Attachment1 = a1,
 		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 245, 220)),
-			ColorSequenceKeypoint.new(0.4, Color3.fromRGB(255, 150, 80)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 60, 90)),
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(242, 228, 202)),
+			ColorSequenceKeypoint.new(0.4, Color3.fromRGB(224, 146, 94)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(168, 70, 92)),
 		}),
-		LightEmission = 1,
+		LightEmission = 0.85,
 		LightInfluence = 0,
 		Lifetime = 0.8,
-		Transparency = NumberSequence.new(0, 1),
+		Transparency = NumberSequence.new(0.15, 1),
 		WidthScale = NumberSequence.new(1, 0),
 		FaceCamera = true,
 		Parent = head,
 	})
 	create("ParticleEmitter", {
 		Name = "Fire",
-		Color = ColorSequence.new(Color3.fromRGB(255, 210, 120), Color3.fromRGB(220, 70, 60)),
-		LightEmission = 1,
+		Color = ColorSequence.new(Color3.fromRGB(236, 192, 128), Color3.fromRGB(192, 82, 72)),
+		LightEmission = 0.85,
 		LightInfluence = 0,
 		Size = NumberSequence.new(1.4, 0),
-		Transparency = NumberSequence.new(0.2, 1),
+		Transparency = NumberSequence.new(0.25, 1),
 		Lifetime = NumberRange.new(0.3, 0.6),
 		Rate = 60,
 		Speed = NumberRange.new(1, 3),
 		SpreadAngle = Vector2.new(30, 30),
 		Parent = head,
 	})
-	create("PointLight", { Color = Color3.fromRGB(255, 160, 90), Brightness = 4, Range = 30, Parent = head })
+	create("PointLight", { Color = Color3.fromRGB(230, 158, 102), Brightness = 2.0, Range = 28, Parent = head })
 
 	local fall = TweenService:Create(head, TweenInfo.new(1.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = CFrame.new(target) })
 	fall:Play()
@@ -273,7 +278,7 @@ local function crashMeteor()
 
 		-- Impact flash
 		local flash = fxPart({ Name = "ImpactFlash", Transparency = 1, Size = Vector3.one, CFrame = CFrame.new(target + Vector3.new(0, 1, 0)) })
-		local light = create("PointLight", { Color = Color3.fromRGB(255, 170, 100), Brightness = 8, Range = 45, Parent = flash })
+		local light = create("PointLight", { Color = Color3.fromRGB(234, 166, 112), Brightness = 2.4, Range = 40, Parent = flash })
 		TweenService:Create(light, TweenInfo.new(1.5, Enum.EasingStyle.Quad), { Brightness = 0 }):Play()
 		local sparks = create("ParticleEmitter", {
 			Color = ColorSequence.new(Color3.fromRGB(255, 230, 160), Color3.fromRGB(255, 110, 70)),
@@ -310,8 +315,8 @@ local function crashMeteor()
 		local ring = fxPart({
 			Name = "ImpactRing",
 			Shape = Enum.PartType.Cylinder,
-			Color = Color3.fromRGB(255, 180, 110),
-			Transparency = 0.2,
+			Color = Color3.fromRGB(224, 166, 118),
+			Transparency = 0.28,
 			Size = Vector3.new(0.2, 2, 2),
 			CFrame = CFrame.new(target + Vector3.new(0, 0.2, 0)) * CFrame.Angles(0, 0, math.rad(90)),
 		})
@@ -323,7 +328,8 @@ local function crashMeteor()
 			local offset = Vector3.new(math.random() * 4 - 2, 0.2, math.random() * 4 - 2)
 			local ember = fxPart({
 				Name = "Ember",
-				Color = Color3.fromRGB(255, 140, 80),
+				Color = Color3.fromRGB(218, 134, 86),
+				Transparency = 0.25,
 				Size = Vector3.new(0.5, 0.5, 0.5) * (0.6 + math.random()),
 				CFrame = CFrame.new(target + offset) * CFrame.Angles(math.random() * 3, math.random() * 3, math.random() * 3),
 			})
@@ -361,11 +367,11 @@ local auroraAnchor = fxPart({
 })
 
 local AURORA_TEXTURE = "rbxassetid://110621375704212" -- AuroraSoftStrip.png: soft alpha bell across the width
--- Kept near 1 so the green hem and the violet crown keep their hue instead of clipping to cyan/white.
-local AURORA_BRIGHTNESS = 1.15
-local HEM_GREEN, HEM_TURQUOISE = Color3.fromRGB(80, 255, 170), Color3.fromRGB(60, 235, 215)
-local BODY_TURQUOISE = Color3.fromRGB(70, 210, 232)
-local VIOLET, MAGENTA_VIOLET = Color3.fromRGB(165, 120, 255), Color3.fromRGB(195, 112, 245)
+-- Soft vaporous brightness (<= 1.2) and pastel sky tints so the aurora stays airy and delicate.
+local AURORA_BRIGHTNESS = 0.92
+local HEM_GREEN, HEM_TURQUOISE = Color3.fromRGB(124, 216, 182), Color3.fromRGB(118, 206, 204)
+local BODY_TURQUOISE = Color3.fromRGB(122, 184, 212)
+local VIOLET, MAGENTA_VIOLET = Color3.fromRGB(164, 144, 214), Color3.fromRGB(180, 140, 204)
 local WHITE = Color3.new(1, 1, 1)
 local UP = Vector3.yAxis
 
@@ -384,7 +390,7 @@ local RIBBONS = {
 		phase = 0.7,
 		length = { 220, 300 },
 		width = { 190, 250 },
-		opacity = { { 0, 0 }, { 0.03, 0.3 }, { 0.08, 0.56 }, { 0.18, 0.44 }, { 0.35, 0.3 }, { 0.6, 0.3 }, { 0.8, 0.28 }, { 0.92, 0.14 }, { 1, 0 } },
+		opacity = { { 0, 0 }, { 0.03, 0.24 }, { 0.08, 0.44 }, { 0.18, 0.35 }, { 0.35, 0.24 }, { 0.6, 0.24 }, { 0.8, 0.22 }, { 0.92, 0.11 }, { 1, 0 } },
 		colorAt = { 0.12, 0.38, 0.55, 0.66 },
 	},
 	{
@@ -399,7 +405,7 @@ local RIBBONS = {
 		phase = 2.1,
 		length = { 160, 230 },
 		width = { 150, 200 },
-		opacity = { { 0, 0 }, { 0.04, 0.24 }, { 0.1, 0.42 }, { 0.22, 0.34 }, { 0.4, 0.32 }, { 0.7, 0.32 }, { 0.88, 0.2 }, { 1, 0 } },
+		opacity = { { 0, 0 }, { 0.04, 0.19 }, { 0.1, 0.34 }, { 0.22, 0.27 }, { 0.4, 0.25 }, { 0.7, 0.25 }, { 0.88, 0.16 }, { 1, 0 } },
 		colorAt = { 0.07, 0.14, 0.22, 0.32 },
 	},
 }
@@ -540,23 +546,23 @@ for i, spec in {
 		Name = "MoonCrater" .. i,
 		Shape = Enum.PartType.Ball,
 		Material = Enum.Material.SmoothPlastic,
-		Color = Color3.fromRGB(120, 30, 60),
+		Color = Color3.fromRGB(92, 26, 44),
 		Size = Vector3.one * size,
 		CFrame = moonFacing * CFrame.new(offset.X, offset.Y, -62 + size * 0.25),
-	}, 0.35)
+	}, 0.38)
 end
--- Corona rings
+-- Corona rings (deep burgundy / twilight crimson, zero neon pink)
 moonPart({
 	Name = "MoonCorona",
 	Shape = Enum.PartType.Ball,
-	Color = Color3.fromRGB(255, 90, 120),
+	Color = Color3.fromRGB(164, 58, 76),
 	Size = Vector3.one * 300,
 	CFrame = CFrame.new(moonCenter),
-}, 0.94)
+}, 0.95)
 moonPart({
 	Name = "MoonCoronaWide",
 	Shape = Enum.PartType.Ball,
-	Color = Color3.fromRGB(180, 60, 160),
+	Color = Color3.fromRGB(108, 38, 66),
 	Size = Vector3.one * 420,
 	CFrame = CFrame.new(moonCenter),
 }, 0.97)
@@ -570,165 +576,44 @@ local function setMoonDetails(visible: boolean)
 end
 
 -- ============================================================================
--- 5. Event bar (top of screen)
+-- 5. Event weather toast announcements (no duplicate top bar ScreenGui)
 -- ============================================================================
 
-local EVENT_STYLE: { [string]: { label: string, color: Color3, glow: Color3 } } = {
-	MeteorShower = { label = "PLUIE DE MÉTÉORES", color = Color3.fromRGB(255, 170, 110), glow = Color3.fromRGB(255, 120, 90) },
-	AuroraBorealis = { label = "AURORE BORÉALE", color = Color3.fromRGB(120, 255, 220), glow = Color3.fromRGB(110, 140, 255) },
-	BloodMoon = { label = "LUNE DE SANG", color = Color3.fromRGB(255, 110, 120), glow = Color3.fromRGB(200, 40, 80) },
+type EventAnnouncement = {
+	label: string,
+	kind: UIBus.ToastKind,
 }
 
-local barGui = create("ScreenGui", {
-	Name = "AstreiaEventBar",
-	ResetOnSpawn = false,
-	IgnoreGuiInset = true,
-	DisplayOrder = 14,
-	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-	Parent = localPlayer:WaitForChild("PlayerGui"),
-})
-local barCanvas = create("Frame", { BackgroundTransparency = 1, Parent = barGui })
-local barCanvasScale = UIUtil.attachAutoScale(barCanvas)
-
-local isTouchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-local barWidth = if isTouchOnly then 330 else 376
-local barHeight = if isTouchOnly then 32 else 36
-
-local bar: Frame = create("Frame", {
-	Name = "EventBar",
-	BackgroundColor3 = Color3.fromRGB(20, 12, 30),
-	AnchorPoint = Vector2.new(0.5, 0),
-	-- Sits in the top bar strip, centred between Roblox's corner buttons.
-	Position = UDim2.new(0.5, 0, 0, 10),
-	Size = UDim2.fromOffset(barWidth, barHeight),
-	Visible = false,
-	Parent = barCanvas,
-}, { UIUtil.corner(UDim.new(1, 0)) })
-local barStroke: UIStroke = create("UIStroke", { Thickness = 2, Color = Color3.new(1, 1, 1), Transparency = 0.1, Parent = bar })
-local barGradient: UIGradient = create("UIGradient", {
-	Color = ColorSequence.new(Color3.fromRGB(60, 20, 40), Color3.fromRGB(20, 12, 30)),
-	Rotation = 90,
-	Parent = bar,
-})
-local barLabel: TextLabel = create("TextLabel", {
-	BackgroundTransparency = 1,
-	Size = UDim2.new(1, if isTouchOnly then -82 else -92, 1, 0),
-	Position = UDim2.fromOffset(if isTouchOnly then 16 else 18, 0),
-	FontFace = Theme.Fonts.Title,
-	Text = "",
-	RichText = true,
-	TextColor3 = Color3.new(1, 1, 1),
-	TextSize = if isTouchOnly then 14 else 16,
-	TextTruncate = Enum.TextTruncate.AtEnd,
-	TextXAlignment = Enum.TextXAlignment.Left,
-	TextStrokeTransparency = 0.5,
-	Parent = bar,
-})
-local barTimer: TextLabel = create("TextLabel", {
-	BackgroundTransparency = 1,
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, if isTouchOnly then -14 else -16, 0, 0),
-	Size = UDim2.new(0, if isTouchOnly then 60 else 68, 1, 0),
-	FontFace = Theme.Fonts.Number,
-	Text = "",
-	TextColor3 = Color3.new(1, 1, 1),
-	TextSize = if isTouchOnly then 14 else 16,
-	TextXAlignment = Enum.TextXAlignment.Right,
-	Parent = bar,
-})
--- Little diamond ornaments on both ends (echo of the reference look)
-local diamonds = {}
-for _, x in { 0, 1 } do
-	table.insert(
-		diamonds,
-		create("Frame", {
-			BackgroundColor3 = Color3.new(1, 1, 1),
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(x, 0, 0.5, 0),
-			Size = UDim2.fromOffset(12, 12),
-			Rotation = 45,
-			Parent = bar,
-		}, { create("UIStroke", { Color = Color3.fromRGB(20, 12, 30), Thickness = 2 }) })
-	)
-end
-local barScale: UIScale = create("UIScale", { Parent = bar })
-
-local currentState: any = nil
-local activeBarTween: Tween? = nil
-
--- Bottom edge of the bar in screen pixels (0 when hidden): the HUD stacks the
--- weather card, compass and tutorial strip under it (see HUD layoutTopStack).
-local function publishBarBottom()
-	barGui.Parent:SetAttribute(
-		"AstreiaEventBarBottom",
-		if bar.Visible then (bar.Position.Y.Offset + bar.Size.Y.Offset) * barCanvasScale.Scale else 0
-	)
-end
-barCanvasScale:GetPropertyChangedSignal("Scale"):Connect(publishBarBottom)
+local EVENT_ANNOUNCE: { [string]: EventAnnouncement } = {
+	MeteorShower = { label = "Pluie de Météores", kind = "Rare" },
+	AuroraBorealis = { label = "Aurore Boréale", kind = "Rare" },
+	BloodMoon = { label = "Lune de Sang", kind = "Warning" },
+}
 
 local function multText(value: number): string
 	return (string.format("%.2f", value):gsub("%.?0+$", ""):gsub("%.", ","))
 end
 
-local function showBar(state: any)
-	local style = EVENT_STYLE[state.WeatherId]
-	if activeBarTween then
-		activeBarTween:Cancel()
-		activeBarTween = nil
-	end
-	if not style then
-		if bar.Visible then
-			local out = TweenService:Create(barScale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.In), { Scale = 0 })
-			activeBarTween = out
-			out:Play()
-			out.Completed:Once(function()
-				if activeBarTween == out then
-					activeBarTween = nil
-				end
-				local latest = currentState
-				if not latest or not EVENT_STYLE[latest.WeatherId] then
-					bar.Visible = false
-					publishBarBottom()
-				end
-			end)
-		end
+local lastWeatherId: string? = nil
+
+local function announceWeatherEvent(state: any, isInitial: boolean)
+	local weatherId = state.WeatherId :: string
+	local changed = weatherId ~= lastWeatherId
+	lastWeatherId = weatherId
+	if isInitial or not changed then
 		return
 	end
-	barLabel.Text = string.format(
-		'%s  <font color="#FFFFFF">·</font>  <font color="#FFE6A0">CHANCE ×%s</font>',
-		style.label,
-		multText(state.LuckMultiplier or 1)
-	)
-	barLabel.TextColor3 = style.color
-	barTimer.TextColor3 = style.color
-	barStroke.Color = style.color
-	barGradient.Color = ColorSequence.new(style.glow:Lerp(Color3.new(0, 0, 0), 0.55), Color3.fromRGB(20, 12, 30))
-	for _, d in diamonds do
-		d.BackgroundColor3 = style.color
+	local announcement = EVENT_ANNOUNCE[weatherId]
+	if not announcement then
+		return
 	end
-	bar.Visible = true
-	publishBarBottom()
-	barScale.Scale = 0.6
-	local popIn = TweenService:Create(barScale, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 })
-	activeBarTween = popIn
-	popIn:Play()
+	local mult = state.LuckMultiplier
+	if type(mult) == "number" and mult > 1 then
+		UIBus.Toast:Fire(string.format("%s - Chance x%s", announcement.label, multText(mult)), announcement.kind)
+	else
+		UIBus.Toast:Fire(announcement.label, announcement.kind)
+	end
 end
-
-task.spawn(function()
-	while barGui.Parent do
-		task.wait(0.25)
-		local state = currentState
-		if state and bar.Visible then
-			local left = (state.EndsAt or 0) - ClientState.Now()
-			barTimer.Text = if left > 0 then UIUtil.formatClock(left) else "…"
-			-- Breathing glow on the stroke
-			barStroke.Transparency = 0.1 + (math.sin(os.clock() * 3) + 1) * 0.15
-		end
-	end
-end)
-UIBus.FocusModeChanged:Connect(function(focused)
-	barGui.Enabled = not focused
-end)
 
 -- ============================================================================
 -- Wiring
@@ -740,9 +625,8 @@ local function onWeather(state: any, isInitial: boolean)
 	if type(state) ~= "table" or not state.WeatherId then
 		return
 	end
-	currentState = state
 	applyProfile(state.WeatherId, isInitial)
-	showBar(state)
+	announceWeatherEvent(state, isInitial)
 
 	TweenService:Create(auroraValue, TweenInfo.new(if isInitial then 0 else 5, Enum.EasingStyle.Sine), {
 		Value = if state.WeatherId == "AuroraBorealis" then 1 else 0,

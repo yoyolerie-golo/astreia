@@ -363,21 +363,16 @@ type TabEntry = {
 local tabEntries: { TabEntry } = {}
 
 local function createTab(category: Types.ForgeRecipeCategory, label: string, order: number): TabEntry
-	local btnObj, stroke = Ornate.card({
-		ClassName = "TextButton",
-		Name = "Tab_" .. category,
-		AutoButtonColor = false,
-		Size = UDim2.fromOffset(232, 34),
-		LayoutOrder = order,
-		FontFace = DSF.TitleBold,
-		Text = label,
-		TextColor3 = D.Secondary,
-		TextSize = 14,
-		ZIndex = 6,
-		Parent = tabsRow,
-	}, false)
-	local rawBtn: any = btnObj
-	local button: TextButton = rawBtn
+	local button = Ornate.secondaryButton({
+		text = label,
+		size = Vector2.new(232, 34),
+		textSize = 14,
+		layoutOrder = order,
+		z = 6,
+		parent = tabsRow,
+	})
+	button.Name = "Tab_" .. category
+	local stroke = button:FindFirstChildOfClass("UIStroke") :: UIStroke
 	Ornate.hover(button)
 	return { category = category, button = button, stroke = stroke }
 end
@@ -662,22 +657,17 @@ local selectorTitleLabel: TextLabel = create("TextLabel", {
 	Parent = selectorHeader,
 })
 
-local autoSelectObj, autoSelectStroke = Ornate.card({
-	ClassName = "TextButton",
-	Name = "AutoSelectButton",
-	AutoButtonColor = false,
-	AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(1, 0, 0.5, 0),
-	Size = UDim2.fromOffset(152, 26),
-	FontFace = DSF.BodyBold,
-	Text = "Auto-sélection : OUI",
-	TextColor3 = AURORA_TEAL,
-	TextSize = 12,
-	ZIndex = 7,
-	Parent = selectorHeader,
-}, true)
-local rawAutoSelect: any = autoSelectObj
-local autoSelectButton: TextButton = rawAutoSelect
+local autoSelectButton = Ornate.secondaryButton({
+	text = "Auto-sélection : OUI",
+	size = Vector2.new(152, 26),
+	anchor = Vector2.new(1, 0.5),
+	position = UDim2.new(1, 0, 0.5, 0),
+	textSize = 12,
+	z = 7,
+	parent = selectorHeader,
+})
+autoSelectButton.Name = "AutoSelectButton"
+local autoSelectStroke = autoSelectButton:FindFirstChildOfClass("UIStroke") :: UIStroke
 Ornate.hover(autoSelectButton)
 
 local selectorBox = Ornate.card({
@@ -778,9 +768,13 @@ end
 local function updateTabsVisual()
 	for _, entry in ipairs(tabEntries) do
 		local active = entry.category == activeCategory
-		Ornate.setHighlight(entry.stroke, active)
-		entry.button.TextColor3 = if active then D.GoldBright else D.Secondary
-		entry.button.BackgroundColor3 = if active then Color3.fromRGB(28, 42, 82) else D.CardBg
+		entry.button.BackgroundColor3 = if active then Color3.fromHex("#1F3058") else D.SecondaryBg
+		entry.button.BackgroundTransparency = if active then 0.08 else Theme.DS.SecondaryTransparency
+		entry.button.TextColor3 = if active then D.Gold else D.SecondaryText
+		entry.button.FontFace = if active then DSF.BodyBold else DSF.Body
+		entry.stroke.Color = D.SecondaryStroke
+		entry.stroke.Thickness = if active then 1.5 else 1
+		entry.stroke.Transparency = if active then 0.08 else Theme.DS.SecondaryStrokeTransparency
 	end
 end
 
@@ -1031,9 +1025,14 @@ local function renderDetailAndSelector()
 	-- Auto-select toggle button state
 	autoSelectButton.Visible = reqCount > 0
 	if reqCount > 0 then
-		Ornate.setHighlight(autoSelectStroke, autoSelectMode)
 		autoSelectButton.Text = if autoSelectMode then "Auto-sélection : OUI" else "Auto-sélection : NON"
-		autoSelectButton.TextColor3 = if autoSelectMode then D.GoldBright else D.Secondary
+		autoSelectButton.BackgroundColor3 = if autoSelectMode then Color3.fromHex("#1F3058") else D.SecondaryBg
+		autoSelectButton.BackgroundTransparency = if autoSelectMode then 0.08 else Theme.DS.SecondaryTransparency
+		autoSelectButton.TextColor3 = if autoSelectMode then D.Gold else D.SecondaryText
+		autoSelectButton.FontFace = if autoSelectMode then DSF.BodyBold else DSF.Body
+		autoSelectStroke.Color = D.SecondaryStroke
+		autoSelectStroke.Thickness = if autoSelectMode then 1.5 else 1
+		autoSelectStroke.Transparency = if autoSelectMode then 0.08 else Theme.DS.SecondaryStrokeTransparency
 	end
 
 	-- Render interactive star grid

@@ -28,8 +28,9 @@ local Widgets = require(Modules:WaitForChild("Widgets"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
+local DS = Theme.DS
+local D = DS.Colors
 
-local GREEN = Color3.fromRGB(70, 158, 112)
 local QUEST_TEAL = Color3.fromRGB(110, 230, 210)
 local ALL_BONUS = (Config.Gameplay and Config.Gameplay.DailyAllCompletedBonusStardust) or 500
 
@@ -56,14 +57,17 @@ local list: Frame = create("Frame", {
 
 local bonusRow: Frame = create("Frame", {
 	Name = "Bonus",
-	BackgroundColor3 = Color3.fromRGB(120, 90, 40),
-	BackgroundTransparency = 0.55,
+	BackgroundColor3 = D.CardBg,
+	BackgroundTransparency = DS.CardTransparency,
 	AnchorPoint = Vector2.new(0, 1),
 	Position = UDim2.fromScale(0, 1),
 	Size = UDim2.new(1, 0, 0, 72),
 	ZIndex = 4,
 	Parent = body,
-}, { UIUtil.corner(UDim.new(0, 14)), UIUtil.stroke(Colors.Stardust, 0.4) })
+}, {
+	create("UICorner", { CornerRadius = DS.CardCorner }),
+	create("UIStroke", { Color = D.Gold, Thickness = 1.5, Transparency = 0.25 }),
+})
 
 local busy = false
 local renderGen = 0
@@ -114,15 +118,19 @@ local function questCard(progress: any, order: number)
 
 	local card: Frame = create("Frame", {
 		Name = tostring(progress.QuestId),
-		BackgroundColor3 = Colors.PanelTop,
-		BackgroundTransparency = if claimed then 0.6 else 0.3,
+		BackgroundColor3 = D.CardBg,
+		BackgroundTransparency = if claimed then 0.45 else DS.CardTransparency,
 		Size = UDim2.new(1, 0, 0, 104),
 		LayoutOrder = order,
 		ZIndex = 5,
 		Parent = list,
 	}, {
-		UIUtil.corner(UDim.new(0, 14)),
-		UIUtil.stroke(if claimed then Colors.StrokeSoft elseif complete then Colors.Stardust else QUEST_TEAL, if complete and not claimed then 0 else 0.5),
+		create("UICorner", { CornerRadius = DS.CardCorner }),
+		create("UIStroke", {
+			Color = if claimed then D.CardStroke elseif complete then D.CardStrokeHot else D.CardStroke,
+			Thickness = if complete and not claimed then 2 else DS.CardStroke,
+			Transparency = if complete and not claimed then 0.05 else 0.3,
+		}),
 	})
 
 	UIUtil.label({
@@ -201,11 +209,11 @@ local function questCard(progress: any, order: number)
 	})
 	local button = Widgets.button({
 		text = if claimed then "Réclamé" elseif complete then "Réclamer" else "En cours",
-		color = if complete and not claimed then GREEN else Colors.PanelHover,
+		variant = if complete and not claimed then "primary" else "secondary",
 		size = Vector2.new(150, 42),
 		anchor = Vector2.new(0.5, 0.5),
 		position = UDim2.fromScale(0.5, 0.5),
-		textSize = 16,
+		textSize = 15,
 		parent = buttonHost,
 		z = 7,
 	})
@@ -309,11 +317,11 @@ render = function()
 
 	local bonusButton = Widgets.button({
 		text = if bonusClaimed then "Obtenu" elseif allDone then "Réclamer le bonus" else "Verrouillé",
-		color = if allDone and not bonusClaimed then Color3.fromRGB(196, 140, 50) else Colors.PanelHover,
+		variant = if allDone and not bonusClaimed then "primary" else "secondary",
 		size = Vector2.new(190, 44),
 		anchor = Vector2.new(1, 0.5),
 		position = UDim2.new(1, -16, 0.5, 0),
-		textSize = 16,
+		textSize = 15,
 		parent = bonusRow,
 		z = 6,
 	})

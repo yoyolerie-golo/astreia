@@ -17,7 +17,6 @@ local TweenService = game:GetService("TweenService")
 
 local Signal = require(script.Parent.Signal)
 local Settings = require(script.Parent.Settings)
-local Theme = require(script.Parent.Theme)
 
 export type PanelName = "Inventory" | "Index" | "Gacha" | "Settings" | "Shop" | "Photo" | "Quests" | "Leaderboards" | "DailyLogin" | "RobuxShop" | "TradeHistory" | "Forge"
 export type ToastKind = "Info" | "Success" | "Warning" | "Error" | "Rare"
@@ -64,13 +63,20 @@ end
 -- Unified modal BlurEffect (single Lighting post-process, zero panel-switch flash)
 -- ============================================================================
 
+UIBus.ModalOpenChanged = Signal.new() :: Signal.Signal<boolean>
+
 local MODAL_BLUR_NAME = "AstreiaModalBlur"
 local DEFAULT_BLUR_SIZE = 10
+local BLUR_TWEEN_INFO = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
 local blurOwners: { [string]: number } = {}
 local modalBlur: BlurEffect? = nil
 local activeBlurTween: Tween? = nil
 local blurGeneration = 0
+
+function UIBus.IsModalOpen(): boolean
+	return next(blurOwners) ~= nil
+end
 
 local function getExistingModalBlur(): BlurEffect?
 	if modalBlur and modalBlur.Parent == Lighting then
@@ -99,11 +105,16 @@ local function ensureModalBlur(): BlurEffect
 end
 
 function UIBus.SetModalBlur(owner: string, active: boolean, targetSize: number?)
+	local wasOpen = next(blurOwners) ~= nil
 	if active then
 		local size = if type(targetSize) == "number" and targetSize > 0 then targetSize else DEFAULT_BLUR_SIZE
 		blurOwners[owner] = size
 	else
 		blurOwners[owner] = nil
+	end
+	local hasOwners = next(blurOwners) ~= nil
+	if wasOpen ~= hasOwners then
+		UIBus.ModalOpenChanged:Fire(hasOwners)
 	end
 
 	local maxSize = 0
@@ -127,7 +138,7 @@ function UIBus.SetModalBlur(owner: string, active: boolean, targetSize: number?)
 		if Settings.reducedMotion() then
 			blur.Size = maxSize
 		else
-			local tween = TweenService:Create(blur, Theme.Motion.Normal, { Size = maxSize })
+			local tween = TweenService:Create(blur, BLUR_TWEEN_INFO, { Size = maxSize })
 			activeBlurTween = tween
 			tween.Completed:Once(function()
 				if activeBlurTween == tween then
@@ -145,7 +156,7 @@ function UIBus.SetModalBlur(owner: string, active: boolean, targetSize: number?)
 			blur.Size = 0
 			blur.Enabled = false
 		else
-			local tween = TweenService:Create(blur, Theme.Motion.Normal, { Size = 0 })
+			local tween = TweenService:Create(blur, BLUR_TWEEN_INFO, { Size = 0 })
 			activeBlurTween = tween
 			tween.Completed:Once(function()
 				if activeBlurTween == tween then

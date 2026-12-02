@@ -1,18 +1,15 @@
 --!strict
 --[[
-	ASTREIA - Daily Offering Chest HUD (client)
-	The server's DailyRewardShrine (Workspace.SanctuaryProps.DailyRewardShrine,
-	claimed through its ProximityPrompt) publishes Player attributes:
-	  DailyStreakDay (1..7), DailyRewardReady (boolean), DailyNextClaimAt (os.time)
-	This script shows them:
-	  - a HUD card under the settings gear: "Coffre prêt ! Jour 3/7" (glowing)
-	    or a countdown to the next offering, with 7 streak pips;
-	  - a gold chest marker on the compass (pulses while the chest is ready);
-	  - a celebration toast + sparkles when the offering is collected
-	    (ProfileUpdated reason "DailyReward").
-	Clicking the card tells the player where the shrine is.
+	ASTREIA - Daily Offering Chest HUD (Top-Left Compact Button)
+	Row 2 button aligned right beside the Quests pill (100x34, #0D152B + #E6C27A):
+	  - Shows Daily chest icon (Icons.new("Daily")), ready state or compact countdown,
+	    and a fine 7-day gold streak progress bar
+	  - Hover tooltip displays exact streak day & HH:MM:SS countdown
+	  - Opens DailyLogin panel on click; keeps gold chest marker on minimalist compass
+	  - Respects Focus mode & Modal Respiration (UIBus.ModalOpenChanged)
 ]]
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -28,7 +25,12 @@ local Settings = require(Modules:WaitForChild("Settings"))
 local Icons = require(Modules:WaitForChild("Icons"))
 
 local create = UIUtil.create
-local Colors = Theme.Colors
+local D = Theme.DS.Colors
+local DSF = Theme.DS.Fonts
+
+local NIGHT_BG = Color3.fromHex("#0D152B")
+local GOLD_BORDER = Color3.fromHex("#E6C27A")
+local IVORY_TEXT = Color3.fromHex("#F5F0E6")
 
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
@@ -39,111 +41,203 @@ local compassTrack = canvas:WaitForChild("Compass"):WaitForChild("Face"):WaitFor
 ClientState.Start()
 
 local STREAK_DAYS = 7
-local GOLD = Color3.fromRGB(255, 204, 110)
-local CARD_Y = Theme.EDGE_MARGIN + 60 + 10 + 44 + 10 -- row under gear + quests tracker
+local ROW2_Y = Theme.EDGE_MARGIN + 48 + 8 -- 72 (aligned with Quests pill)
+local QUEST_OFFSET_X = Theme.EDGE_MARGIN + 122 + 6 -- 144 (right edge 244 matches Row 1)
+local CARD_W = 100
+local CARD_H = 34
+
+local focusActive = UIBus.IsFocused()
+local modalOpen = false
 
 -- ============================================================================
--- HUD card
+-- Compact Chest Button (100x34)
 -- ============================================================================
+
+local function resolvedCardX(): number
+	return if playerGui:GetAttribute("AstreiaQuestPillVisible") == true then QUEST_OFFSET_X else Theme.EDGE_MARGIN
+end
 
 local card: TextButton = create("TextButton", {
 	Name = "DailyChest",
-	BackgroundTransparency = 1,
+	BackgroundColor3 = NIGHT_BG,
+	BackgroundTransparency = 0.16,
 	Text = "",
 	AutoButtonColor = false,
-	Position = UDim2.fromOffset(Theme.EDGE_MARGIN, CARD_Y),
-	Size = UDim2.fromOffset(240, 40),
+	Position = UDim2.fromOffset(resolvedCardX(), ROW2_Y),
+	Size = UDim2.fromOffset(CARD_W, CARD_H),
 	Visible = false,
+	ZIndex = 6,
 	Parent = canvas,
+}, {
+	create("UICorner", { CornerRadius = UDim.new(0, 8) }),
 })
-local _, face = UIUtil.glassPanel({ Size = UDim2.fromScale(1, 1), Parent = card })
-local stroke = face:FindFirstChildOfClass("UIStroke")
 
-local icon = Icons.new(face, "Daily", {
+local stroke: UIStroke = create("UIStroke", {
+	Name = "OuterStroke",
+	Color = GOLD_BORDER,
+	Thickness = 1.5,
+	Transparency = 0.16,
+	ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	Parent = card,
+})
+
+local icon = Icons.new(card, "Daily", {
 	Name = "Chest",
 	AnchorPoint = Vector2.new(0, 0.5),
-	Position = UDim2.new(0, 8, 0.5, 0),
-	Size = UDim2.fromOffset(32, 32),
-	ZIndex = 3,
+	Position = UDim2.new(0, 7, 0.5, -1),
+	Size = UDim2.fromOffset(20, 20),
+	ZIndex = 7,
 })
 
 local label: TextLabel = UIUtil.label({
 	Name = "ChestText",
-	Text = "",
-	FontFace = Theme.Fonts.BodyBold,
-	TextSize = 14,
-	TextColor3 = Colors.InkSoft,
-	Position = UDim2.fromOffset(44, 3),
-	Size = UDim2.new(1, -52, 0, 18),
-	ZIndex = 3,
-	Parent = face,
+	Text = "Coffre",
+	FontFace = DSF.BodyBold,
+	TextSize = 11,
+	TextColor3 = IVORY_TEXT,
+	Position = UDim2.fromOffset(31, 4),
+	Size = UDim2.new(1, -37, 0, 18),
+	TextTruncate = Enum.TextTruncate.AtEnd,
+	ZIndex = 7,
+	Parent = card,
 })
-local pipRow: Frame = create("Frame", {
-	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(44, 24),
-	Size = UDim2.new(1, -56, 0, 8),
-	ZIndex = 3,
-	Parent = face,
+
+local streakTrack: Frame = create("Frame", {
+	Name = "StreakTrack",
+	BackgroundColor3 = Color3.fromRGB(22, 32, 62),
+	BackgroundTransparency = 0.25,
+	AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.new(0.5, 0, 1, -4),
+	Size = UDim2.new(1, -14, 0, 3),
+	ClipsDescendants = true,
+	ZIndex = 7,
+	Parent = card,
+}, { create("UICorner", { CornerRadius = UDim.new(1, 0) }) })
+
+local streakFill: Frame = create("Frame", {
+	Name = "StreakFill",
+	BackgroundColor3 = Color3.new(1, 1, 1),
+	Size = UDim2.fromScale(0, 1),
+	ZIndex = 8,
+	Parent = streakTrack,
 }, {
-	create("UIListLayout", {
-		FillDirection = Enum.FillDirection.Horizontal,
-		Padding = UDim.new(0, 4),
-		SortOrder = Enum.SortOrder.LayoutOrder,
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+	create("UIGradient", {
+		Color = ColorSequence.new(GOLD_BORDER, D.GoldBright),
+		Rotation = 0,
 	}),
 })
-local pips: { Frame } = {}
-for i = 1, STREAK_DAYS do
-	table.insert(
-		pips,
-		create("Frame", {
-			Name = "Day" .. i,
-			BackgroundColor3 = Colors.InkMuted,
-			BackgroundTransparency = 0.6,
-			Size = UDim2.fromOffset(22, 6),
-			LayoutOrder = i,
-			ZIndex = 4,
-			Parent = pipRow,
-		}, { UIUtil.corner(UDim.new(1, 0)) })
-	)
-end
 
-local cardScale: UIScale = create("UIScale", { Parent = card })
-
--- V4 polish: "!" badge on the card's corner while a reward is waiting.
 local badge: TextLabel = create("TextLabel", {
 	Name = "ReadyBadge",
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.new(1, -4, 0, 4),
-	Size = UDim2.fromOffset(24, 24),
-	BackgroundColor3 = Color3.fromRGB(255, 96, 120),
-	FontFace = Theme.Fonts.Title,
+	Position = UDim2.new(1, -2, 0, 2),
+	Size = UDim2.fromOffset(16, 16),
+	BackgroundColor3 = D.GoldBright,
+	FontFace = DSF.TitleBold,
 	Text = "!",
-	TextColor3 = Color3.new(1, 1, 1),
-	TextSize = 17,
+	TextColor3 = NIGHT_BG,
+	TextSize = 11,
 	Visible = false,
-	ZIndex = 8,
+	ZIndex = 10,
 	Parent = card,
 }, {
-	UIUtil.corner(UDim.new(1, 0)),
-	create("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 2 }),
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+	create("UIStroke", { Color = NIGHT_BG, Thickness = 1.5 }),
 })
 local badgeScale: UIScale = create("UIScale", { Parent = badge })
+
+-- Hover tooltip
+local tooltip: Frame = create("Frame", {
+	Name = "DailyChestTooltip",
+	BackgroundColor3 = NIGHT_BG,
+	BackgroundTransparency = 0.08,
+	Position = UDim2.fromOffset(resolvedCardX(), ROW2_Y + CARD_H + 6),
+	Size = UDim2.fromOffset(196, 0),
+	AutomaticSize = Enum.AutomaticSize.Y,
+	Visible = false,
+	ZIndex = 28,
+	Parent = canvas,
+}, {
+	create("UICorner", { CornerRadius = UDim.new(0, 8) }),
+	create("UIStroke", { Color = GOLD_BORDER, Thickness = 1.5, Transparency = 0.18 }),
+	create("UIPadding", {
+		PaddingLeft = UDim.new(0, 10),
+		PaddingRight = UDim.new(0, 10),
+		PaddingTop = UDim.new(0, 6),
+		PaddingBottom = UDim.new(0, 6),
+	}),
+	create("UIListLayout", {
+		FillDirection = Enum.FillDirection.Vertical,
+		Padding = UDim.new(0, 2),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}),
+})
+
+local tipTitle: TextLabel = create("TextLabel", {
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, 0, 0, 14),
+	FontFace = DSF.BodyBold,
+	Text = "Coffre Quotidien",
+	TextColor3 = D.GoldBright,
+	TextSize = 11,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	LayoutOrder = 1,
+	ZIndex = 29,
+	Parent = tooltip,
+})
+
+local tipBody: TextLabel = create("TextLabel", {
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, 0, 0, 0),
+	AutomaticSize = Enum.AutomaticSize.Y,
+	FontFace = DSF.Body,
+	Text = "",
+	TextColor3 = IVORY_TEXT,
+	TextSize = 11,
+	TextWrapped = true,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	LayoutOrder = 2,
+	ZIndex = 29,
+	Parent = tooltip,
+})
+
+local function syncCardPosition()
+	local x = resolvedCardX()
+	card.Position = UDim2.fromOffset(x, ROW2_Y)
+	tooltip.Position = UDim2.fromOffset(x, ROW2_Y + CARD_H + 6)
+end
+
+playerGui:GetAttributeChangedSignal("AstreiaQuestPillVisible"):Connect(syncCardPosition)
+
+local hovering = false
+card.MouseEnter:Connect(function()
+	hovering = true
+	if card.Visible then
+		tooltip.Visible = true
+	end
+end)
+card.MouseLeave:Connect(function()
+	hovering = false
+	tooltip.Visible = false
+end)
+
 task.spawn(function()
-	while true do
-		if badge.Visible and not Settings.reducedMotion() then
-			UIUtil.tween(badgeScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1.25 })
+	while card.Parent do
+		if badge.Visible and card.Visible and not Settings.reducedMotion() then
+			UIUtil.tween(badgeScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1.2 })
 			task.wait(0.25)
 			UIUtil.tween(badgeScale, TweenInfo.new(0.3, Enum.EasingStyle.Sine), { Scale = 1 })
-			task.wait(1.6)
+			task.wait(1.8)
 		else
 			badgeScale.Scale = 1
-			task.wait(0.5)
+			task.wait(0.6)
 		end
 	end
 end)
 
 -- ============================================================================
--- State
+-- State & Refresh
 -- ============================================================================
 
 local function attrs(): (number?, boolean, number?)
@@ -153,52 +247,60 @@ local function attrs(): (number?, boolean, number?)
 	return if type(day) == "number" then day else nil, ready == true, if type(nextAt) == "number" then nextAt else nil
 end
 
-local function countdown(seconds: number): string
+local function fullCountdown(seconds: number): string
 	local s = math.max(0, math.floor(seconds))
 	return string.format("%02d:%02d:%02d", s // 3600, (s % 3600) // 60, s % 60)
+end
+
+local function shortCountdown(seconds: number): string
+	local s = math.max(0, math.floor(seconds))
+	local h = s // 3600
+	local m = (s % 3600) // 60
+	if h > 0 then
+		return string.format("%dh%02d", h, m)
+	end
+	return string.format("%02d:%02d", m, s % 60)
 end
 
 local lastReady: boolean? = nil
 local lastStreakDay: number? = nil
 
 local function refresh()
+	syncCardPosition()
 	local day, ready, nextAt = attrs()
-	if day == nil then
+	local allow = (not focusActive) and (not modalOpen)
+	if day == nil or not allow then
 		card.Visible = false
+		tooltip.Visible = false
 		return
 	end
-	card.Visible = not UIBus.IsFocused()
+	card.Visible = true
+	tooltip.Visible = hovering
 
-	-- Pips: days already collected in the current streak are gold, today's is
-	-- highlighted while ready.
-	for i, pip in pips do
-		local collected = i < day
-		local today = i == day and ready
-		pip.BackgroundColor3 = if collected then GOLD elseif today then Colors.StardustGlow else Colors.InkMuted
-		pip.BackgroundTransparency = if collected or today then 0 else 0.6
-	end
+	local ratio = math.clamp((if ready then day else math.max(0, day - 1)) / STREAK_DAYS, 0, 1)
+	streakFill.Size = UDim2.fromScale(ratio, 1)
 
 	badge.Visible = ready
+	tipTitle.Text = string.format("Coffre • Jour %d/%d", day, STREAK_DAYS)
 	if ready then
-		label.Text = string.format("Coffre prêt ! Jour %d/%d", day, STREAK_DAYS)
-		label.TextColor3 = GOLD
-		if stroke then
-			stroke.Color = GOLD
-			stroke.Transparency = 0
-		end
+		label.Text = "Coffre !"
+		label.TextColor3 = D.GoldBright
+		stroke.Color = D.GoldBright
+		stroke.Transparency = 0
+		tipBody.Text = "Offrande prête ! Clique pour réclamer ou visiter les Codes."
 	else
 		local left = if nextAt then nextAt - ClientState.Now() else 0
-		label.Text = if left > 0 then ("Coffre · " .. countdown(left)) else "Coffre · bientôt"
-		label.TextColor3 = Colors.InkSoft
-		if stroke then
-			stroke.Color = Colors.Stroke
-			stroke.Transparency = 0.35
-		end
+		label.Text = if left > 0 then shortCountdown(left) else "Bientôt"
+		label.TextColor3 = D.Secondary
+		stroke.Color = GOLD_BORDER
+		stroke.Transparency = 0.2
+		tipBody.Text = if left > 0
+			then ("Prochaine offrande dans " .. fullCountdown(left) .. " • Clique pour les Codes.")
+			else "Offrande disponible très bientôt."
 	end
 
 	if lastReady == false and ready then
-		Toast.show("Ta récompense du jour est prête ! Clique sur la carte Coffre.", "Rare", 4)
-		-- Two-note chime
+		Toast.show("Ta récompense du jour est prête ! Clique sur Coffre.", "Rare", 4)
 		Audio.PlayUI("Gain", 1.2)
 		task.delay(0.16, function()
 			Audio.PlayUI("Gain", 1.6)
@@ -213,39 +315,54 @@ end
 for _, name in { "DailyStreakDay", "DailyRewardReady", "DailyNextClaimAt" } do
 	localPlayer:GetAttributeChangedSignal(name):Connect(refresh)
 end
-UIBus.FocusModeChanged:Connect(function(focused)
-	if focused then
-		card.Visible = false
-	else
-		refresh()
-	end
+
+UIBus.FocusModeChanged:Connect(function(focused: boolean)
+	focusActive = focused
+	refresh()
 end)
+
+do
+	local busAny: any = UIBus
+	if type(busAny.IsModalOpen) == "function" then
+		modalOpen = busAny.IsModalOpen() == true
+	end
+	if busAny.ModalOpenChanged ~= nil then
+		busAny.ModalOpenChanged:Connect(function(isOpen: boolean)
+			modalOpen = isOpen == true
+			refresh()
+		end)
+	else
+		local openPanels: { [string]: boolean } = {}
+		UIBus.PanelStateChanged:Connect(function(panelName: UIBus.PanelName, isOpen: boolean)
+			openPanels[panelName] = if isOpen then true else nil
+			modalOpen = next(openPanels) ~= nil
+			refresh()
+		end)
+	end
+end
+
 refresh()
 
--- Countdown + "ready" breathing.
+-- Countdown & gentle ready wobble
 task.spawn(function()
 	while card.Parent do
 		task.wait(1)
 		local _, ready = attrs()
-		if ready then
+		if ready and card.Visible then
 			if Settings.reducedMotion() then
-				cardScale.Scale = 1
 				icon.Rotation = 0
 			else
-				UIUtil.tween(cardScale, TweenInfo.new(0.45, Enum.EasingStyle.Sine), { Scale = 1.04 })
-				icon.Rotation = -8
-				task.wait(0.45)
-				UIUtil.tween(cardScale, TweenInfo.new(0.45, Enum.EasingStyle.Sine), { Scale = 1 })
+				icon.Rotation = -7
+				task.wait(0.25)
 				icon.Rotation = 0
 			end
-		else
+		elseif card.Visible then
 			refresh()
 		end
 	end
 end)
 
--- Collected: celebrate (Stardust delta from ProfileUpdated reason "DailyReward").
--- Skipped if DailyAndCodesUI already celebrated the same claim.
+-- Celebration when collected in world (skipped if DailyAndCodesUI already celebrated)
 local lastStardust: number? = nil
 ClientState.ProfileChanged:Connect(function(profile, reason)
 	if reason == "DailyReward" and lastStardust ~= nil then
@@ -265,20 +382,20 @@ ClientState.ProfileChanged:Connect(function(profile, reason)
 				string.format(
 					"Offrande reçue : +%s Stardust%s",
 					UIUtil.formatNumber(math.max(0, gained)),
-					if claimedDay then string.format(" · série jour %d/%d", claimedDay, STREAK_DAYS) else ""
+					if claimedDay then string.format(" • série jour %d/%d", claimedDay, STREAK_DAYS) else ""
 				),
 				"Rare",
 				4
 			)
-			local center = card.AbsolutePosition + card.AbsoluteSize / 2 + game:GetService("GuiService"):GetGuiInset()
-			UIBus.FlyToHud:Fire("Stardust", center, GOLD)
+			local center = card.AbsolutePosition + card.AbsoluteSize / 2 + GuiService:GetGuiInset()
+			UIBus.FlyToHud:Fire("Stardust", center, D.GoldBright)
 		end
 	end
 	lastStardust = profile.Stardust
 end)
 
 -- ============================================================================
--- Compass marker for the shrine + click hint
+-- Compass marker for the shrine + click
 -- ============================================================================
 
 local shrinePosition: Vector3? = nil
@@ -295,17 +412,17 @@ end)
 local marker = Icons.new(compassTrack, "Chest", {
 	Name = "ChestMarker",
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.new(0.5, 0, 0.82, -3),
-	Size = UDim2.fromOffset(12, 12),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(11, 11),
 	Visible = false,
-	ZIndex = 5,
+	ZIndex = 7,
 })
 
 local highlightUntil = 0
 RunService.RenderStepped:Connect(function()
 	local position = shrinePosition
 	local camera = Workspace.CurrentCamera
-	if not position or not camera then
+	if not position or not camera or not compassTrack.Parent then
 		marker.Visible = false
 		return
 	end
@@ -319,14 +436,17 @@ RunService.RenderStepped:Connect(function()
 	local distance = Vector3.new(d.X, 0, d.Z).Magnitude
 	local bearing = math.deg(math.atan2(d.X, -d.Z)) % 360
 	local delta = ((bearing - heading + 540) % 360) - 180
-	marker.Visible = (ready or os.clock() < highlightUntil) and distance > 10 and math.abs(delta) <= 90
-	marker.Position = UDim2.new(0.5 + delta / 180, 0, 0.82, -3)
-	local pulse = if Settings.reducedMotion() then 1 else 1 + (math.sin(os.clock() * 5) + 1) * 0.2
-	marker.Size = UDim2.fromOffset(12 * pulse, 12 * pulse)
+	local absDelta = math.abs(delta)
+	local show = (ready or os.clock() < highlightUntil) and distance > 10 and absDelta <= 90
+	marker.Visible = show
+	if show then
+		marker.Position = UDim2.fromScale(0.5 + delta / 180, 0.5)
+		marker.ImageTransparency = math.clamp((absDelta - 60) / 30, 0, 1)
+		local pulse = if Settings.reducedMotion() then 1 else 1 + (math.sin(os.clock() * 5) + 1) * 0.16
+		marker.Size = UDim2.fromOffset(11 * pulse, 11 * pulse)
+	end
 end)
 
--- V4: the card opens the Daily Login & Codes window (DailyAndCodesUI.client);
--- the compass marker still points at the 3D chest, which claims the same reward.
 UIUtil.bindButton(card, function()
 	highlightUntil = os.clock() + 8
 	UIBus.OpenPanel:Fire("DailyLogin")

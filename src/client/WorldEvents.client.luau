@@ -1,14 +1,14 @@
 --!strict
 --[[
-	ASTREIA - World events (Phase 5)
-	Client presentation for server features outside the original contract:
-	  - Comète d'Astreia (Workspace.CelestialEvents / Model "AstreiaComet",
-	    attributes IslandId, EndsAt): toast + stinger on arrival, an event card
-	    with countdown under the settings gear, and a gold marker on the compass.
-	  - Island teleporters (TeleportPrompt, attribute TargetIslandId): soft
-	    twilight fade with the destination name while the server moves you.
-	  - Codex rank (Player attributes CodexTierName / CodexLuckMultiplier):
-	    toast when the rank goes up.
+	ASTREIA - World Events (Decluttered HUD Integration)
+	  - Comète d'Astreia (Workspace.CelestialEvents / Model "AstreiaComet"):
+	      * Announces arrival through the unified Toast queue
+	      * Displays a gold diamond marker on the minimalist Compass
+	      * Publishes PlayerGui attributes (AstreiaCometActive, AstreiaCometIsland,
+	        AstreiaCometEndsAt, AstreiaCometDistance) for the single horizontal buff row
+	        in ProgressHUD.client.luau (zero floating left-side CometCard!)
+	  - Island teleporters (TeleportPrompt): soft #0D152B twilight transition veil
+	  - Codex rank up: announcement via Toast.luau
 ]]
 
 local Players = game:GetService("Players")
@@ -24,13 +24,16 @@ local Modules = script.Parent:WaitForChild("Modules")
 local ClientState = require(Modules:WaitForChild("ClientState"))
 local Theme = require(Modules:WaitForChild("Theme"))
 local UIUtil = require(Modules:WaitForChild("UIUtil"))
-local UIBus = require(Modules:WaitForChild("UIBus"))
 local Audio = require(Modules:WaitForChild("Audio"))
 local Toast = require(Modules:WaitForChild("Toast"))
 local Settings = require(Modules:WaitForChild("Settings"))
 
 local create = UIUtil.create
-local Colors = Theme.Colors
+local D = Theme.DS.Colors
+local DSF = Theme.DS.Fonts
+
+local NIGHT_BG = Color3.fromHex("#0D152B")
+local COMET_GOLD = Color3.fromHex("#FFD77A")
 
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
@@ -41,62 +44,53 @@ local compassTrack = canvas:WaitForChild("Compass"):WaitForChild("Face"):WaitFor
 
 ClientState.Start()
 
-local COMET_GOLD = Color3.fromRGB(255, 214, 128)
-
 -- ============================================================================
--- 1. Comet event
+-- 1. Comet event (Compass marker + Toast + PlayerGui attributes for BuffBar)
 -- ============================================================================
 
 type CometEntry = {
 	model: Model,
-	card: Frame,
-	timer: TextLabel,
+	islandName: string,
 	marker: Frame,
 	position: Vector3,
 	endsAt: number,
+	ancestryConn: RBXScriptConnection?,
 }
 local comets: { [Model]: CometEntry } = {}
-local cometOrder = 0
 
-local function cometCard(islandName: string): (Frame, TextLabel)
-	cometOrder += 1
-	local wrapper, face = UIUtil.glassPanel({
-		Name = "CometCard",
-		Position = UDim2.fromOffset(Theme.EDGE_MARGIN, Theme.EDGE_MARGIN + 60 + 10 + 44 + 10 + 48 + 36 + (cometOrder - 1) % 3 * 60),
-		Size = UDim2.fromOffset(250, 52),
-		Parent = canvas,
-	})
-	local stroke = face:FindFirstChildOfClass("UIStroke")
-	if stroke then
-		stroke.Color = COMET_GOLD
-		stroke.Transparency = 0.1
+local function publishCometAttributes(origin: Vector3?)
+	local nearest: CometEntry? = nil
+	local nearestDist = math.huge
+	for _, entry in pairs(comets) do
+		if origin then
+			local d = entry.position - origin
+			local dist = Vector3.new(d.X, 0, d.Z).Magnitude
+			if dist < nearestDist then
+				nearestDist = dist
+				nearest = entry
+			end
+		else
+			nearest = entry
+			break
+		end
 	end
-	UIUtil.label({
-		Text = "Comète d'Astreia",
-		FontFace = Theme.Fonts.Title,
-		TextSize = 17,
-		TextColor3 = COMET_GOLD,
-		Position = UDim2.fromOffset(14, 6),
-		Size = UDim2.new(1, -28, 0, 20),
-		ZIndex = 3,
-		Parent = face,
-	})
-	local timer = UIUtil.label({
-		Name = "Timer",
-		Text = islandName,
-		TextSize = 13,
-		TextColor3 = Colors.InkSoft,
-		Position = UDim2.fromOffset(14, 27),
-		Size = UDim2.new(1, -28, 0, 18),
-		ZIndex = 3,
-		Parent = face,
-	})
-	local s = create("UIScale", { Scale = 0.6, Parent = wrapper })
-	UIUtil.tween(s, Theme.Motion.Pop, { Scale = 1 })
-	return wrapper, timer
+
+	if nearest then
+		playerGui:SetAttribute("AstreiaCometActive", true)
+		playerGui:SetAttribute("AstreiaCometIsland", nearest.islandName)
+		playerGui:SetAttribute("AstreiaCometEndsAt", nearest.endsAt)
+		if origin then
+			playerGui:SetAttribute("AstreiaCometDistance", math.floor(nearestDist))
+		end
+	else
+		playerGui:SetAttribute("AstreiaCometActive", false)
+		playerGui:SetAttribute("AstreiaCometIsland", nil)
+		playerGui:SetAttribute("AstreiaCometEndsAt", nil)
+		playerGui:SetAttribute("AstreiaCometDistance", nil)
+	end
 end
 
-local function addComet(instance: Instance)
+local function addComet(instance: Instance, announce: boolean)
 	if not instance:IsA("Model") or instance.Name ~= "AstreiaComet" or comets[instance] then
 		return
 	end
@@ -107,50 +101,53 @@ local function addComet(instance: Instance)
 	local endsAtAttr = model:GetAttribute("EndsAt")
 	local endsAt = if type(endsAtAttr) == "number" then endsAtAttr else ClientState.Now() + 60
 
-	local card, timer = cometCard(islandName)
 	local marker: Frame = create("Frame", {
 		Name = "CometMarker",
 		BackgroundColor3 = COMET_GOLD,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(12, 12),
+		Size = UDim2.fromOffset(9, 9),
 		Rotation = 45,
 		Visible = false,
-		ZIndex = 5,
+		ZIndex = 7,
 		Parent = compassTrack,
-	}, { UIUtil.corner(UDim.new(0, 2)), create("UIStroke", { Color = Colors.Shadow, Thickness = 1, Transparency = 0.3 }) })
+	}, {
+		create("UICorner", { CornerRadius = UDim.new(0, 2) }),
+		create("UIStroke", { Color = NIGHT_BG, Thickness = 1.2, Transparency = 0.25 }),
+	})
 
-	comets[model] = {
+	local entry: CometEntry = {
 		model = model,
-		card = card,
-		timer = timer,
+		islandName = islandName,
 		marker = marker,
 		position = model:GetPivot().Position,
 		endsAt = endsAt,
+		ancestryConn = nil,
 	}
+	comets[model] = entry
 
-	-- V2: the CometSpawned GlobalAnnouncement banner announces it; the card
-	-- below keeps the countdown and the compass marker.
+	if announce then
+		Toast.show("Comète d'Astreia sur " .. islandName .. " !", "Rare", 4.2)
+	end
+	publishCometAttributes(nil)
 
-	model.AncestryChanged:Connect(function(_, parent)
+	entry.ancestryConn = model.AncestryChanged:Connect(function(_, parent)
 		if parent ~= nil then
 			return
 		end
-		local entry = comets[model]
-		if not entry then
+		local active = comets[model]
+		if not active then
 			return
 		end
 		comets[model] = nil
-		entry.marker:Destroy()
-		local s = entry.card:FindFirstChildOfClass("UIScale")
-		if s then
-			local out = UIUtil.tween(s, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.In), { Scale = 0 })
-			out.Completed:Once(function()
-				entry.card:Destroy()
-			end)
-		else
-			entry.card:Destroy()
+		if active.ancestryConn then
+			active.ancestryConn:Disconnect()
+			active.ancestryConn = nil
 		end
+		if active.marker.Parent then
+			active.marker:Destroy()
+		end
+		publishCometAttributes(nil)
 	end)
 end
 
@@ -160,17 +157,17 @@ task.spawn(function()
 		return
 	end
 	folder.ChildAdded:Connect(function(child)
-		task.defer(addComet, child)
+		task.defer(addComet, child, true)
 	end)
-	for _, child in folder:GetChildren() do
-		addComet(child)
+	for _, child in ipairs(folder:GetChildren()) do
+		addComet(child, false)
 	end
 end)
 
--- Countdown text (4 Hz) and compass marker (every frame).
-local textAccumulator = 0
-RunService.RenderStepped:Connect(function(dt)
-	if next(comets) == nil then
+-- Compass marker (every frame) + distance attribute update (2 Hz)
+local attrAccumulator = 0
+RunService.RenderStepped:Connect(function(dt: number)
+	if next(comets) == nil or not compassTrack.Parent then
 		return
 	end
 	local camera = Workspace.CurrentCamera
@@ -183,31 +180,23 @@ RunService.RenderStepped:Connect(function(dt)
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local origin = if root then root.Position else camera.CFrame.Position
 
-	textAccumulator += dt
-	local updateText = textAccumulator >= 0.25
-	if updateText then
-		textAccumulator = 0
-	end
-
-	for _, entry in comets do
+	for _, entry in pairs(comets) do
 		local d = entry.position - origin
 		local bearing = math.deg(math.atan2(d.X, -d.Z)) % 360
 		local delta = ((bearing - heading + 540) % 360) - 180
-		entry.marker.Visible = math.abs(delta) <= 90
-		entry.marker.Position = UDim2.fromScale(0.5 + delta / 180, 0.5)
-
-		if updateText then
-			local remaining = math.max(0, entry.endsAt - ClientState.Now())
-			local distance = Vector3.new(d.X, 0, d.Z).Magnitude
-			entry.timer.Text = string.format("%s · %d m", UIUtil.formatClock(remaining), math.floor(distance))
-			entry.timer.TextColor3 = if remaining <= 10 then Colors.Warning else Colors.InkSoft
+		local absDelta = math.abs(delta)
+		local visible = absDelta <= 90
+		entry.marker.Visible = visible
+		if visible then
+			entry.marker.Position = UDim2.fromScale(0.5 + delta / 180, 0.5)
+			entry.marker.BackgroundTransparency = math.clamp((absDelta - 60) / 30, 0, 1)
 		end
 	end
-end)
 
-UIBus.FocusModeChanged:Connect(function(focused)
-	for _, entry in comets do
-		entry.card.Visible = not focused
+	attrAccumulator += dt
+	if attrAccumulator >= 0.5 then
+		attrAccumulator = 0
+		publishCometAttributes(origin)
 	end
 end)
 
@@ -215,7 +204,7 @@ end)
 -- 2. Teleport fade
 -- ============================================================================
 
-local fadeGui = create("ScreenGui", {
+local fadeGui: ScreenGui = create("ScreenGui", {
 	Name = "AstreiaTravel",
 	ResetOnSpawn = false,
 	IgnoreGuiInset = true,
@@ -224,7 +213,7 @@ local fadeGui = create("ScreenGui", {
 	Parent = playerGui,
 })
 local veil: Frame = create("Frame", {
-	BackgroundColor3 = Color3.fromRGB(20, 14, 42),
+	BackgroundColor3 = NIGHT_BG,
 	BackgroundTransparency = 1,
 	Size = UDim2.fromScale(1, 1),
 	ZIndex = 1,
@@ -234,16 +223,16 @@ local travelCanvas: Frame = create("Frame", { BackgroundTransparency = 1, ZIndex
 UIUtil.attachAutoScale(travelCanvas)
 local travelTitle: TextLabel = UIUtil.label({
 	Text = "",
-	FontFace = Theme.Fonts.Title,
-	TextSize = 46,
-	TextColor3 = Colors.StardustGlow,
-	TextStrokeColor3 = Colors.Shadow,
+	FontFace = DSF.TitleBold,
+	TextSize = 42,
+	TextColor3 = D.GoldBright,
+	TextStrokeColor3 = NIGHT_BG,
 	TextStrokeTransparency = 1,
 	TextTransparency = 1,
 	TextXAlignment = Enum.TextXAlignment.Center,
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.45),
-	Size = UDim2.fromOffset(800, 60),
+	Size = UDim2.fromOffset(800, 56),
 	ZIndex = 3,
 	Parent = travelCanvas,
 })
@@ -260,7 +249,6 @@ local function travel(destination: string)
 	UIUtil.tween(veil, TweenInfo.new(fadeIn), { BackgroundTransparency = 0 })
 	UIUtil.tween(travelTitle, TweenInfo.new(fadeIn + 0.2), { TextTransparency = 0, TextStrokeTransparency = 0.5 })
 
-	-- Wait for the server to move us (big jump), or give up after 2 s.
 	local character = localPlayer.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local startPos = if root then root.Position else Vector3.zero
@@ -309,10 +297,10 @@ localPlayer:GetAttributeChangedSignal("CodexTierName"):Connect(function()
 			string.format(
 				"Nouveau rang du Codex : %s%s",
 				tier,
-				if type(luck) == "number" then string.format(" (chance ×%s)", (string.format("%.2f", luck):gsub("%.?0+$", ""):gsub("%.", ","))) else ""
+				if type(luck) == "number" then string.format(" (chance x%s)", (string.format("%.2f", luck):gsub("%.?0+$", ""):gsub("%.", ","))) else ""
 			),
 			"Rare",
-			5
+			4.5
 		)
 	end
 	lastTier = tier

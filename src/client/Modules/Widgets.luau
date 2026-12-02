@@ -251,8 +251,11 @@ function Widgets.starPortrait(parent: Instance, star: any, size: number, opts: {
 	return viewport
 end
 
+export type ButtonVariant = "primary" | "secondary" | "danger"
+
 export type ButtonOptions = {
 	text: string,
+	variant: ButtonVariant?,
 	color: Color3?,
 	textColor: Color3?,
 	size: Vector2?,
@@ -264,43 +267,160 @@ export type ButtonOptions = {
 	textSize: number?,
 }
 
--- Solid pill button with the same depth stack as panels.
+local DS = Theme.DS
+local D = DS.Colors
+
+local function isLegacyPrimaryColor(c: Color3): boolean
+	-- Catches any legacy green (#4C9A6A, #2ECC71, #3FBF8A, etc.) or warm gold CTA colour.
+	if c.G > c.R + 0.08 and c.G > c.B + 0.04 then
+		return true
+	end
+	if c.R > 0.55 and c.G > 0.35 and c.B < 0.35 then
+		return true
+	end
+	return false
+end
+
+local function resolveVariant(o: ButtonOptions): ButtonVariant
+	if o.variant then
+		return o.variant
+	end
+	if o.color and isLegacyPrimaryColor(o.color) then
+		return "primary"
+	end
+	return "secondary"
+end
+
+-- Sober Design System button:
+--   primary   = Or Champagne gradient (#E6C27A -> #C69D52), #0D152B GothamBold, corner 8
+--   secondary = #162240 at 0.2, #E6C27A 1 px stroke at 0.5, #F5F0E6 GothamMedium, corner 8
+--   danger    = muted crimson surface, danger stroke, #F5F0E6 GothamBold, corner 8
 function Widgets.button(o: ButtonOptions): TextButton
 	local size = o.size or Vector2.new(160, 44)
-	local color = o.color or Colors.PanelHover
 	local z = o.z or 5
+	local variant = resolveVariant(o)
+
+	if variant == "primary" then
+		local button: TextButton = create("TextButton", {
+			Name = "Button",
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BackgroundTransparency = 0,
+			AutoButtonColor = false,
+			AnchorPoint = o.anchor or Vector2.zero,
+			Position = o.position or UDim2.fromOffset(0, 0),
+			Size = UDim2.fromOffset(size.X, size.Y),
+			FontFace = DS.Fonts.BodyBold,
+			Text = o.text,
+			TextColor3 = o.textColor or D.ButtonText,
+			TextSize = o.textSize or 17,
+			LayoutOrder = o.layoutOrder or 0,
+			ZIndex = z,
+		}, {
+			create("UICorner", { CornerRadius = DS.ButtonCorner }),
+			create("UIGradient", {
+				Name = "Fill",
+				Color = ColorSequence.new(D.ButtonTop, D.ButtonBottom),
+				Rotation = 90,
+			}),
+			create("UIStroke", {
+				Color = D.GoldLight,
+				Thickness = 1,
+				Transparency = 0.35,
+				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			}),
+		})
+		button:SetAttribute("BaseBgTransparency", 0)
+		button:SetAttribute("Variant", "primary")
+		if o.parent then
+			button.Parent = o.parent
+		end
+		return button
+	elseif variant == "danger" then
+		local button: TextButton = create("TextButton", {
+			Name = "Button",
+			BackgroundColor3 = Color3.fromHex("#3A1624"),
+			BackgroundTransparency = 0.15,
+			AutoButtonColor = false,
+			AnchorPoint = o.anchor or Vector2.zero,
+			Position = o.position or UDim2.fromOffset(0, 0),
+			Size = UDim2.fromOffset(size.X, size.Y),
+			FontFace = DS.Fonts.BodyBold,
+			Text = o.text,
+			TextColor3 = o.textColor or D.SecondaryText,
+			TextSize = o.textSize or 17,
+			LayoutOrder = o.layoutOrder or 0,
+			ZIndex = z,
+		}, {
+			create("UICorner", { CornerRadius = DS.ButtonCorner }),
+			create("UIStroke", {
+				Color = D.Danger,
+				Thickness = 1,
+				Transparency = 0.3,
+				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			}),
+		})
+		button:SetAttribute("BaseBgTransparency", 0.15)
+		button:SetAttribute("Variant", "danger")
+		if o.parent then
+			button.Parent = o.parent
+		end
+		return button
+	end
+
 	local button: TextButton = create("TextButton", {
 		Name = "Button",
-		BackgroundColor3 = color,
+		BackgroundColor3 = D.SecondaryBg,
+		BackgroundTransparency = DS.SecondaryTransparency,
 		AutoButtonColor = false,
 		AnchorPoint = o.anchor or Vector2.zero,
 		Position = o.position or UDim2.fromOffset(0, 0),
 		Size = UDim2.fromOffset(size.X, size.Y),
-		FontFace = Theme.Fonts.BodyBold,
+		FontFace = DS.Fonts.Body,
 		Text = o.text,
-		TextColor3 = o.textColor or Colors.Ink,
+		TextColor3 = o.textColor or D.SecondaryText,
 		TextSize = o.textSize or 17,
 		LayoutOrder = o.layoutOrder or 0,
 		ZIndex = z,
 	}, {
-		UIUtil.corner(UDim.new(0, 12)),
-		UIUtil.stroke(color:Lerp(Color3.new(1, 1, 1), 0.35), 0.2),
-		create("UIGradient", {
-			Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(200, 200, 210)),
-			Rotation = 90,
+		create("UICorner", { CornerRadius = DS.ButtonCorner }),
+		create("UIStroke", {
+			Color = D.SecondaryStroke,
+			Thickness = 1,
+			Transparency = DS.SecondaryStrokeTransparency,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 		}),
 	})
+	button:SetAttribute("BaseBgTransparency", DS.SecondaryTransparency)
+	button:SetAttribute("Variant", "secondary")
 	if o.parent then
 		button.Parent = o.parent
 	end
 	return button
 end
 
+-- Highlights a secondary button as an active tab/toggle without muddy flat colours.
+function Widgets.setTabActive(button: TextButton, active: boolean)
+	button.BackgroundColor3 = if active then Color3.fromHex("#1F3058") else D.SecondaryBg
+	local baseTrans = if active then 0.08 else DS.SecondaryTransparency
+	button.BackgroundTransparency = baseTrans
+	button:SetAttribute("BaseBgTransparency", baseTrans)
+	button.TextColor3 = if active then D.Gold else D.SecondaryText
+	button.FontFace = if active then DS.Fonts.BodyBold else DS.Fonts.Body
+	local stroke = button:FindFirstChildOfClass("UIStroke")
+	if stroke then
+		stroke.Color = D.SecondaryStroke
+		stroke.Thickness = if active then 1.5 else 1
+		stroke.Transparency = if active then 0.08 else DS.SecondaryStrokeTransparency
+	end
+end
+
 -- Greys a button out (or back) without destroying its colour.
 function Widgets.setEnabled(button: GuiButton, enabled: boolean)
 	button.Active = enabled
 	button.AutoButtonColor = false
-	button.BackgroundTransparency = if enabled then 0 else 0.55
+	local baseBg = button:GetAttribute("BaseBgTransparency")
+	local enabledBg = if type(baseBg) == "number" then baseBg else 0
+	button.BackgroundTransparency = if enabled then enabledBg else 0.55
 	if button:IsA("TextButton") then
 		button.TextTransparency = if enabled then 0 else 0.45
 	end
@@ -314,18 +434,18 @@ function Widgets.chip(parent: Instance, text: string, color: Color3, order: numb
 		BackgroundTransparency = 0.78,
 		AutomaticSize = Enum.AutomaticSize.X,
 		Size = UDim2.fromOffset(0, 22),
-		FontFace = Theme.Fonts.BodyBold,
+		FontFace = DS.Fonts.BodyBold,
 		Text = text,
 		TextColor3 = color,
 		TextSize = 13,
 		LayoutOrder = order or 0,
 		ZIndex = z or 6,
 		Parent = parent,
-	}, { UIUtil.corner(UDim.new(1, 0)), UIUtil.padding(0, 9), UIUtil.stroke(color, 0.4) })
+	}, { UIUtil.corner(UDim.new(0, 6)), UIUtil.padding(0, 9), UIUtil.stroke(color, 0.4) })
 end
 
 -- Gold orb + amount, laid out horizontally (AutomaticSize X).
-function Widgets.stardustTag(parent: Instance, amount: number, textSize: number?, z: number?): Frame
+function Widgets.stardustTag(parent: Instance, amount: number, textSize: number?, z: number?, textColor: Color3?): Frame
 	local zi = z or 6
 	local row: Frame = create("Frame", {
 		Name = "StardustTag",
@@ -354,9 +474,9 @@ function Widgets.stardustTag(parent: Instance, amount: number, textSize: number?
 		BackgroundTransparency = 1,
 		AutomaticSize = Enum.AutomaticSize.X,
 		Size = UDim2.fromOffset(0, (textSize or 16) + 4),
-		FontFace = Theme.Fonts.Number,
+		FontFace = if textColor == D.ButtonText then DS.Fonts.BodyBold else Theme.Fonts.Number,
 		Text = UIUtil.formatNumber(amount),
-		TextColor3 = Colors.Stardust,
+		TextColor3 = textColor or Colors.Stardust,
 		TextSize = textSize or 16,
 		LayoutOrder = 2,
 		ZIndex = zi,
