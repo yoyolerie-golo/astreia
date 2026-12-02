@@ -454,19 +454,74 @@ type StarBuilder = (model: Model, core: Part, star: any) -> ()
 local O = CFrame.identity
 
 local STAR_BUILDERS: { [string]: StarBuilder } = {
-	-- Common: a small peach gem
+	-- Common: golden solar orb with two thin crossed orbital rings + four diamond rays
 	DawnSpark = function(model, core, star)
-		gem(model, O, 1.1, 1.8, star.SecondaryColor, star.AuraColor)
-		ball(model, "Glow", 0.7, star.AuraColor, O)
+		local warmGold = star.AuraColor:Lerp(Color3.fromRGB(255, 186, 98), 0.45)
+		local brightDawn = star.SecondaryColor
+		ball(model, "SolarOrb", 1.05, warmGold, O)
+		ball(model, "SolarShell", 1.32, brightDawn, O, Enum.Material.Glass, 0.56)
+		gem(model, O, 0.72, 1.38, brightDawn, star.AuraColor)
+
+		-- Four golden diamond rays arranged around the solar core
+		for i = 0, 3 do
+			local a = i * math.pi / 2 + math.pi / 4
+			local rayCf = CFrame.Angles(0, a, 0)
+				* CFrame.new(0, 0, 1.48)
+				* CFrame.Angles(math.rad(90), 0, 0)
+			gem(model, rayCf, 0.36, 0.78, brightDawn, warmGold)
+		end
+
+		-- Two thin crossed orbital rings
+		ring(model, CFrame.Angles(math.rad(32), math.rad(18), 0), 1.68, 20, Vector3.new(0.08, 0.08, 0.34), warmGold, "OrbitRing")
+		ring(model, CFrame.Angles(math.rad(-38), math.rad(-32), math.rad(16)), 1.88, 22, Vector3.new(0.07, 0.07, 0.34), star.AuraColor, "OrbitRing")
+
 		emitter(core, { Color = ColorSequence.new(star.SecondaryColor), Rate = 6, Size = NumberSequence.new(0.18, 0) })
 		light(core, star.AuraColor, 8, 1)
 	end,
 
-	-- Common: three lazy motes
+	-- Common: stylized 3D twilight firefly with glowing amber lantern abdomen & 2 pairs of wings
 	TwilightMote = function(model, core, star)
-		ball(model, "Mote", 0.75, star.AuraColor, CFrame.new(0, 0.2, 0))
-		ball(model, "Mote", 0.5, star.SecondaryColor, CFrame.new(0.65, -0.3, 0.2))
-		ball(model, "Mote", 0.4, star.SecondaryColor, CFrame.new(-0.55, -0.35, -0.3))
+		local bodyDark = Color3.fromRGB(58, 66, 114)
+		local bodyHead = Color3.fromRGB(72, 82, 138)
+		local amberCore = Color3.fromRGB(255, 206, 108)
+		local amberGlow = Color3.fromRGB(255, 228, 148)
+		local wingUpper = star.AuraColor:Lerp(Color3.fromRGB(214, 194, 255), 0.35)
+		local wingLower = star.SecondaryColor:Lerp(Color3.fromRGB(255, 218, 162), 0.3)
+
+		-- Head + Thorax
+		ball(model, "Head", 0.44, bodyHead, CFrame.new(0, 0.24, -0.58), Enum.Material.SmoothPlastic)
+		ball(model, "Thorax", Vector3.new(0.56, 0.48, 0.72), bodyDark, CFrame.new(0, 0.08, -0.12), Enum.Material.SmoothPlastic)
+
+		-- Glowing eyes & two delicate antennae with luminous tips
+		for side = -1, 1, 2 do
+			ball(model, "Eye", 0.11, amberGlow, CFrame.new(side * 0.15, 0.29, -0.76))
+			local antBase = CFrame.new(side * 0.14, 0.44, -0.72)
+				* CFrame.Angles(math.rad(-28), side * math.rad(-18), side * math.rad(-22))
+			block(model, "Part", "Antenna", Vector3.new(0.05, 0.42, 0.05), bodyHead, antBase * CFrame.new(0, 0.18, 0), Enum.Material.SmoothPlastic)
+			ball(model, "AntennaTip", 0.11, amberCore, antBase * CFrame.new(0, 0.42, 0))
+		end
+
+		-- Luminous golden-amber lantern abdomen
+		ball(model, "LanternCore", Vector3.new(0.74, 0.66, 0.96), amberCore, CFrame.new(0, -0.06, 0.56))
+		ball(model, "LanternGlow", Vector3.new(0.94, 0.86, 1.16), amberGlow, CFrame.new(0, -0.06, 0.56), Enum.Material.Glass, 0.52)
+		ball(model, "LanternTip", 0.34, Color3.fromRGB(255, 178, 82), CFrame.new(0, -0.12, 1.04))
+
+		-- Two pairs of angled translucent wings (upper lavender-gold + lower warm mist)
+		for side = -1, 1, 2 do
+			local upperCf = CFrame.new(side * 0.78, 0.42, 0.08)
+				* CFrame.Angles(math.rad(-16), side * math.rad(-24), side * math.rad(28))
+			ball(model, "UpperWing", Vector3.new(1.22, 0.08, 0.56), wingUpper, upperCf, Enum.Material.Glass, 0.36)
+			block(model, "Part", "WingVein", Vector3.new(1.02, 0.05, 0.07), amberGlow, upperCf * CFrame.new(0, 0.01, -0.14))
+
+			local lowerCf = CFrame.new(side * 0.58, 0.16, 0.36)
+				* CFrame.Angles(math.rad(-8), side * math.rad(-34), side * math.rad(10))
+			ball(model, "LowerWing", Vector3.new(0.84, 0.07, 0.4), wingLower, lowerCf, Enum.Material.Glass, 0.44)
+		end
+
+		-- Two orbiting stardust motes
+		ball(model, "DustMote", 0.2, star.AuraColor, CFrame.new(0.98, -0.36, 0.72))
+		ball(model, "DustMote", 0.16, amberGlow, CFrame.new(-0.92, 0.52, -0.36))
+
 		emitter(core, {
 			Color = ColorSequence.new(star.SecondaryColor),
 			Rate = 5,
@@ -475,17 +530,37 @@ local STAR_BUILDERS: { [string]: StarBuilder } = {
 			Size = NumberSequence.new(0.15, 0),
 			Lifetime = NumberRange.new(2, 3),
 		})
-		light(core, star.AuraColor, 8, 0.9)
+		light(core, amberCore, 8, 0.95)
 	end,
 
-	-- Uncommon: a teardrop with falling drops
+	-- Uncommon: faceted lunar teardrop in glass/neon with orbiting droplet halo
 	VesperaTear = function(model, core, star)
-		ball(model, "Drop", 1.3, star.AuraColor, CFrame.new(0, -0.3, 0))
-		for side = 0, 1 do
-			block(model, "WedgePart", "DropTip", Vector3.new(0.9, 1.2, 0.45), star.SecondaryColor,
-				CFrame.new(0, 0.75, 0) * CFrame.Angles(0, side * math.pi, 0) * CFrame.new(0, 0, 0.225))
+		local deepTeal = star.AuraColor:Lerp(Color3.fromRGB(64, 184, 178), 0.35)
+		ball(model, "DropCore", Vector3.new(1.12, 1.32, 1.12), star.AuraColor, CFrame.new(0, -0.24, 0))
+		gem(model, CFrame.new(0, -0.22, 0), 1.05, 1.75, star.SecondaryColor, deepTeal)
+
+		-- Faceted crystal apex forming the tapered teardrop point
+		for i = 0, 3 do
+			local yaw = i * math.pi / 2
+			block(model, "CornerWedgePart", "DropApex", Vector3.new(0.54, 1.18, 0.54), star.SecondaryColor,
+				CFrame.new(0, 0.72, 0) * CFrame.Angles(0, yaw, 0) * CFrame.new(-0.27, 0, 0.27))
+			block(model, "CornerWedgePart", "DropApexGlass", Vector3.new(0.68, 1.38, 0.68), star.SecondaryColor,
+				CFrame.new(0, 0.78, 0) * CFrame.Angles(0, yaw, 0) * CFrame.new(-0.34, 0, 0.34), Enum.Material.Glass, 0.5)
 		end
-		ball(model, "Shell", 1.7, star.SecondaryColor, CFrame.new(0, -0.2, 0), Enum.Material.Glass, 0.7)
+
+		-- Outer translucent glass droplet shell
+		ball(model, "Shell", Vector3.new(1.52, 1.76, 1.52), star.SecondaryColor, CFrame.new(0, -0.2, 0), Enum.Material.Glass, 0.52)
+
+		-- Delicate lunar ripple ring + 5 orbiting satellite droplets
+		ring(model, CFrame.new(0, -0.18, 0) * CFrame.Angles(math.rad(16), 0, math.rad(-10)), 1.58, 18, Vector3.new(0.08, 0.08, 0.34), star.AuraColor, "Ripple")
+		for i = 1, 5 do
+			local a = (i / 5) * math.pi * 2
+			local r = 1.72 + (i % 2) * 0.2
+			local y = -0.35 + ((i % 3) - 1) * 0.38
+			local dPos = CFrame.new(math.cos(a) * r, y, math.sin(a) * r)
+			ball(model, "MiniDrop", Vector3.new(0.24, 0.34, 0.24), if i % 2 == 0 then star.SecondaryColor else star.AuraColor, dPos)
+		end
+
 		emitter(core, {
 			Color = ColorSequence.new(star.SecondaryColor),
 			Rate = 4,
@@ -497,17 +572,38 @@ local STAR_BUILDERS: { [string]: StarBuilder } = {
 		light(core, star.AuraColor, 10, 1.1)
 	end,
 
-	-- Uncommon: an orb wrapped in three tilted wind arcs + mist
+	-- Uncommon: luminous multi-sphere pearlescent cloud around a celestial core + 2 tilted wind arcs
 	NimbusWhisper = function(model, core, star)
-		ball(model, "Orb", 1.1, star.AuraColor, O)
-		for k = 0, 2 do
-			local tilt = CFrame.Angles(math.rad(25 + k * 30), k * 2.1, 0)
-			for i = 1, 6 do
-				local a = (i / 8) * math.pi * 2
-				block(model, "Part", "Arc", Vector3.new(0.18, 0.18, 0.55), star.SecondaryColor,
-					tilt * CFrame.new(math.cos(a) * (1.1 + k * 0.15), 0, math.sin(a) * (1.1 + k * 0.15)) * CFrame.Angles(0, -a, 0))
+		local skyCore = Color3.fromRGB(112, 192, 255)
+		local pearlSoft = Color3.fromRGB(196, 226, 255)
+		local pearlBright = Color3.fromRGB(224, 240, 255)
+
+		-- Luminous celestial heart inside the cloud
+		ball(model, "CelestialCore", 0.94, skyCore, CFrame.new(0, 0.06, 0))
+
+		-- Six pearlescent cloud spheres clustered softly around the heart
+		ball(model, "CloudCrown", 1.12, pearlBright, CFrame.new(0, 0.54, -0.06), Enum.Material.SmoothPlastic, 0.16)
+		ball(model, "CloudLeft", 0.96, pearlSoft, CFrame.new(-0.78, 0.1, 0.14), Enum.Material.SmoothPlastic, 0.18)
+		ball(model, "CloudRight", 1.02, pearlSoft, CFrame.new(0.82, 0.16, -0.12), Enum.Material.SmoothPlastic, 0.18)
+		ball(model, "CloudFront", 0.84, pearlBright, CFrame.new(-0.36, -0.2, 0.52), Enum.Material.Glass, 0.32)
+		ball(model, "CloudBack", 0.88, pearlSoft, CFrame.new(0.42, -0.16, -0.48), Enum.Material.Glass, 0.32)
+		ball(model, "CloudBase", Vector3.new(1.62, 0.68, 1.18), pearlSoft, CFrame.new(0, -0.34, 0.02), Enum.Material.SmoothPlastic, 0.14)
+
+		-- Two graceful tilted wind arcs sweeping around the cloud
+		for k = 0, 1 do
+			local tilt = CFrame.Angles(math.rad(24 + k * 34), k * 2.5, math.rad(if k == 0 then -14 else 18))
+			local arcRadius = 1.56 + k * 0.24
+			local arcColor = if k == 0 then star.AuraColor else skyCore:Lerp(star.SecondaryColor, 0.45)
+			for i = 1, 9 do
+				local a = (i / 13) * math.pi * 2
+				local taper = 0.1 + 0.07 * math.sin((i / 9) * math.pi)
+				block(model, "Part", "WindArc", Vector3.new(taper, taper, 0.46), arcColor,
+					tilt * CFrame.new(math.cos(a) * arcRadius, 0, math.sin(a) * arcRadius) * CFrame.Angles(0, -a, 0))
 			end
+			local tipAngle = (9.5 / 13) * math.pi * 2
+			ball(model, "WindTip", 0.2, star.SecondaryColor, tilt * CFrame.new(math.cos(tipAngle) * arcRadius, 0, math.sin(tipAngle) * arcRadius))
 		end
+
 		emitter(core, {
 			Color = ColorSequence.new(star.SecondaryColor),
 			Rate = 4,
@@ -519,22 +615,85 @@ local STAR_BUILDERS: { [string]: StarBuilder } = {
 		light(core, star.AuraColor, 10, 1)
 	end,
 
-	-- Rare: a tall aurora crystal shard
+	-- Rare: faceted boreal aurora crystal + glass shell + 2 satellite crystals + tilted aurora ribbon
 	BorealShard = function(model, core, star)
 		local tilt = CFrame.Angles(0, math.rad(45), math.rad(12))
-		block(model, "Part", "Shard", Vector3.new(0.8, 2.2, 0.8), star.AuraColor, tilt)
-		block(model, "Part", "ShardGlass", Vector3.new(1.05, 2.4, 1.05), star.SecondaryColor, tilt, Enum.Material.Glass, 0.55)
-		gem(model, tilt * CFrame.new(0, 1.6, 0), 0.8, 1.2, star.SecondaryColor, star.AuraColor)
-		gem(model, tilt * CFrame.new(0, -1.6, 0), 0.8, 1.2, star.AuraColor, star.SecondaryColor)
-		block(model, "Part", "SideShard", Vector3.new(0.4, 1.2, 0.4), star.SecondaryColor, CFrame.new(0.7, -0.4, 0.2) * CFrame.Angles(0, 0.4, math.rad(-35)))
+		local auroraViolet = Color3.fromRGB(168, 132, 255)
+
+		-- Main faceted crystal + translucent glass shell
+		block(model, "Part", "Shard", Vector3.new(0.78, 2.15, 0.78), star.AuraColor, tilt)
+		block(model, "Part", "ShardGlass", Vector3.new(1.06, 2.38, 1.06), star.SecondaryColor, tilt, Enum.Material.Glass, 0.48)
+		gem(model, tilt * CFrame.new(0, 1.58, 0), 0.78, 1.18, star.SecondaryColor, star.AuraColor)
+		gem(model, tilt * CFrame.new(0, -1.58, 0), 0.78, 1.18, star.AuraColor, star.SecondaryColor)
+		gem(model, tilt * CFrame.new(0, 1.65, 0), 1.02, 1.38, star.SecondaryColor, star.AuraColor, Enum.Material.Glass)
+		for _, child in model:GetChildren() do
+			if child:IsA("BasePart") and child.Material == Enum.Material.Glass and (child.Name == "GemTop" or child.Name == "GemBottom") then
+				child.Transparency = 0.52
+				child.Name = "ShardTipGlass"
+			end
+		end
+
+		-- Two asymmetric satellite crystals
+		local sat1 = CFrame.new(0.92, -0.42, 0.28) * CFrame.Angles(math.rad(8), 0.4, math.rad(-32))
+		block(model, "Part", "SideShardA", Vector3.new(0.38, 1.12, 0.38), star.SecondaryColor, sat1)
+		gem(model, sat1 * CFrame.new(0, 0.78, 0), 0.38, 0.56, star.AuraColor, star.SecondaryColor)
+
+		local sat2 = CFrame.new(-0.88, 0.46, -0.34) * CFrame.Angles(math.rad(-10), -0.5, math.rad(28))
+		block(model, "Part", "SideShardB", Vector3.new(0.32, 0.92, 0.32), star.AuraColor, sat2)
+		gem(model, sat2 * CFrame.new(0, 0.64, 0), 0.32, 0.48, auroraViolet, star.AuraColor)
+
+		-- Tilted undulating aurora ribbon wrapping the shard
+		local ribbonTilt = CFrame.Angles(math.rad(26), math.rad(15), math.rad(-22))
+		for i = 1, 14 do
+			local frac = (i - 1) / 14
+			local a = frac * math.pi * 2
+			local waveY = math.sin(a * 2) * 0.28
+			local segColor = if frac < 0.5
+				then star.AuraColor:Lerp(star.SecondaryColor, frac * 2)
+				else star.SecondaryColor:Lerp(auroraViolet, (frac - 0.5) * 2)
+			block(model, "Part", "AuroraRibbon", Vector3.new(0.08, 0.34, 0.48), segColor,
+				ribbonTilt * CFrame.new(math.cos(a) * 1.56, waveY, math.sin(a) * 1.56) * CFrame.Angles(0, -a, math.rad(14)),
+				Enum.Material.Neon, 0.24)
+		end
+
 		emitter(core, { Color = ColorSequence.new(star.AuraColor, star.SecondaryColor), Rate = 10, Size = NumberSequence.new(0.22, 0) })
 		light(core, star.AuraColor, 12, 1.3)
 	end,
 
-	-- Rare: a calm solar flame
+	-- Rare: sculpted 3D solar flame with ember core, spiral crown of 6 flame tongues & thin solar ring
 	SolsticeFlame = function(model, core, star)
-		ball(model, "Ember", 1.3, star.AuraColor, O)
-		ball(model, "Heart", 0.8, star.SecondaryColor, CFrame.new(0, 0.1, 0))
+		local deepEmber = Color3.fromRGB(238, 92, 62)
+		local hotGold = star.SecondaryColor
+
+		-- Ember core + bright solar heart + warm glass aura
+		ball(model, "Ember", 1.06, star.AuraColor, CFrame.new(0, -0.26, 0))
+		ball(model, "Heart", 0.72, hotGold, CFrame.new(0, -0.16, 0))
+		ball(model, "EmberShell", 1.3, star.AuraColor, CFrame.new(0, -0.24, 0), Enum.Material.Glass, 0.54)
+
+		-- Central rising flame spire
+		gem(model, CFrame.new(0, 0.74, 0), 0.74, 2.05, hotGold, star.AuraColor)
+
+		-- Crown of 6 sculpted 3D flame tongues rising in a spiral
+		for i = 1, 6 do
+			local a = (i / 6) * math.pi * 2
+			local heightBoost = (i % 2) * 0.34
+			local tongueRadius = 0.76 + (i % 2) * 0.14
+			local tongueHeight = 1.25 + heightBoost
+			local baseCf = CFrame.Angles(0, a, 0)
+				* CFrame.new(tongueRadius, 0.18 + heightBoost * 0.5, 0)
+				* CFrame.Angles(math.rad(16), math.rad(22), math.rad(-18))
+			local topCol = if i % 2 == 0 then hotGold else star.AuraColor
+			local botCol = if i % 2 == 0 then star.AuraColor else deepEmber
+			gem(model, baseCf, 0.44, tongueHeight, topCol, botCol)
+		end
+
+		-- Thin golden solar ring + 3 floating ember sparks
+		ring(model, CFrame.new(0, -0.12, 0) * CFrame.Angles(math.rad(22), 0, math.rad(-14)), 1.68, 22, Vector3.new(0.08, 0.08, 0.36), hotGold, "SolarRing")
+		for i = 1, 3 do
+			local a = (i / 3) * math.pi * 2 + 0.4
+			ball(model, "EmberSpark", 0.2, hotGold, CFrame.new(math.cos(a) * 1.35, 0.85 + i * 0.18, math.sin(a) * 1.35))
+		end
+
 		emitter(core, {
 			Name = "Flame",
 			Color = ColorSequence.new({
@@ -558,11 +717,34 @@ local STAR_BUILDERS: { [string]: StarBuilder } = {
 		light(core, star.AuraColor, 14, 1.6)
 	end,
 
-	-- Epic: an orb inside shimmering nebula veils
+	-- Epic: cosmic orb inside translucent glass + forcefield nebula veils, dust rings & mini-stars
 	NebulaVeil = function(model, core, star)
-		ball(model, "Orb", 1.2, star.AuraColor, O)
-		ball(model, "Veil", Vector3.new(2.6, 2.0, 2.6), star.SecondaryColor, CFrame.Angles(0.3, 0, 0.2), Enum.Material.ForceField, 0.2)
-		ball(model, "VeilOuter", Vector3.new(3.3, 2.4, 3.0), star.AuraColor, CFrame.Angles(-0.2, 0.8, 0), Enum.Material.ForceField, 0.45)
+		local starCyan = Color3.fromRGB(162, 218, 255)
+
+		ball(model, "Orb", 1.12, star.AuraColor, O)
+		gem(model, O, 0.86, 1.5, star.SecondaryColor, star.AuraColor)
+
+		-- Translucent Glass veils so the nebula envelope shines cleanly inside ViewportFrames
+		ball(model, "GlassVeilInner", Vector3.new(2.25, 1.65, 2.25), star.SecondaryColor, CFrame.Angles(0.32, 0.2, 0.18), Enum.Material.Glass, 0.55)
+		ball(model, "GlassVeilOuter", Vector3.new(2.85, 2.05, 2.65), star.AuraColor, CFrame.Angles(-0.24, 0.85, -0.15), Enum.Material.Glass, 0.62)
+
+		-- Shimmering ForceField shells for the 3D world
+		ball(model, "Veil", Vector3.new(2.6, 2.0, 2.6), star.SecondaryColor, CFrame.Angles(0.3, 0, 0.2), Enum.Material.ForceField, 0.25)
+		ball(model, "VeilOuter", Vector3.new(3.25, 2.35, 2.95), star.AuraColor, CFrame.Angles(-0.2, 0.8, 0), Enum.Material.ForceField, 0.48)
+
+		-- Crossed cosmic dust rings
+		ring(model, CFrame.Angles(math.rad(28), math.rad(15), math.rad(-12)), 1.95, 22, Vector3.new(0.1, 0.08, 0.42), star.SecondaryColor, "NebulaRing")
+		ring(model, CFrame.Angles(math.rad(-34), math.rad(-25), math.rad(22)), 2.22, 24, Vector3.new(0.08, 0.08, 0.4), starCyan, "NebulaRing")
+
+		-- Six orbiting mini-stars nestled in the nebula
+		for i = 1, 6 do
+			local a = (i / 6) * math.pi * 2
+			local r = 1.65 + (i % 2) * 0.48
+			local y = ((i % 3) - 1) * 0.55
+			local col = if i % 3 == 0 then starCyan elseif i % 2 == 0 then star.SecondaryColor else Color3.fromRGB(255, 232, 186)
+			gem(model, CFrame.new(math.cos(a) * r, y, math.sin(a) * r), 0.24, 0.36, col, star.AuraColor)
+		end
+
 		emitter(core, {
 			Color = ColorSequence.new(star.AuraColor, star.SecondaryColor),
 			Rate = 6,
@@ -576,49 +758,68 @@ local STAR_BUILDERS: { [string]: StarBuilder } = {
 		light(core, star.AuraColor, 16, 1.6)
 	end,
 
-	-- Epic: a dark sun wearing a golden crown of spikes
+	-- Epic: dark eclipse sun with crisp crimson corona rim & golden spiked crown
 	EclipseCrown = function(model, core, star)
-		ball(model, "Corona", 2.3, star.AuraColor, O, Enum.Material.Neon, 0.55)
-		ball(model, "Eclipse", 1.6, Color3.fromRGB(28, 16, 40), O, Enum.Material.SmoothPlastic)
+		ball(model, "Corona", 2.22, star.AuraColor, O, Enum.Material.Neon, 0.52)
+		ball(model, "CoronaGlass", 1.92, star.AuraColor, O, Enum.Material.Glass, 0.54)
+		ball(model, "Eclipse", 1.56, Color3.fromRGB(24, 14, 38), O, Enum.Material.SmoothPlastic)
+
 		local crown = CFrame.Angles(math.rad(10), 0, 0)
 		for i = 1, 10 do
 			local a = (i / 10) * math.pi * 2
-			block(model, "WedgePart", "Spike", Vector3.new(0.25, 0.75, 0.45), star.SecondaryColor,
-				crown * CFrame.new(math.cos(a) * 1.15, 0.55, math.sin(a) * 1.15) * CFrame.Angles(0, -a + math.pi / 2, 0))
+			local spikeHeight = if i % 2 == 0 then 0.82 else 0.58
+			block(model, "WedgePart", "Spike", Vector3.new(0.24, spikeHeight, 0.42), star.SecondaryColor,
+				crown * CFrame.new(math.cos(a) * 1.15, 0.56, math.sin(a) * 1.15) * CFrame.Angles(0, -a + math.pi / 2, 0))
+			if i % 2 == 0 then
+				ball(model, "CrownJewel", 0.16, star.AuraColor,
+					crown * CFrame.new(math.cos(a) * 1.18, 1.02, math.sin(a) * 1.18))
+			end
 		end
-		ring(model, crown * CFrame.new(0, 0.2, 0), 1.15, 18, Vector3.new(0.14, 0.14, 0.45), star.SecondaryColor, "CrownBand")
+		ring(model, crown * CFrame.new(0, 0.2, 0), 1.15, 20, Vector3.new(0.14, 0.14, 0.42), star.SecondaryColor, "CrownBand")
+		ring(model, CFrame.Angles(math.rad(-24), 0, math.rad(12)), 1.88, 24, Vector3.new(0.09, 0.09, 0.42), star.AuraColor, "EclipseRim")
+
 		emitter(core, { Color = ColorSequence.new(star.AuraColor, star.SecondaryColor), Rate = 12, Speed = NumberRange.new(1, 2) })
 		light(core, star.AuraColor, 16, 1.8)
 	end,
 
-	-- Legendary: a royal five-point star with a halo and attendant stars
+	-- Legendary: royal five-point 3D star with dual halos and faceted attendant gems
 	AstralSovereign = function(model, core, star)
+		local richGold = star.AuraColor:Lerp(Color3.fromRGB(255, 184, 68), 0.35)
 		for i = 0, 4 do
 			local a = i * math.pi * 2 / 5
-			-- Each point: two wedges back to back, flat in the XY plane.
+			-- Each point: two wedges back to back, crisp in 3D from both sides.
 			for side = 0, 1 do
-				block(model, "WedgePart", "Point", Vector3.new(0.35, 1.5, 0.6), star.AuraColor,
-					CFrame.Angles(0, 0, a) * CFrame.new(0, 1.05, 0) * CFrame.Angles(0, math.pi / 2 + side * math.pi, 0) * CFrame.new(0, 0, 0.3))
+				block(model, "WedgePart", "Point", Vector3.new(0.42, 1.48, 0.58), richGold,
+					CFrame.Angles(0, 0, a) * CFrame.new(0, 1.02, 0) * CFrame.Angles(0, math.pi / 2 + side * math.pi, 0) * CFrame.new(0, 0, 0.29))
 			end
 		end
-		ball(model, "Heart", 1.1, star.AuraColor:Lerp(Color3.new(1, 1, 1), 0.4), O)
-		ring(model, CFrame.Angles(math.rad(90), 0, 0) * CFrame.new(0, 0.3, 0), 2.1, 24, Vector3.new(0.12, 0.12, 0.4), star.SecondaryColor, "Halo")
+		ball(model, "Heart", 1.06, star.AuraColor, O)
+		ball(model, "HeartShell", 1.32, star.SecondaryColor, O, Enum.Material.Glass, 0.5)
+		ring(model, CFrame.Angles(math.rad(90), 0, 0) * CFrame.new(0, 0.25, 0), 2.08, 24, Vector3.new(0.12, 0.12, 0.4), star.SecondaryColor, "Halo")
+		ring(model, CFrame.Angles(math.rad(28), math.rad(12), math.rad(-16)), 2.28, 24, Vector3.new(0.09, 0.09, 0.38), richGold, "RoyalOrbit")
 		for i = 1, 3 do
 			local a = i * math.pi * 2 / 3
-			ball(model, "Attendant", 0.35, star.SecondaryColor, CFrame.new(math.cos(a) * 2.6, math.sin(a * 2) * 0.4, math.sin(a) * 2.6))
+			local pos = CFrame.new(math.cos(a) * 2.48, math.sin(a * 2) * 0.42, math.sin(a) * 2.48)
+			gem(model, pos, 0.42, 0.62, star.SecondaryColor, richGold)
 		end
 		emitter(core, { Color = ColorSequence.new(star.AuraColor, star.SecondaryColor), Rate = 16, Speed = NumberRange.new(1, 2.5) })
 		light(core, star.AuraColor, 20, 2.2)
 	end,
 
-	-- Mythic: a crystal heart beating with light
+	-- Mythic: crystal heart with inner cyan prism, glass shell, crossed celestial orbits & satellites
 	AstreiaHeart = function(model, core, star)
-		ball(model, "LobeL", 1.25, star.AuraColor, CFrame.new(-0.48, 0.3, 0))
-		ball(model, "LobeR", 1.25, star.AuraColor, CFrame.new(0.48, 0.3, 0))
-		block(model, "Part", "Point", Vector3.new(1.25, 1.25, 1.0), star.AuraColor, CFrame.new(0, -0.32, 0) * CFrame.Angles(0, 0, math.rad(45)))
-		ball(model, "Shell", Vector3.new(2.8, 2.6, 1.9), star.SecondaryColor, CFrame.new(0, 0.05, 0), Enum.Material.Glass, 0.65)
-		ring(model, CFrame.Angles(math.rad(75), 0, 0), 2.0, 20, Vector3.new(0.12, 0.12, 0.45), star.SecondaryColor, "Orbit")
-		ring(model, CFrame.Angles(math.rad(-60), math.rad(40), 0), 2.3, 20, Vector3.new(0.1, 0.1, 0.4), star.AuraColor, "Orbit")
+		ball(model, "LobeL", 1.24, star.AuraColor, CFrame.new(-0.48, 0.3, 0))
+		ball(model, "LobeR", 1.24, star.AuraColor, CFrame.new(0.48, 0.3, 0))
+		block(model, "Part", "Point", Vector3.new(1.24, 1.24, 1.02), star.AuraColor, CFrame.new(0, -0.32, 0) * CFrame.Angles(0, 0, math.rad(45)))
+		gem(model, CFrame.new(0, 0.04, 0), 0.72, 1.12, star.SecondaryColor, star.AuraColor)
+		ball(model, "Shell", Vector3.new(2.75, 2.55, 1.9), star.SecondaryColor, CFrame.new(0, 0.05, 0), Enum.Material.Glass, 0.56)
+		ring(model, CFrame.Angles(math.rad(72), 0, 0), 2.02, 22, Vector3.new(0.11, 0.11, 0.44), star.SecondaryColor, "Orbit")
+		ring(model, CFrame.Angles(math.rad(-58), math.rad(40), 0), 2.3, 22, Vector3.new(0.1, 0.1, 0.4), star.AuraColor, "Orbit")
+		for i = 1, 4 do
+			local a = (i / 4) * math.pi * 2 + math.pi / 4
+			local satCf = CFrame.Angles(math.rad(72), 0, 0) * CFrame.new(math.cos(a) * 2.02, 0, math.sin(a) * 2.02)
+			gem(model, satCf, 0.28, 0.42, if i % 2 == 0 then star.SecondaryColor else Color3.fromRGB(255, 232, 246), star.AuraColor)
+		end
 		emitter(core, {
 			Name = "Pulse",
 			Color = ColorSequence.new(star.AuraColor),

@@ -27,6 +27,7 @@ local Toast = require(Modules:WaitForChild("Toast"))
 local Net = require(Modules:WaitForChild("Net"))
 local Panel = require(Modules:WaitForChild("Panel"))
 local Widgets = require(Modules:WaitForChild("Widgets"))
+local StarViewport = require(script.Parent:WaitForChild("StarViewport"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
@@ -285,8 +286,16 @@ local function renderDetail()
 	local count = if profile then profile.UnlockedAuras[star.Id] or 0 else 0
 	local equipped = profile ~= nil and profile.EquippedAura == star.Id
 
-	local orb = Widgets.starPortrait(paneContent, star, 104, { silhouette = not discovered, z = 6 })
-	orb.Position = UDim2.new(0.5, 0, 0, 74)
+	local orb = StarViewport.create(paneContent, star, 122, {
+		silhouette = not discovered,
+		z = 6,
+		anchor = Vector2.new(0.5, 0.5),
+		position = UDim2.new(0.5, 0, 0, 72),
+		showHalo = true,
+		showSparkle = discovered,
+	})
+	orb.AnchorPoint = Vector2.new(0.5, 0.5)
+	orb.Position = UDim2.new(0.5, 0, 0, 72)
 
 	UIUtil.label({
 		Text = if discovered then star.DisplayName else "Étoile inconnue",
@@ -433,11 +442,8 @@ type Node = {
 	newBadge: TextLabel,
 }
 local nodes: { Node } = {}
-local buildGen = 0
 
 local function buildNodes()
-	buildGen += 1
-	local myGen = buildGen
 	for _, node in nodes do
 		node.holder:Destroy()
 	end
@@ -476,7 +482,15 @@ local function buildNodes()
 			create("UIStroke", { Color = Colors.Stardust, Thickness = Theme.STROKE, Transparency = 0.1 }),
 		})
 
-		local orb = Widgets.starOrb(holder, star, orbSize, { silhouette = not discovered, z = 7 })
+		local orb = StarViewport.create(holder, star, orbSize + 10, {
+			silhouette = not discovered,
+			z = 7,
+			anchor = Vector2.new(0.5, 0.5),
+			position = UDim2.new(0.5, 0, 0, orbSize / 2),
+			showHalo = false,
+			showSparkle = false,
+		})
+		orb.AnchorPoint = Vector2.new(0.5, 0.5)
 		orb.Position = UDim2.new(0.5, 0, 0, orbSize / 2)
 
 		UIUtil.label({
@@ -538,26 +552,6 @@ local function buildNodes()
 			end
 			renderAll()
 		end)
-
-		-- Gentle idle bob on discovered stars.
-		if discovered then
-			task.spawn(function()
-				local base = orb.Position
-				local phase = (i * 0.37) % 1
-				task.wait(phase)
-				while orb:IsDescendantOf(game) and buildGen == myGen do
-					UIUtil.tween(orb, TweenInfo.new(1.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
-						Position = base - UDim2.fromOffset(0, 3),
-					}).Completed:Wait()
-					if not orb:IsDescendantOf(game) or buildGen ~= myGen then
-						break
-					end
-					UIUtil.tween(orb, TweenInfo.new(1.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
-						Position = base,
-					}).Completed:Wait()
-				end
-			end)
-		end
 
 		table.insert(nodes, { button = button, holder = holder, ring = ring, newBadge = newBadge })
 	end
@@ -793,7 +787,7 @@ renderProgress = function()
 				progressBusy = false
 				if response.ok and response.data then
 					Audio.PlayStinger("RareDiscovery")
-					Toast.show(string.format("%s obtenu ! +%s Stardust · titre débloqué", ms.DisplayName or ms.Id, UIUtil.formatNumber(response.data.stardustEarned or 0)), "Rare", 4)
+					Toast.show(string.format("%s obtenu ! +%s Stardust · titre débloqué", ms.DisplayName or ms.Id, UIUtil.formatNumber(response.data.stardustEarned or 0)), "Success", 4)
 				else
 					Toast.fromError(response)
 				end

@@ -69,7 +69,7 @@ local function ensureCanvas(): Frame
 		Name = "AstreiaPanels",
 		ResetOnSpawn = false,
 		IgnoreGuiInset = false,
-		DisplayOrder = 30,
+		DisplayOrder = 35,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Parent = Players.LocalPlayer:WaitForChild("PlayerGui"),
 	})

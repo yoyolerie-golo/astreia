@@ -1,21 +1,22 @@
 --!strict
 --[[
-	ASTREIA - Gacha reveal sequence "Pluie de Voeux"
+	ASTREIA - Gacha reveal sequence "Tarot Céleste"
 
 		GachaReveal.play(rollData, options?)   -- yields until the player closes it
 
-	1. Camera tilts up to the sky (Scriptable), screen darkens a little, the
-	   world labels and the HUD hide (PlayerGui attribute "AstreiaWorldLabelsHidden")
-	   and toasts / server banners wait (PlayerGui attribute "AstreiaRevealActive").
-	2. One wish star per result and 4 decoys cross the sky, 150 studs ahead.
-	   Their colour climbs tier by tier (white -> green -> blue -> purple ->
-	   gold -> pink) and each wish star stops at its own rarity. Epic: decoys
-	   sucked into its trail; Legendary: constellation circle + rays; Mythic:
-	   pink/cyan spiral + tremble. Epic+ sometimes fake a blue dive first.
-	3. The best star plunges into the camera: flash, FOV kick, card.
-	4. Cards: one ornate hero card (x1) or 5x2 cards flipping quickly (x10).
-	5. Summary + "Continuer". Camera, labels, focus and every 3D object are
-	   restored / destroyed on every exit (end, error, respawn, screen taken).
+	1. Fast twilight sky intro comet dive (< 0.8s Common/Uncommon, ~1.2-1.6s Epic+/Mythic)
+	   with instant "Tout passer" button available from frame 1.
+	2. Blurred night-blue Tarot table ("RÉSULTATS DE L'INVOCATION — ASTREIA"):
+	   - x1: 1 heroic Tarot card (280 x 390 px) centered
+	   - x10: 2 x 5 Tarot cards (178 x 248 px) responsive grid
+	   Cards slide in face-down (celestial constellation gold-filigree back) with 0.04s stagger.
+	3. 3D simulated Tarot flip (auto-cascade 0.09s + manual click on any face-down card +
+	   "Tout révéler" button). Rare+ and new auras get a 0.18s suspense tremble + rarity halo
+	   pulse before flipping, then a vertical Aurora Beam + diamond UI sparkles burst.
+	4. Each card front displays a live 3D star model via StarViewport.create(...) with its
+	   mutation, rarity badge, champagne-gold "Nouvelle aura !" ribbon, and summary + Continuer.
+	5. Full cleanup of attributes (AstreiaRevealActive, AstreiaWorldLabelsHidden), UIBus focus,
+	   modal blur, HUD visibility, camera, 3D folder, connections, and GUI on every exit path.
 ]]
 
 local Players = game:GetService("Players")
@@ -30,6 +31,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Types = require(Shared:WaitForChild("Types"))
 
+local StarViewport = require(script.Parent.Parent:WaitForChild("StarViewport"))
 local Theme = require(script.Parent.Theme)
 local UIUtil = require(script.Parent.UIUtil)
 local UIBus = require(script.Parent.UIBus)
@@ -41,46 +43,51 @@ local SoundIds = require(script.Parent.SoundIds)
 
 local create = UIUtil.create
 local Colors = Theme.Colors
-local O = Ornate.Colors
+local DS = Theme.DS
+local D = DS.Colors
 
 local localPlayer = Players.LocalPlayer
 
-local CAMERA_TILT_DEGREES = 28
-local RING_SIZE = 64
-local HERO_CARD = Vector2.new(300, 400)
-local SMALL_CARD = Vector2.new(176, 232)
--- x10 grid: free band between the top edge and the summary + button.
-local GRID_TOP_MARGIN = 28
-local GRID_BOTTOM_RESERVE = 140
--- The sky already announced every rarity, so x10 cards flip fast.
-local FLIP_STAGGER = 0.1
+-- Card dimensions (authored at 1280 x 720 reference)
+local HERO_CARD = Vector2.new(280, 390)
+local TAROT_CARD = Vector2.new(178, 248)
+local GRID_GAP_X = 16
+local GRID_GAP_Y = 18
+local HEADER_RESERVE = 112
+local FOOTER_RESERVE = 114
 
+-- Timing constants
+local ENTRY_STAGGER = 0.04
+local ENTRY_DURATION = 0.28
+local FLIP_STAGGER = 0.09
+local FLIP_FOLD_TIME = 0.14
+local FLIP_UNFOLD_PEAK_TIME = 0.14
+local FLIP_UNFOLD_SETTLE_TIME = 0.10
+local SUSPENSE_DURATION = 0.18
+
+-- Attributes & camera
 local LABELS_HIDDEN_ATTRIBUTE = "AstreiaWorldLabelsHidden"
--- True for the whole sequence: Toast and HUDEffects hold their messages until it ends.
 local REVEAL_ATTRIBUTE = "AstreiaRevealActive"
-local SKY_DISTANCE = 150
-local FIRST_TIER_DELAY = 0.3
-local PLUNGE_TIME = 0.45
-local PLUNGE_STAGGER = 0.3
-local AUTO_CHARGE_MAX = 1.2
--- Beat after the best colour, by rarity order: short hold (Common..Rare), decoys
--- sucked in (Epic), constellation circle (Legendary), pink spiral (Mythic).
-local FINAL_BEAT = { 0.1, 0.1, 0.1, 0.3, 1.0, 1.6 }
--- Decoy paths in half-screen units: start x, start y, end x, end y, seconds, delay.
-local DECOY_PATHS = {
-	{ -1.15, 0.58, 1.2, 0.46, 2.8, 0.05 },
-	{ -1.3, 0.08, 1.2, -0.04, 3.2, 0.15 },
-	{ -1.1, 0.74, 1.2, 0.62, 2.6, 0.3 },
-	{ -1.35, -0.16, 1.2, -0.26, 3.4, 0.4 },
-}
+local FOCUS_OWNER = "GachaReveal"
+local BLUR_OWNER = "GachaReveal"
+local BLUR_SIZE = 14
+local DISPLAY_ORDER = 45
+local CAMERA_TILT_DEGREES = 22
+local SKY_DISTANCE = 140
+
+-- Palette
 local WHITE = Color3.new(1, 1, 1)
-local CYAN = Color3.fromRGB(120, 232, 255)
-local DECOY_COLOR = Color3.fromRGB(214, 224, 255)
-local SPARKLE_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds"
+local VEIL_BG = Color3.fromHex("#080D1C")
+local CARD_TOP = Color3.fromHex("#0D152B")
+local CARD_BOTTOM = Color3.fromHex("#131E3A")
+local CARD_FRONT_BOTTOM = Color3.fromHex("#152142")
+local AURORA_TEAL = Color3.fromRGB(76, 214, 224)
+local AURORA_VIOLET = Color3.fromRGB(154, 112, 245)
+local RIBBON_TEXT = Color3.fromHex("#0D152B")
 local GOLD_RIBBON = ColorSequence.new({
-	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 236, 170)),
-	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(240, 200, 110)),
-	ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 150, 70)),
+	ColorSequenceKeypoint.new(0, D.GoldLight),
+	ColorSequenceKeypoint.new(0.45, D.Gold),
+	ColorSequenceKeypoint.new(1, D.GoldDark),
 })
 
 local GachaReveal = {}
@@ -96,18 +103,30 @@ end
 local function orderOf(outcome: Types.GachaRollOutcome): number
 	local rarity = rarityOf(outcome)
 	local order = if rarity then rarity.Order else 1
-	-- A Celestial mutation deserves the big treatment too.
 	if outcome.mutationId == "Celestial" then
 		order = math.max(order, 5)
 	end
 	return math.clamp(order, 1, #Config.Rarities)
 end
 
--- Set when the sequence must stop at once (respawn, screen taken over).
+local function tierColor(tier: number): Color3
+	if tier <= 1 then
+		return WHITE
+	end
+	local rarity = Config.Rarities[math.clamp(tier, 1, #Config.Rarities)]
+	return if rarity then rarity.Color else D.Gold
+end
+
 local ABORT = {}
 local aborted = false
 
 local function pause(seconds: number, skipFlag: { skip: boolean }?)
+	if seconds <= 0 then
+		if aborted then
+			error(ABORT, 0)
+		end
+		return
+	end
 	local deadline = os.clock() + seconds
 	while os.clock() < deadline do
 		if aborted then
@@ -123,163 +142,39 @@ local function pause(seconds: number, skipFlag: { skip: boolean }?)
 	end
 end
 
--- Seconds between two colour steps of a wish star.
-local function stepTime(tier: number): number
-	return if tier <= 3 then 0.25 else 0.4
+local function fitTextSize(text: string, font: Enum.Font, maxSize: number, minSize: number, width: number, height: number): number
+	local size = maxSize
+	while size > minSize and TextService:GetTextSize(text, size, font, Vector2.new(width, 1000)).Y > height do
+		size -= 1
+	end
+	return size
 end
 
--- The wish star stays white for Common, then takes the rarity colour.
-local function tierColor(tier: number): Color3
-	return if tier <= 1 then WHITE else Config.Rarities[math.clamp(tier, 1, #Config.Rarities)].Color
-end
-
-local function cameraShake(intensity: number, duration: number)
-	if Settings.reducedMotion() then
+local function playSkySound(parent: Instance, key: string, volume: number)
+	local id = (SoundIds.World :: any)[key]
+	if type(id) ~= "string" or id == "" then
 		return
 	end
-	local camera = Workspace.CurrentCamera
-	if not camera then
-		return
-	end
-	local character = localPlayer.Character
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	local base = camera.CFrame
-	task.spawn(function()
-		local elapsed = 0
-		while elapsed < duration do
-			local dt = RunService.RenderStepped:Wait()
-			elapsed += dt
-			local falloff = math.max(0, 1 - elapsed / duration)
-			local offset = Vector3.new(math.random() - 0.5, math.random() - 0.5, 0) * intensity * falloff
-			if camera.CameraType == Enum.CameraType.Scriptable then
-				-- Offset from a fixed base so the shake never drifts.
-				camera.CFrame = base * CFrame.new(offset * 0.4)
-			elseif humanoid then
-				humanoid.CameraOffset = offset
-			end
-		end
-		if camera.CameraType == Enum.CameraType.Scriptable then
-			camera.CFrame = base
-		end
-		if humanoid then
-			humanoid.CameraOffset = Vector3.zero
-		end
-	end)
+	local sound: Sound = create("Sound", { SoundId = id, Volume = volume, Parent = parent })
+	sound:Play()
 end
 
--- Frames of an Ornate.star that take its colour (the 45 degree core stays white).
-local function paintableFrames(star: Frame): { Frame }
-	local frames: { Frame } = {}
-	for _, d in star:GetDescendants() do
-		if d:IsA("Frame") and d.Rotation ~= 45 then
-			table.insert(frames, d)
-		end
-	end
-	return frames
-end
-
--- Light rays (full-length bars through the centre), hollow in the middle so
--- whatever sits there stays visible.
-local function makeRays(parent: Instance, color: Color3, bars: number, length: number, transparency: number, z: number): Frame
-	local rays: Frame = create("Frame", {
-		Name = "Rays",
-		BackgroundTransparency = 1,
+local function makeDiamond(parent: Instance, size: number, pos: UDim2, color: Color3, z: number, transparency: number?): Frame
+	return create("Frame", {
+		Name = "Diamond",
+		BackgroundColor3 = color,
+		BackgroundTransparency = transparency or 0,
+		BorderSizePixel = 0,
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(10, 10),
+		Position = pos,
+		Size = UDim2.fromOffset(size, size),
+		Rotation = 45,
 		ZIndex = z,
 		Parent = parent,
 	})
-	for i = 0, bars - 1 do
-		create("Frame", {
-			BackgroundColor3 = color,
-			BackgroundTransparency = transparency,
-			BorderSizePixel = 0,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromOffset(if i % 2 == 0 then 22 else 10, length),
-			Rotation = i * 180 / bars,
-			ZIndex = z,
-			Parent = rays,
-		}, {
-			create("UIGradient", {
-				Rotation = 90,
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 1),
-					NumberSequenceKeypoint.new(0.3, 0.2),
-					NumberSequenceKeypoint.new(0.45, 0.85),
-					NumberSequenceKeypoint.new(0.55, 0.85),
-					NumberSequenceKeypoint.new(0.7, 0.2),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-			}),
-		})
-	end
-	return rays
 end
 
--- Light streaks behind a card: thin, one-sided, varied lengths, each fading to
--- nothing at both ends (the inner end hides behind the card anyway).
-local function makeStreaks(
-	parent: Instance,
-	color: Color3,
-	count: number,
-	minLength: number,
-	maxLength: number,
-	transparency: number,
-	z: number
-): Frame
-	local rays: Frame = create("Frame", {
-		Name = "Rays",
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(2, 2),
-		ZIndex = z,
-		Parent = parent,
-	})
-	local function fade(t: number): NumberSequence
-		return NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(0.5, t),
-			NumberSequenceKeypoint.new(1, 1),
-		})
-	end
-	local coreFade = fade(transparency)
-	local haloFade = fade(1 - (1 - transparency) * 0.35)
-	local rng = Random.new()
-	for i = 1, count do
-		-- A rotated 2x2 arm: its bars grow outward from the centre.
-		local arm: Frame = create("Frame", {
-			BackgroundTransparency = 1,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromOffset(2, 2),
-			Rotation = (i - 1) * 360 / count + rng:NextNumber(-9, 9),
-			ZIndex = z,
-			Parent = rays,
-		})
-		local length = rng:NextNumber(minLength, maxLength)
-		for _, width in { 9, 2 } do
-			create("Frame", {
-				BackgroundColor3 = color,
-				BorderSizePixel = 0,
-				AnchorPoint = Vector2.new(0.5, 1),
-				Position = UDim2.fromScale(0.5, 0.5),
-				Size = UDim2.fromOffset(width, length),
-				ZIndex = z,
-				Parent = arm,
-			}, {
-				UIUtil.corner(UDim.new(1, 0)),
-				create("UIGradient", { Rotation = 90, Transparency = if width > 2 then haloFade else coreFade }),
-			})
-		end
-	end
-	return rays
-end
-
--- Smooth radial glow: many concentric circles at very low opacity, denser
--- toward the centre, so no circle edge reads as a band. `core` tints the middle.
+-- Soft concentric radial glow (no band seams).
 local function softGlow(
 	parent: Instance,
 	color: Color3,
@@ -300,8 +195,8 @@ local function softGlow(
 		Parent = parent,
 	})
 	for i = 1, steps do
-		local t = (i - 1) / math.max(1, steps - 1) -- 0 outer .. 1 inner
-		local scale = 1 - t * 0.9
+		local t = (i - 1) / math.max(1, steps - 1)
+		local scale = 1 - t * 0.88
 		create("Frame", {
 			BackgroundColor3 = if core then color:Lerp(core, t * t) else color,
 			BackgroundTransparency = 1 - (edgeOpacity + (centerOpacity - edgeOpacity) * t * t),
@@ -316,513 +211,631 @@ local function softGlow(
 	return glow
 end
 
--- Largest text size (max down to min, step 2) whose wrapped text fits the box.
-local function fitTextSize(text: string, font: Enum.Font, max: number, min: number, width: number, height: number): number
-	local size = max
-	while size > min and TextService:GetTextSize(text, size, font, Vector2.new(width, 1000)).Y > height do
-		size -= 2
-	end
-	return size
-end
-
--- World sounds do not go through Audio.PlayUI; a local Sound under a ScreenGui plays in 2D.
-local function playSkySound(parent: Instance, key: string, volume: number)
-	local id = (SoundIds.World :: any)[key]
-	if type(id) ~= "string" or id == "" then
+local function cameraShake(intensity: number, duration: number)
+	if Settings.reducedMotion() then
 		return
 	end
-	local sound: Sound = create("Sound", { SoundId = id, Volume = volume, Parent = parent })
-	sound:Play()
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local base = camera.CFrame
+	task.spawn(function()
+		local elapsed = 0
+		while elapsed < duration do
+			local dt = RunService.RenderStepped:Wait()
+			elapsed += dt
+			if aborted or not camera.Parent then
+				break
+			end
+			local falloff = math.max(0, 1 - elapsed / duration)
+			local offset = Vector3.new(math.random() - 0.5, math.random() - 0.5, 0) * intensity * falloff
+			if camera.CameraType == Enum.CameraType.Scriptable then
+				camera.CFrame = base * CFrame.new(offset * 0.35)
+			end
+		end
+		if camera.Parent and camera.CameraType == Enum.CameraType.Scriptable then
+			camera.CFrame = base
+		end
+	end)
 end
 
 -- ============================================================================
--- Sky stars (3D)
+-- Fast Sky Intro (brief epic comet plunge leading into the Tarot table)
 -- ============================================================================
 
-type SkyStar = {
-	part: Part,
-	glow: BillboardGui,
-	glowSize: number,
-	trail: Trail,
-	top: Attachment,
-	bottom: Attachment,
-	emitter: ParticleEmitter?,
-	paint: { Frame },
-	order: number,
-	tween: Tween?,
-}
-
-local function makeSkyStar(
-	folder: Folder,
-	rotation: CFrame,
-	position: Vector3,
-	size: number,
-	glowSize: number,
-	trailLifetime: number,
-	order: number,
-	sparkleSize: number?
-): SkyStar
+local function makeIntroComet(folder: Folder, rotation: CFrame, startPos: Vector3, color: Color3, size: number): (Part, Trail, BillboardGui)
 	local part: Part = create("Part", {
-		Name = "WishStar",
+		Name = "WishComet",
 		Shape = Enum.PartType.Ball,
 		Material = Enum.Material.Neon,
-		Color = WHITE,
+		Color = color,
 		Size = Vector3.one * size,
 		Anchored = true,
 		CanCollide = false,
 		CanQuery = false,
 		CanTouch = false,
 		CastShadow = false,
-		-- Local Y = camera up, so the trail width is across the flight path.
-		CFrame = rotation + position,
+		CFrame = rotation + startPos,
 		Parent = folder,
 	})
-	local top: Attachment = create("Attachment", { Position = Vector3.new(0, size * 0.3, 0), Parent = part })
-	local bottom: Attachment = create("Attachment", { Position = Vector3.new(0, -size * 0.3, 0), Parent = part })
+	local top: Attachment = create("Attachment", { Position = Vector3.new(0, size * 0.55, 0), Parent = part })
+	local bottom: Attachment = create("Attachment", { Position = Vector3.new(0, -size * 0.55, 0), Parent = part })
 	local trail: Trail = create("Trail", {
 		Attachment0 = top,
 		Attachment1 = bottom,
-		Lifetime = trailLifetime,
+		Lifetime = 0.45,
 		FaceCamera = true,
 		LightEmission = 1,
 		LightInfluence = 0,
-		Color = ColorSequence.new(WHITE),
-		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1) }),
-		WidthScale = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0.15) }),
+		Color = ColorSequence.new(WHITE:Lerp(color, 0.55), color),
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.08), NumberSequenceKeypoint.new(1, 1) }),
+		WidthScale = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0.12) }),
 		Parent = part,
 	})
-	-- Four-point sparkle glow, sized in studs so it grows as the star dives in.
 	local glow: BillboardGui = create("BillboardGui", {
-		Name = "Glow",
+		Name = "CometGlow",
 		Adornee = part,
-		Size = UDim2.fromScale(glowSize, glowSize),
+		Size = UDim2.fromScale(size * 6.5, size * 6.5),
 		LightInfluence = 0,
 		Brightness = 1.6,
 		Parent = part,
 	})
-	local sparkle = Ornate.star(glow, 10, WHITE)
+	local sparkle = Ornate.star(glow, 10, color, 0, 2)
 	sparkle.Position = UDim2.fromScale(0.5, 0.5)
 	sparkle.Size = UDim2.fromScale(1, 1)
-
-	local emitter: ParticleEmitter? = nil
-	if sparkleSize then
-		emitter = create("ParticleEmitter", {
-			Texture = SPARKLE_TEXTURE,
-			Rate = 0,
-			LightEmission = 1,
-			LightInfluence = 0,
-			Lifetime = NumberRange.new(0.35, 0.55),
-			Speed = NumberRange.new(8, 16),
-			SpreadAngle = Vector2.new(180, 180),
-			Drag = 4,
-			Size = NumberSequence.new(sparkleSize, 0),
-			Transparency = NumberSequence.new(0, 1),
-			Color = ColorSequence.new(WHITE),
-			Parent = part,
-		})
-	end
-
-	return {
-		part = part,
-		glow = glow,
-		glowSize = glowSize,
-		trail = trail,
-		top = top,
-		bottom = bottom,
-		emitter = emitter,
-		paint = paintableFrames(sparkle),
-		order = order,
-		tween = nil,
-	}
-end
-
-local function paintStar(star: SkyStar, color: Color3)
-	star.part.Color = color
-	star.trail.Color = ColorSequence.new(WHITE:Lerp(color, 0.6), color)
-	for _, frame in star.paint do
-		frame.BackgroundColor3 = color
-	end
-	local emitter = star.emitter
-	if emitter then
-		emitter.Color = ColorSequence.new(color)
-	end
-end
-
--- Each tier makes the trail wider and the glow bigger.
-local function widenStar(star: SkyStar, tier: number, size: number)
-	local half = size * (0.5 + tier * 0.25)
-	star.top.Position = Vector3.new(0, half, 0)
-	star.bottom.Position = Vector3.new(0, -half, 0)
-	local glow = star.glowSize * (1 + tier * 0.12)
-	star.glow.Size = UDim2.fromScale(glow, glow)
-end
-
-local function stopStar(star: SkyStar)
-	local tween = star.tween
-	if tween then
-		tween:Cancel()
-		star.tween = nil
-	end
-end
-
-local function fadeStar(star: SkyStar, delay: number)
-	stopStar(star)
-	local info = TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, delay)
-	UIUtil.tween(star.part, info, { Transparency = 1 })
-	UIUtil.tween(star.glow, info, { Size = UDim2.fromScale(0, 0) })
+	return part, trail, glow
 end
 
 -- ============================================================================
--- Card
+-- Tarot Card Visual Effects (Aurora Beam + Fan Sparkles + Continuous Halo)
 -- ============================================================================
 
-type Card = {
-	frame: Frame,
-	flip: (instant: boolean?) -> (),
-	flipped: boolean,
-	order: number,
-}
+local function spawnAuroraBeam(parent: Instance, color: Color3, glowColor: Color3, cardSize: Vector2, intense: boolean, z: number)
+	local width = math.floor(cardSize.X * (if intense then 1.15 else 0.72))
+	local height = math.floor(cardSize.Y * (if intense then 2.25 else 1.7))
 
--- Hero card front, in the ornate style of the Boutique Celeste / Connexion
--- Quotidienne windows: gold filigree, serif title in the rarity colour.
-local function buildHeroFront(face: Frame, outcome: Types.GachaRollOutcome)
-	local star = Config.StarsById[outcome.starId]
-	local rarity = rarityOf(outcome)
-	local mutation = outcome.mutationId and Config.MutationsById[outcome.mutationId]
-	if not star then
-		return
-	end
-	local color = if rarity then rarity.Color else Colors.Stroke
-	local glowColor = if rarity then rarity.GlowColor else Colors.Ink
-	local z = 70
-
-	-- Gold filigree: inner hairline and corner stars.
-	create("Frame", {
-		Name = "InnerBorder",
+	local holder: Frame = create("Frame", {
+		Name = "AuroraBeam",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(1, -16, 1, -16),
+		Size = UDim2.fromOffset(math.floor(width * 0.22), math.floor(height * 0.65)),
 		ZIndex = z,
-		Parent = face,
+		Parent = parent,
+	})
+
+	-- Outer rarity beam
+	local outer: Frame = create("Frame", {
+		Name = "Outer",
+		BackgroundColor3 = color,
+		BackgroundTransparency = if intense then 0.22 else 0.42,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = z,
+		Parent = holder,
 	}, {
-		UIUtil.corner(UDim.new(0, 11)),
-		create("UIStroke", { Color = O.GoldDeep, Thickness = 1, Transparency = 0.2 }),
-	})
-	for _, p in { Vector2.new(0, 0), Vector2.new(1, 0), Vector2.new(0, 1), Vector2.new(1, 1) } do
-		local corner = Ornate.star(face, 20, O.GoldBright, 0, z + 1)
-		corner.Position = UDim2.new(p.X, if p.X == 0 then 12 else -12, p.Y, if p.Y == 0 then 12 else -12)
-		local s2 = Ornate.star(face, 8, O.Gold, 45, z + 1)
-		s2.Position = UDim2.new(p.X, if p.X == 0 then 28 else -28, p.Y, if p.Y == 0 then 8 else -8)
-		local s3 = Ornate.star(face, 8, O.Gold, 45, z + 1)
-		s3.Position = UDim2.new(p.X, if p.X == 0 then 8 else -8, p.Y, if p.Y == 0 then 28 else -28)
-	end
-
-	-- The real 3D star (with its mutation).
-	local orb = Widgets.starPortrait(face, star, 124, { z = z, mutationId = outcome.mutationId })
-	orb.Position = UDim2.new(0.5, 0, 0, 88)
-
-	-- The aura's name is the hero: largest text, serif, in the rarity colour.
-	local titleWidth = HERO_CARD.X - 44
-	local title = UIUtil.label({
-		Text = star.DisplayName,
-		FontFace = Ornate.Fonts.Title,
-		TextSize = fitTextSize(star.DisplayName, Enum.Font.Antique, 36, 24, titleWidth, 84),
-		TextWrapped = true,
-		TextColor3 = WHITE,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 156),
-		Size = UDim2.fromOffset(titleWidth, 84),
-		ZIndex = z + 4,
-		Parent = face,
-	})
-	create("UIGradient", { Color = ColorSequence.new(glowColor, color), Rotation = 90, Parent = title })
-	create("UIStroke", {
-		Color = O.NightDeep,
-		Thickness = 2,
-		Transparency = 0.35,
-		ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
-		Parent = title,
-	})
-
-	-- Flourish under the title: gold lines and a gem in the rarity colour.
-	local flourishY = 250
-	Ornate.line(face, {
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(0.5, -12, 0, flourishY),
-		Size = UDim2.new(0.32, 0, 0, 1),
-		ZIndex = z + 4,
-	}, true, false)
-	Ornate.line(face, {
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0.5, 12, 0, flourishY),
-		Size = UDim2.new(0.32, 0, 0, 1),
-		ZIndex = z + 4,
-	}, false, true)
-	local gem = Ornate.star(face, 18, color, 0, z + 5)
-	gem.Position = UDim2.new(0.5, 0, 0, flourishY)
-
-	local chips: Frame = create("Frame", {
-		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, 260),
-		Size = UDim2.new(1, 0, 0, 30),
-		ZIndex = z + 4,
-		Parent = face,
-	}, {
-		create("UIListLayout", {
-			FillDirection = Enum.FillDirection.Horizontal,
-			HorizontalAlignment = Enum.HorizontalAlignment.Center,
-			VerticalAlignment = Enum.VerticalAlignment.Center,
-			Padding = UDim.new(0, 6),
-			SortOrder = Enum.SortOrder.LayoutOrder,
+		UIUtil.corner(UDim.new(1, 0)),
+		create("UIGradient", {
+			Rotation = 90,
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.25, 0.35),
+				NumberSequenceKeypoint.new(0.5, 0),
+				NumberSequenceKeypoint.new(0.75, 0.35),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
 		}),
 	})
+
+	-- Inner luminous core
+	local core: Frame = create("Frame", {
+		Name = "Core",
+		BackgroundColor3 = glowColor:Lerp(WHITE, 0.65),
+		BackgroundTransparency = if intense then 0.08 else 0.28,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.36, 0.92),
+		ZIndex = z + 1,
+		Parent = holder,
+	}, {
+		UIUtil.corner(UDim.new(1, 0)),
+		create("UIGradient", {
+			Rotation = 90,
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.3, 0.2),
+				NumberSequenceKeypoint.new(0.5, 0),
+				NumberSequenceKeypoint.new(0.7, 0.2),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		}),
+	})
+
+	local info = TweenInfo.new(if intense then 0.44 else 0.36, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	UIUtil.tween(holder, info, { Size = UDim2.fromOffset(width, height) })
+	UIUtil.tween(outer, info, { BackgroundTransparency = 1 })
+	UIUtil.tween(core, info, { BackgroundTransparency = 1 }).Completed:Once(function()
+		if holder.Parent then
+			holder:Destroy()
+		end
+	end)
+end
+
+local function spawnFlipSparkles(parent: Instance, color: Color3, glowColor: Color3, mutationColor: Color3?, count: number, cardSize: Vector2, z: number)
+	local rng = Random.new()
+	local radiusX = cardSize.X * 0.72
+	local radiusY = cardSize.Y * 0.64
+	for i = 1, count do
+		local baseAngle = ((i - 1) / count) * math.pi * 2 + rng:NextNumber(-0.22, 0.22)
+		local distScale = rng:NextNumber(0.68, 1.18)
+		local endX = math.cos(baseAngle) * radiusX * distScale
+		local endY = math.sin(baseAngle) * radiusY * distScale
+		local startX = math.cos(baseAngle) * 14
+		local startY = math.sin(baseAngle) * 14
+		local size = rng:NextInteger(5, 11)
+		local tint = if mutationColor and i % 3 == 0
+			then mutationColor
+			elseif i % 3 == 1 then WHITE
+			elseif i % 3 == 2 then D.Gold
+			else glowColor:Lerp(color, 0.4)
+
+		local spark: Frame = create("Frame", {
+			Name = "Spark",
+			BackgroundColor3 = tint,
+			BackgroundTransparency = 0.05,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, startX, 0.5, startY),
+			Size = UDim2.fromOffset(size, size),
+			Rotation = 45,
+			ZIndex = z,
+			Parent = parent,
+		})
+		local duration = rng:NextNumber(0.36, 0.48)
+		local info = TweenInfo.new(duration, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		UIUtil.tween(spark, info, {
+			Position = UDim2.new(0.5, endX, 0.5, endY),
+			Size = UDim2.fromOffset(2, 2),
+			Rotation = 45 + rng:NextNumber(-90, 90),
+			BackgroundTransparency = 1,
+		}).Completed:Once(function()
+			if spark.Parent then
+				spark:Destroy()
+			end
+		end)
+	end
+end
+
+-- ============================================================================
+-- Tarot Card Back (Deep Night Blue + Double Gold Frame + Gold Constellation)
+-- ============================================================================
+
+local CONSTELLATION_NODES: { Vector2 } = {
+	Vector2.new(0, -0.26),
+	Vector2.new(0.22, -0.10),
+	Vector2.new(0.14, 0.16),
+	Vector2.new(-0.14, 0.18),
+	Vector2.new(-0.23, -0.06),
+	Vector2.new(0, 0.01),
+}
+
+local CONSTELLATION_EDGES: { { number } } = {
+	{ 1, 2 },
+	{ 2, 3 },
+	{ 3, 4 },
+	{ 4, 5 },
+	{ 5, 1 },
+	{ 1, 6 },
+	{ 2, 6 },
+	{ 3, 6 },
+	{ 4, 6 },
+	{ 5, 6 },
+}
+
+local function buildCardBack(parent: Instance, cardSize: Vector2, hero: boolean, z: number): Frame
+	local back: Frame = create("Frame", {
+		Name = "CardBack",
+		BackgroundColor3 = WHITE,
+		BackgroundTransparency = 0.02,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = z,
+		Parent = parent,
+	}, {
+		UIUtil.corner(UDim.new(0, if hero then 14 else 11)),
+		create("UIGradient", {
+			Color = ColorSequence.new(CARD_TOP, CARD_BOTTOM),
+			Rotation = 90,
+		}),
+		create("UIStroke", {
+			Name = "OuterGold",
+			Color = D.Gold,
+			Thickness = 1.5,
+			Transparency = 0.16,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
+	})
+
+	-- Inner gold hairline (inset 5 px)
+	create("Frame", {
+		Name = "InnerGold",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -10, 1, -10),
+		ZIndex = z + 1,
+		Parent = back,
+	}, {
+		UIUtil.corner(UDim.new(0, if hero then 10 else 7)),
+		create("UIStroke", {
+			Color = D.Gold,
+			Thickness = 1,
+			Transparency = 0.45,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
+	})
+
+	-- 4 corner gold diamonds (45 deg Frames, zero exotic glyphs)
+	local cornerInset = if hero then 15 else 11
+	local cornerSize = if hero then 8 else 6
+	for _, corner in { Vector2.new(0, 0), Vector2.new(1, 0), Vector2.new(0, 1), Vector2.new(1, 1) } do
+		makeDiamond(
+			back,
+			cornerSize,
+			UDim2.new(corner.X, if corner.X == 0 then cornerInset else -cornerInset, corner.Y, if corner.Y == 0 then cornerInset else -cornerInset),
+			D.Gold,
+			z + 2,
+			0.15
+		)
+	end
+
+	-- Central golden constellation emblem
+	local emblemSize = math.floor(cardSize.X * 0.68)
+	local emblem: Frame = create("Frame", {
+		Name = "Constellation",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.47),
+		Size = UDim2.fromOffset(emblemSize, emblemSize),
+		ZIndex = z + 1,
+		Parent = back,
+	})
+
+	-- Outer & inner thin astrolabe circles
+	create("Frame", {
+		Name = "AstrolabeOuter",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.92, 0.92),
+		ZIndex = z + 1,
+		Parent = emblem,
+	}, {
+		UIUtil.corner(UDim.new(1, 0)),
+		create("UIStroke", { Color = D.Gold, Thickness = 1, Transparency = 0.42 }),
+	})
+	create("Frame", {
+		Name = "AstrolabeInner",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.62, 0.62),
+		ZIndex = z + 1,
+		Parent = emblem,
+	}, {
+		UIUtil.corner(UDim.new(1, 0)),
+		create("UIStroke", { Color = D.Gold, Thickness = 1, Transparency = 0.68 }),
+	})
+
+	-- Constellation connecting lines (1px rotated frames)
+	for _, edge in CONSTELLATION_EDGES do
+		local a = CONSTELLATION_NODES[edge[1]]
+		local b = CONSTELLATION_NODES[edge[2]]
+		local ax, ay = a.X * emblemSize, a.Y * emblemSize
+		local bx, by = b.X * emblemSize, b.Y * emblemSize
+		local dx, dy = bx - ax, by - ay
+		local length = math.sqrt(dx * dx + dy * dy)
+		local midX = (ax + bx) * 0.5
+		local midY = (ay + by) * 0.5
+		local angle = math.deg(math.atan2(dy, dx))
+		create("Frame", {
+			Name = "ConstellationLine",
+			BackgroundColor3 = D.Gold,
+			BackgroundTransparency = 0.48,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, midX, 0.5, midY),
+			Size = UDim2.fromOffset(math.max(1, math.floor(length + 0.5)), 1),
+			Rotation = angle,
+			ZIndex = z + 2,
+			Parent = emblem,
+		})
+	end
+
+	-- Constellation star nodes
+	for idx, node in CONSTELLATION_NODES do
+		local px, py = node.X * emblemSize, node.Y * emblemSize
+		local nodeSize = if idx == 6 then (if hero then 9 else 7) else (if hero then 6 else 5)
+		makeDiamond(emblem, nodeSize, UDim2.new(0.5, px, 0.5, py), D.GoldLight, z + 3, 0.08)
+	end
+
+	-- Subtle "ASTREIA" imprint at bottom of card back
+	UIUtil.label({
+		Name = "BackBrand",
+		Text = "ASTREIA",
+		FontFace = DS.Fonts.Title,
+		TextSize = if hero then 15 else 11,
+		TextColor3 = D.Gold,
+		TextTransparency = 0.35,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, if hero then -18 else -12),
+		Size = UDim2.new(1, -24, 0, if hero then 20 else 16),
+		ZIndex = z + 2,
+		Parent = back,
+	})
+
+	return back
+end
+
+-- ============================================================================
+-- Tarot Card Front (Night Blue + Double Frame + Live 3D StarViewport)
+-- ============================================================================
+
+local function buildCardFront(parent: Instance, outcome: Types.GachaRollOutcome, cardSize: Vector2, hero: boolean, z: number): Frame
+	local star = Config.StarsById[outcome.starId]
+	local rarity = rarityOf(outcome)
+	local mutation = if outcome.mutationId then Config.MutationsById[outcome.mutationId] else nil
+	local order = orderOf(outcome)
+	local rarityColor = if rarity then rarity.Color else D.Gold
+	local rarityGlow = if rarity then rarity.GlowColor else D.Title
+	local isHighlight = order >= 3 or outcome.isNewAura
+
+	local outerBorderColor = if order >= 3 then rarityColor else D.Gold
+
+	local front: Frame = create("Frame", {
+		Name = "CardFront",
+		BackgroundColor3 = WHITE,
+		BackgroundTransparency = 0.02,
+		Size = UDim2.fromScale(1, 1),
+		Visible = false,
+		ZIndex = z,
+		Parent = parent,
+	}, {
+		UIUtil.corner(UDim.new(0, if hero then 14 else 11)),
+		create("UIGradient", {
+			Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, CARD_TOP:Lerp(rarityColor, if order >= 4 then 0.24 elseif order >= 3 then 0.16 else 0.08)),
+				ColorSequenceKeypoint.new(0.52, CARD_TOP:Lerp(rarityColor, 0.04)),
+				ColorSequenceKeypoint.new(1, CARD_FRONT_BOTTOM),
+			}),
+			Rotation = 90,
+		}),
+		create("UIStroke", {
+			Name = "FrontOuterStroke",
+			Color = outerBorderColor,
+			Thickness = if hero then 2 else (if isHighlight then 1.8 else 1.5),
+			Transparency = if isHighlight then 0.05 else 0.2,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
+	})
+
+	-- Inner gold/rarity hairline inset 5px
+	create("Frame", {
+		Name = "FrontInnerBorder",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -10, 1, -10),
+		ZIndex = z + 1,
+		Parent = front,
+	}, {
+		UIUtil.corner(UDim.new(0, if hero then 10 else 7)),
+		create("UIStroke", {
+			Color = if order >= 5 then D.Gold else outerBorderColor:Lerp(D.Gold, 0.55),
+			Thickness = 1,
+			Transparency = if isHighlight then 0.32 else 0.55,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
+	})
+
+	-- 4 small corner diamonds
+	local cornerInset = if hero then 14 else 10
+	local cornerSize = if hero then 7 else 5
+	local cornerTint = if order >= 4 then rarityGlow else D.Gold
+	for _, corner in { Vector2.new(0, 0), Vector2.new(1, 0), Vector2.new(0, 1), Vector2.new(1, 1) } do
+		makeDiamond(
+			front,
+			cornerSize,
+			UDim2.new(corner.X, if corner.X == 0 then cornerInset else -cornerInset, corner.Y, if corner.Y == 0 then cornerInset else -cornerInset),
+			cornerTint,
+			z + 2,
+			0.12
+		)
+	end
+
+	if not star then
+		return front
+	end
+
+	-- Top Rarity Badge
 	if rarity then
+		local pillH = if hero then 26 else 20
 		create("TextLabel", {
-			Name = "RarityPill",
-			BackgroundColor3 = color,
-			BackgroundTransparency = 0.72,
+			Name = "RarityBadge",
+			BackgroundColor3 = CARD_TOP:Lerp(rarityColor, 0.25),
+			BackgroundTransparency = 0.18,
 			AutomaticSize = Enum.AutomaticSize.X,
-			Size = UDim2.fromOffset(0, 30),
-			FontFace = Ornate.Fonts.SerifBold,
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, if hero then 13 else 9),
+			Size = UDim2.fromOffset(0, pillH),
+			FontFace = DS.Fonts.BodyBold,
 			Text = rarity.DisplayName,
-			TextColor3 = rarity.GlowColor,
-			TextSize = 16,
-			LayoutOrder = 1,
-			ZIndex = z + 5,
-			Parent = chips,
+			TextColor3 = rarityGlow,
+			TextSize = if hero then 13 else 11,
+			ZIndex = z + 6,
+			Parent = front,
 		}, {
 			UIUtil.corner(UDim.new(1, 0)),
-			UIUtil.padding(0, 16),
-			create("UIStroke", { Color = color, Thickness = 1.5, Transparency = 0.1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }),
+			UIUtil.padding(0, if hero then 14 else 9),
+			create("UIStroke", {
+				Color = rarityColor,
+				Thickness = 1.2,
+				Transparency = 0.15,
+				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			}),
 		})
 	end
-	if mutation then
-		local chip = Widgets.chip(chips, mutation.DisplayName, mutation.Color, 2, z + 5)
-		chip.Size = UDim2.fromOffset(0, 26)
-		chip.TextSize = 14
-	end
 
-	UIUtil.label({
-		Text = star.Description,
-		TextSize = 16,
-		TextColor3 = Colors.InkSoft,
-		TextWrapped = true,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextYAlignment = Enum.TextYAlignment.Top,
-		Position = UDim2.fromOffset(22, 300),
-		Size = UDim2.new(1, -44, 0, 58),
-		ZIndex = z + 4,
-		Parent = face,
-	})
-
-	-- Bottom row: duplicate refund and/or pity tag.
-	local footerRow: Frame = create("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 0, 1, -14),
-		Size = UDim2.new(1, 0, 0, 24),
-		ZIndex = z + 4,
-		Parent = face,
-	}, {
-		create("UIListLayout", {
-			FillDirection = Enum.FillDirection.Horizontal,
-			HorizontalAlignment = Enum.HorizontalAlignment.Center,
-			VerticalAlignment = Enum.VerticalAlignment.Center,
-			Padding = UDim.new(0, 6),
-			SortOrder = Enum.SortOrder.LayoutOrder,
-		}),
-	})
+	-- Pity badge straddling top border if triggered
 	if outcome.triggeredPity or outcome.triggeredHardPity then
-		Widgets.chip(footerRow, if outcome.triggeredHardPity then "Garantie légendaire" else "Garantie", Colors.Luck, 1, z + 5)
+		local pityChip = Widgets.chip(
+			front,
+			if outcome.triggeredHardPity then "Garantie légendaire" else "Garantie",
+			Colors.Luck,
+			0,
+			z + 9
+		)
+		pityChip.AnchorPoint = Vector2.new(0.5, 0.5)
+		pityChip.Position = UDim2.fromScale(0.5, 0)
+		pityChip.BackgroundColor3 = CARD_TOP
+		pityChip.BackgroundTransparency = 0.04
+		pityChip.Size = UDim2.fromOffset(0, if hero then 22 else 18)
+		pityChip.TextSize = if hero then 12 else 10
 	end
-	if not outcome.isNewAura then
-		local refund = outcome.duplicateRefundStardust
-		UIUtil.label({
-			Text = if refund > 0 then "Doublon • +" .. UIUtil.formatNumber(refund) else "Doublon",
-			FontFace = Theme.Fonts.BodyBold,
-			TextSize = 15,
-			TextColor3 = if refund > 0 then Colors.InkSoft else Colors.InkMuted,
+
+	-- Center 3D Star Model via StarViewport
+	local vpSize = if hero then 195 else 122
+	local vpY = if hero then 138 else 92
+	StarViewport.create(front, star, vpSize, {
+		mutationId = outcome.mutationId,
+		showHalo = true,
+		showSparkle = true,
+		anchor = Vector2.new(0.5, 0.5),
+		position = UDim2.new(0.5, 0, 0, vpY),
+		z = z + 3,
+	})
+
+	-- Mutation badge cleanly overlaid near the lower rim of the viewport
+	if mutation then
+		create("TextLabel", {
+			Name = "MutationBadge",
+			BackgroundColor3 = CARD_TOP:Lerp(mutation.Color, 0.22),
+			BackgroundTransparency = 0.08,
 			AutomaticSize = Enum.AutomaticSize.X,
-			Size = UDim2.fromOffset(0, 24),
-			LayoutOrder = 2,
-			ZIndex = z + 5,
-			Parent = footerRow,
-		})
-	else
-		-- "Nouvelle aura !" as a small gold ribbon across the top edge.
-		local ribbon: Frame = create("Frame", {
-			Name = "NewRibbon",
-			BackgroundColor3 = WHITE,
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0),
-			Size = UDim2.fromOffset(156, 28),
-			ZIndex = z + 8,
-			Parent = face,
+			Position = UDim2.new(0.5, 0, 0, if hero then 226 else 144),
+			Size = UDim2.fromOffset(0, if hero then 22 else 18),
+			FontFace = DS.Fonts.BodyBold,
+			Text = mutation.DisplayName,
+			TextColor3 = mutation.Color:Lerp(WHITE, 0.25),
+			TextSize = if hero then 12 else 10,
+			ZIndex = z + 7,
+			Parent = front,
+		}, {
+			UIUtil.corner(UDim.new(1, 0)),
+			UIUtil.padding(0, if hero then 10 else 8),
+			create("UIStroke", {
+				Color = mutation.Color,
+				Thickness = 1.1,
+				Transparency = 0.15,
+				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			}),
+		})
+	end
+
+	-- Star Name
+	local nameWidth = cardSize.X - (if hero then 34 else 22)
+	local nameHeight = if hero then 46 else 36
+	local nameY = if hero then 240 else 157
+	local nameSize = fitTextSize(
+		star.DisplayName,
+		Enum.Font.Merriweather,
+		if hero then 24 else 16,
+		if hero then 16 else 12,
+		nameWidth,
+		nameHeight
+	)
+	local nameLabel = UIUtil.label({
+		Name = "StarName",
+		Text = star.DisplayName,
+		FontFace = if hero then DS.Fonts.TitleBold else DS.Fonts.Title,
+		TextSize = nameSize,
+		TextWrapped = true,
+		TextColor3 = D.Title,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, nameY),
+		Size = UDim2.fromOffset(nameWidth, nameHeight),
+		ZIndex = z + 5,
+		Parent = front,
+	})
+	create("UIStroke", {
+		Color = CARD_TOP,
+		Thickness = 1.5,
+		Transparency = 0.35,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
+		Parent = nameLabel,
+	})
+
+	-- Rarity diamond + flanking fine gold lines beneath name
+	local diamondY = if hero then 294 else 199
+	local lineGap = if hero then 11 else 8
+	local lineWidth = if hero then 0.28 else 0.26
+	Ornate.line(front, {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(0.5, -lineGap, 0, diamondY),
+		Size = UDim2.new(lineWidth, 0, 0, 1),
+		ZIndex = z + 4,
+	}, true, false)
+	Ornate.line(front, {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0.5, lineGap, 0, diamondY),
+		Size = UDim2.new(lineWidth, 0, 0, 1),
+		ZIndex = z + 4,
+	}, false, true)
+	makeDiamond(front, if hero then 9 else 6, UDim2.new(0.5, 0, 0, diamondY), rarityColor, z + 5, 0)
+
+	-- Poetic description on x1 hero card
+	if hero then
+		UIUtil.label({
+			Name = "Description",
+			Text = star.Description,
+			FontFace = DS.Fonts.Body,
+			TextSize = 13,
+			TextColor3 = D.Secondary,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, 304),
+			Size = UDim2.new(1, -36, 0, 42),
+			ZIndex = z + 5,
+			Parent = front,
+		})
+	end
+
+	-- Bottom status: Champagne-gold ribbon "Nouvelle aura !" OR duplicate refund
+	if outcome.isNewAura then
+		local ribbonW = if hero then 172 else 136
+		local ribbonH = if hero then 26 else 22
+		local ribbon: Frame = create("Frame", {
+			Name = "NewAuraRibbon",
+			BackgroundColor3 = WHITE,
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 1, if hero then -14 else -11),
+			Size = UDim2.fromOffset(ribbonW, ribbonH),
+			ZIndex = z + 7,
+			Parent = front,
 		}, {
 			UIUtil.corner(UDim.new(0, 5)),
 			create("UIGradient", { Color = GOLD_RIBBON, Rotation = 90 }),
 			create("UIStroke", {
-				Color = Color3.fromRGB(255, 240, 190),
-				Thickness = 1.2,
-				Transparency = 0.2,
-				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-			}),
-		})
-		UIUtil.label({
-			Text = "Nouvelle aura !",
-			FontFace = Ornate.Fonts.SerifBold,
-			TextSize = 15,
-			TextColor3 = Color3.fromRGB(58, 36, 18),
-			TextXAlignment = Enum.TextXAlignment.Center,
-			Size = UDim2.fromScale(1, 1),
-			ZIndex = z + 9,
-			Parent = ribbon,
-		})
-		-- Folded tails peeking out under both ends.
-		for side = -1, 1, 2 do
-			create("Frame", {
-				BackgroundColor3 = O.GoldDeep,
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.new(0.5, side * 76, 0, 7),
-				Size = UDim2.fromOffset(16, 16),
-				Rotation = 45,
-				ZIndex = z + 7,
-				Parent = face,
-			})
-		end
-	end
-end
-
-local function buildFront(face: Frame, outcome: Types.GachaRollOutcome, hero: boolean)
-	if hero then
-		buildHeroFront(face, outcome)
-		return
-	end
-	local star = Config.StarsById[outcome.starId]
-	local rarity = rarityOf(outcome)
-	local mutation = outcome.mutationId and Config.MutationsById[outcome.mutationId]
-	if not star then
-		return
-	end
-	local z = 70
-	local color = if rarity then rarity.Color else Colors.Stroke
-	local glowColor = if rarity then rarity.GlowColor else Colors.Ink
-
-	-- The hero card's ornate language, simplified: gold hairline and corner stars.
-	create("Frame", {
-		Name = "InnerBorder",
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(1, -12, 1, -12),
-		ZIndex = z,
-		Parent = face,
-	}, {
-		UIUtil.corner(UDim.new(0, 9)),
-		create("UIStroke", { Color = O.GoldDeep, Thickness = 1, Transparency = 0.35 }),
-	})
-	for _, p in { Vector2.new(0, 0), Vector2.new(1, 0), Vector2.new(0, 1), Vector2.new(1, 1) } do
-		local corner = Ornate.star(face, 12, O.GoldBright, 0, z + 1)
-		corner.Position = UDim2.new(p.X, if p.X == 0 then 9 else -9, p.Y, if p.Y == 0 then 9 else -9)
-	end
-
-	local orb = Widgets.starOrb(face, star, 72, { z = z })
-	orb.Position = UDim2.new(0.5, 0, 0, 54)
-
-	local nameWidth = SMALL_CARD.X - 20
-	local name = UIUtil.label({
-		Text = star.DisplayName,
-		FontFace = Ornate.Fonts.Title,
-		TextSize = fitTextSize(star.DisplayName, Enum.Font.Antique, 24, 16, nameWidth, 52),
-		TextWrapped = true,
-		TextColor3 = WHITE,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 96),
-		Size = UDim2.fromOffset(nameWidth, 52),
-		ZIndex = z + 4,
-		Parent = face,
-	})
-	create("UIGradient", { Color = ColorSequence.new(glowColor, color), Rotation = 90, Parent = name })
-	create("UIStroke", {
-		Color = O.NightDeep,
-		Thickness = 1.5,
-		Transparency = 0.35,
-		ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
-		Parent = name,
-	})
-
-	Ornate.line(face, {
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(0.5, -9, 0, 156),
-		Size = UDim2.new(0.26, 0, 0, 1),
-		ZIndex = z + 4,
-	}, true, false)
-	Ornate.line(face, {
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0.5, 9, 0, 156),
-		Size = UDim2.new(0.26, 0, 0, 1),
-		ZIndex = z + 4,
-	}, false, true)
-	local gem = Ornate.star(face, 11, color, 0, z + 5)
-	gem.Position = UDim2.new(0.5, 0, 0, 156)
-
-	local chips: Frame = create("Frame", {
-		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, 164),
-		Size = UDim2.new(1, 0, 0, 22),
-		ZIndex = z + 4,
-		Parent = face,
-	}, {
-		create("UIListLayout", {
-			FillDirection = Enum.FillDirection.Horizontal,
-			HorizontalAlignment = Enum.HorizontalAlignment.Center,
-			VerticalAlignment = Enum.VerticalAlignment.Center,
-			Padding = UDim.new(0, 4),
-			SortOrder = Enum.SortOrder.LayoutOrder,
-		}),
-	})
-	if rarity then
-		create("TextLabel", {
-			Name = "RarityPill",
-			BackgroundColor3 = color,
-			BackgroundTransparency = 0.72,
-			AutomaticSize = Enum.AutomaticSize.X,
-			Size = UDim2.fromOffset(0, 22),
-			FontFace = Ornate.Fonts.SerifBold,
-			Text = rarity.DisplayName,
-			TextColor3 = rarity.GlowColor,
-			TextSize = 13,
-			LayoutOrder = 1,
-			ZIndex = z + 5,
-			Parent = chips,
-		}, {
-			UIUtil.corner(UDim.new(1, 0)),
-			UIUtil.padding(0, 8),
-			create("UIStroke", { Color = color, Thickness = 1.2, Transparency = 0.1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }),
-		})
-	end
-	if mutation then
-		Widgets.chip(chips, mutation.DisplayName, mutation.Color, 2, z + 5)
-	end
-
-	if outcome.isNewAura then
-		-- Small gold tag: the mini version of the hero card's ribbon.
-		local tag: Frame = create("Frame", {
-			Name = "NewTag",
-			BackgroundColor3 = WHITE,
-			AnchorPoint = Vector2.new(0.5, 1),
-			Position = UDim2.new(0.5, 0, 1, -12),
-			Size = UDim2.fromOffset(132, 22),
-			ZIndex = z + 6,
-			Parent = face,
-		}, {
-			UIUtil.corner(UDim.new(0, 4)),
-			create("UIGradient", { Color = GOLD_RIBBON, Rotation = 90 }),
-			create("UIStroke", {
-				Color = Color3.fromRGB(255, 240, 190),
+				Color = D.GoldLight,
 				Thickness = 1,
 				Transparency = 0.25,
 				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
@@ -830,213 +843,435 @@ local function buildFront(face: Frame, outcome: Types.GachaRollOutcome, hero: bo
 		})
 		UIUtil.label({
 			Text = "Nouvelle aura !",
-			FontFace = Ornate.Fonts.SerifBold,
-			TextSize = 13,
-			TextColor3 = Color3.fromRGB(58, 36, 18),
+			FontFace = DS.Fonts.BodyBold,
+			TextSize = if hero then 13 else 11,
+			TextColor3 = RIBBON_TEXT,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			Size = UDim2.fromScale(1, 1),
-			ZIndex = z + 7,
-			Parent = tag,
+			ZIndex = z + 8,
+			Parent = ribbon,
 		})
 	else
 		local refund = outcome.duplicateRefundStardust
 		UIUtil.label({
+			Name = "DuplicateLabel",
 			Text = if refund > 0 then "Doublon • +" .. UIUtil.formatNumber(refund) else "Doublon",
-			FontFace = Theme.Fonts.BodyBold,
-			TextSize = 14,
-			TextColor3 = if refund > 0 then Colors.InkSoft else Colors.InkMuted,
+			FontFace = DS.Fonts.BodyBold,
+			TextSize = if hero then 14 else 12,
+			TextColor3 = if refund > 0 then D.Secondary else D.Muted,
 			TextXAlignment = Enum.TextXAlignment.Center,
-			AnchorPoint = Vector2.new(0, 1),
-			Position = UDim2.new(0, 0, 1, -12),
-			Size = UDim2.new(1, 0, 0, 22),
-			ZIndex = z + 4,
-			Parent = face,
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 1, if hero then -14 else -12),
+			Size = UDim2.new(1, -18, 0, 20),
+			ZIndex = z + 5,
+			Parent = front,
 		})
 	end
 
-	if outcome.triggeredPity or outcome.triggeredHardPity then
-		-- Straddles the top edge, on opaque night glass so the border does not show through.
-		local tag = Widgets.chip(face, if outcome.triggeredHardPity then "Garantie légendaire" else "Garantie", Colors.Luck, 0, z + 8)
-		tag.AnchorPoint = Vector2.new(0.5, 0.5)
-		tag.Position = UDim2.fromScale(0.5, 0)
-		tag.BackgroundColor3 = O.NightDeep
-		tag.BackgroundTransparency = 0.05
-	end
-end
-
-local function makeCard(parent: Instance, outcome: Types.GachaRollOutcome, hero: boolean, position: UDim2, layoutOrder: number): Card
-	local size = if hero then HERO_CARD else SMALL_CARD
-	local rarity = rarityOf(outcome)
-	local order = orderOf(outcome)
-	local accent = if rarity then rarity.Color else Colors.Stroke
-
-	local frame: Frame = create("Frame", {
-		Name = "Card" .. layoutOrder,
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = position,
-		Size = UDim2.fromOffset(size.X, size.Y),
-		LayoutOrder = layoutOrder,
-		ZIndex = 66,
-		Parent = parent,
-	})
-	-- Inner frame is what flips (Size.X tween), so the layout cell never moves.
-	local inner: Frame = create("Frame", {
-		Name = "Inner",
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(1, 1),
-		ZIndex = 67,
-		Parent = frame,
-	}, { UIUtil.corner(UDim.new(0, if hero then 18 else 14)) })
-	local stroke: UIStroke = create("UIStroke", {
-		Color = Colors.StrokeSoft,
-		Thickness = Theme.STROKE,
-		Transparency = 0.2,
-		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-		Parent = inner,
-	})
-	local gradient: UIGradient = create("UIGradient", {
-		Color = ColorSequence.new(Color3.fromRGB(46, 34, 86), Color3.fromRGB(20, 14, 40)),
-		Rotation = 90,
-		Parent = inner,
-	})
-
-	-- Back side: a sealed constellation sigil
-	local back: Frame = create("Frame", {
-		Name = "Back",
-		BackgroundTransparency = 1,
-		Size = UDim2.fromScale(1, 1),
-		ZIndex = 68,
-		Parent = inner,
-	})
-	local sigil = Widgets.sparkle(back, 0.35, Colors.StrokeSoft, 69)
-	sigil.SizeConstraint = Enum.SizeConstraint.RelativeXX
-	create("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(0.62, 0.62),
-		SizeConstraint = Enum.SizeConstraint.RelativeXX,
-		ZIndex = 69,
-		Parent = back,
-	}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = Colors.StrokeSoft, Thickness = Theme.STROKE, Transparency = 0.4 }) })
-
-	local front: Frame = create("Frame", {
-		Name = "Front",
-		BackgroundTransparency = 1,
-		Size = UDim2.fromScale(1, 1),
-		Visible = false,
-		ZIndex = 68,
-		Parent = inner,
-	})
-	buildFront(front, outcome, hero)
-
-	local card: Card = { frame = frame, flipped = false, order = order, flip = function() end }
-
-	card.flip = function(instant: boolean?)
-		if card.flipped then
-			return
-		end
-		card.flipped = true
-		local function showFront()
-			back.Visible = false
-			front.Visible = true
-			stroke.Color = accent
-			stroke.Transparency = 0
-			-- Ornate night glass, tinted by the rarity at the top.
-			stroke.Thickness = if hero then 2.5 else 2
-			inner.BackgroundTransparency = 0.04
-			gradient.Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, O.NightSoft:Lerp(accent, 0.3)),
-				ColorSequenceKeypoint.new(0.55, O.Night:Lerp(accent, 0.06)),
-				ColorSequenceKeypoint.new(1, O.NightDeep),
-			})
-		end
-		if instant then
-			showFront()
-			return
-		end
-		Audio.PlayUI("GachaCardFlip", 0.9 + order * 0.08)
-		local half = TweenService:Create(inner, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-			Size = UDim2.fromScale(0, 1),
-		})
-		half:Play()
-		half.Completed:Wait()
-		showFront()
-		TweenService:Create(inner, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-			Size = UDim2.fromScale(1, 1),
-		}):Play()
-	end
-
-	return card
-end
-
--- Reward staging behind the hero card: smooth rarity glow, thin slow light
--- streaks (Rare and above only), drifting sparkles (some in the mutation colour).
-local function decorateHero(holder: Frame, outcome: Types.GachaRollOutcome, spin: (GuiObject, number) -> (), reduced: boolean): Frame
-	local rarity = rarityOf(outcome)
-	-- The rarity alone decides the rays: a mutation only adds a coloured accent.
-	local tier = if rarity then rarity.Order else 1
-	local mutation = outcome.mutationId and Config.MutationsById[outcome.mutationId]
-	local color = if rarity then rarity.Color else Colors.Stroke
-	local glowColor = if rarity then rarity.GlowColor else Colors.Ink
-
-	local aura: Frame = create("Frame", {
-		Name = "Aura",
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(1, 1),
-		ZIndex = 61,
-		Parent = holder,
-	})
-	local auraScale: UIScale = create("UIScale", { Scale = 0.5, Parent = aura })
-	UIUtil.tween(auraScale, TweenInfo.new(0.7, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Scale = 1 })
-
-	if tier >= 3 then
-		local big = tier >= 5
-		local rays = makeStreaks(aura, color, if big then 12 elseif tier == 4 then 9 else 7, 360, if big then 680 else 560, if big then 0.4 else 0.55, 61)
-		spin(rays, if big then 4 else 3)
-	end
-	softGlow(aura, color, 680, 22, if tier >= 3 then 0.012 else 0.006, if tier >= 3 then 0.04 else 0.02, 62)
-
-	local rng = Random.new()
-	for i = 1, (if tier >= 3 then 16 else 10) do
-		local x, y = 0, 0
-		repeat
-			x = rng:NextNumber(-270, 270)
-			y = rng:NextNumber(-260, 260)
-		until math.abs(x) > 175 or math.abs(y) > 225
-		local size = rng:NextInteger(8, 18)
-		local tint = if mutation and i % 2 == 0 then mutation.Color elseif i % 3 == 0 then O.GoldBright else glowColor
-		local sparkle = Ornate.star(aura, size, tint, rng:NextNumber(0, 45), 63)
-		sparkle.Position = UDim2.new(0.5, x, 0.5, y)
-		if not reduced then
-			local period = rng:NextNumber(2.4, 4)
-			UIUtil.tween(sparkle, TweenInfo.new(period, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true, rng:NextNumber(0, 1.5)), {
-				Position = UDim2.new(0.5, x + rng:NextNumber(-10, 10), 0.5, y - rng:NextNumber(14, 28)),
-				Rotation = sparkle.Rotation + 40,
-			})
-			UIUtil.tween(sparkle, TweenInfo.new(period * 0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
-				Size = UDim2.fromOffset(size * 0.35, size * 0.35),
-			})
-		end
-	end
-	return aura
+	return front
 end
 
 -- ============================================================================
--- Sequence
+-- Tarot Card Controller
+-- ============================================================================
+
+type TarotCard = {
+	root: Frame,
+	motionHolder: Frame,
+	cardScale: UIScale,
+	outcome: Types.GachaRollOutcome,
+	order: number,
+	isSpecial: boolean,
+	isFlipped: () -> boolean,
+	isFlippingOrFlipped: () -> boolean,
+	enter: (delaySec: number) -> (),
+	flip: (instant: boolean?, silent: boolean?) -> (),
+}
+
+local function makeTarotCard(
+	parent: Instance,
+	outcome: Types.GachaRollOutcome,
+	hero: boolean,
+	layoutOrder: number,
+	reduced: boolean,
+	addBreather: (GuiObject, number) -> (),
+	onFlippedCallback: () -> ()
+): TarotCard
+	local cardSize = if hero then HERO_CARD else TAROT_CARD
+	local rarity = rarityOf(outcome)
+	local mutation = if outcome.mutationId then Config.MutationsById[outcome.mutationId] else nil
+	local order = orderOf(outcome)
+	local rarityColor = if rarity then rarity.Color else D.Gold
+	local rarityGlow = if rarity then rarity.GlowColor else D.GoldLight
+	local isSpecial = order >= 3 or outcome.isNewAura
+	local baseZ = 68
+
+	-- Layout cell root (never moves inside UIGridLayout)
+	local root: Frame = create("Frame", {
+		Name = "TarotCard" .. layoutOrder,
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(cardSize.X, cardSize.Y),
+		LayoutOrder = layoutOrder,
+		ZIndex = baseZ,
+		Parent = parent,
+	})
+
+	-- Layer behind the card: suspense pulse, Aurora Beam, continuous halo, sparkles
+	local behindLayer: Frame = create("Frame", {
+		Name = "BehindFX",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = baseZ - 2,
+		Parent = root,
+	})
+
+	-- Persistent subtle breathing halo for Rare+ / New Aura (revealed after flip)
+	local persistentHalo: Frame? = nil
+	if isSpecial then
+		local haloColor = if order >= 3 then rarityColor else D.Gold
+		local halo: Frame = create("Frame", {
+			Name = "RarityHalo",
+			BackgroundColor3 = haloColor,
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.new(1, if hero then 34 else 22, 1, if hero then 34 else 22),
+			Visible = false,
+			ZIndex = baseZ - 3,
+			Parent = behindLayer,
+		}, {
+			UIUtil.corner(UDim.new(0, if hero then 22 else 16)),
+			create("UIStroke", {
+				Color = haloColor,
+				Thickness = if order >= 5 then 3 else 2,
+				Transparency = 0.38,
+			}),
+		})
+		persistentHalo = halo
+	end
+
+	-- MotionHolder: slide-up entry, suspense micro-jitter, and zoom UIScale
+	local motionHolder: Frame = create("Frame", {
+		Name = "MotionHolder",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.5, 36),
+		Size = UDim2.fromScale(1, 1),
+		Visible = false,
+		ZIndex = baseZ,
+		Parent = root,
+	})
+	local cardScale: UIScale = create("UIScale", { Scale = 0.86, Parent = motionHolder })
+
+	-- FlipHolder: scales X from 1 -> 0.02 -> 1 for 3D flip illusion
+	local flipHolder: Frame = create("Frame", {
+		Name = "FlipHolder",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = baseZ,
+		Parent = motionHolder,
+	})
+
+	local cardBack = buildCardBack(flipHolder, cardSize, hero, baseZ + 1)
+	local cardFront = buildCardFront(flipHolder, outcome, cardSize, hero, baseZ + 1)
+
+	-- Click catcher over face-down card for immediate manual flip + gentle hover lift
+	local hitButton: TextButton = create("TextButton", {
+		Name = "ClickFlip",
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = baseZ + 12,
+		Parent = flipHolder,
+	})
+
+	local state = "idle" -- "idle" | "flipping" | "flipped"
+	local frontShown = false
+	local activeTweens: { Tween } = {}
+	local hovering = false
+	local restingScale = 1
+
+	local function cancelActiveTweens()
+		for _, tw in activeTweens do
+			tw:Cancel()
+		end
+		table.clear(activeTweens)
+	end
+
+	local function trackTween(inst: Instance, info: TweenInfo, goals: { [string]: any }): Tween
+		local tw = TweenService:Create(inst, info, goals)
+		table.insert(activeTweens, tw)
+		tw:Play()
+		return tw
+	end
+
+	local function activatePersistentHalo()
+		if persistentHalo and not persistentHalo.Visible then
+			persistentHalo.Visible = true
+			local targetTrans = if order >= 5 then 0.72 elseif order >= 4 then 0.78 else 0.84
+			UIUtil.tween(persistentHalo, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				BackgroundTransparency = targetTrans,
+			})
+			addBreather(persistentHalo, 1.8 + order * 0.25)
+		end
+	end
+
+	local function playFlipAudio()
+		Audio.PlayUI("GachaCardFlip", 0.92 + order * 0.07)
+		if order >= 5 then
+			Audio.PlayUI("GachaLegendary", if order >= 6 then 0.94 else 1)
+		elseif order == 4 then
+			Audio.PlayUI("GachaRare", 1)
+		elseif order == 3 then
+			Audio.PlayUI("CatchHit", 1.15)
+		elseif outcome.isNewAura then
+			Audio.PlayUI("Gain", 1.05)
+		end
+	end
+
+	local function swapToFront(withEffects: boolean, silent: boolean?)
+		if frontShown then
+			return
+		end
+		frontShown = true
+		cardBack.Visible = false
+		cardFront.Visible = true
+		hitButton.Visible = false
+		restingScale = if isSpecial and not hero then 1.02 else 1
+		activatePersistentHalo()
+
+		if withEffects then
+			if not silent then
+				playFlipAudio()
+			end
+			local sparkCount = if order >= 5 then 12 elseif isSpecial then 9 else 6
+			local beamColor = if order >= 3 then rarityColor else D.Gold
+			local beamGlow = if order >= 3 then rarityGlow else D.GoldLight
+			spawnAuroraBeam(behindLayer, beamColor, beamGlow, cardSize, isSpecial, baseZ - 1)
+			spawnFlipSparkles(
+				behindLayer,
+				beamColor,
+				beamGlow,
+				if mutation then mutation.Color else nil,
+				sparkCount,
+				cardSize,
+				baseZ + 14
+			)
+		end
+	end
+
+	local function finishInstant(silent: boolean?)
+		if state == "flipped" then
+			return
+		end
+		cancelActiveTweens()
+		state = "flipped"
+		motionHolder.Visible = true
+		motionHolder.Position = UDim2.fromScale(0.5, 0.5)
+		motionHolder.Rotation = 0
+		flipHolder.Size = UDim2.fromScale(1, 1)
+		swapToFront(true, silent)
+		cardScale.Scale = restingScale
+		onFlippedCallback()
+	end
+
+	local function flip(instant: boolean?, silent: boolean?)
+		if instant then
+			finishInstant(silent)
+			return
+		end
+		if state ~= "idle" then
+			return
+		end
+		state = "flipping"
+		motionHolder.Visible = true
+		motionHolder.Position = UDim2.fromScale(0.5, 0.5)
+
+		task.spawn(function()
+			-- 1. Suspense pulse & micro-jitter on Rare+ or New Aura
+			if isSpecial and not reduced then
+				local suspenseHalo: Frame = create("Frame", {
+					Name = "SuspenseHalo",
+					BackgroundColor3 = if order >= 3 then rarityColor else D.Gold,
+					BackgroundTransparency = 0.85,
+					BorderSizePixel = 0,
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromScale(0.5, 0.5),
+					Size = UDim2.new(1, 8, 1, 8),
+					ZIndex = baseZ - 1,
+					Parent = behindLayer,
+				}, { UIUtil.corner(UDim.new(0, if hero then 20 else 15)) })
+				UIUtil.tween(suspenseHalo, TweenInfo.new(SUSPENSE_DURATION, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+					Size = UDim2.new(1, if hero then 48 else 32, 1, if hero then 48 else 32),
+					BackgroundTransparency = 0.45,
+				})
+				Audio.PlayUI("CatchHit", 0.82 + order * 0.08)
+
+				local rng = Random.new()
+				local startClock = os.clock()
+				while os.clock() - startClock < SUSPENSE_DURATION do
+					if state ~= "flipping" or aborted or not root.Parent then
+						if suspenseHalo.Parent then
+							suspenseHalo:Destroy()
+						end
+						return
+					end
+					motionHolder.Position = UDim2.new(0.5, rng:NextNumber(-2.2, 2.2), 0.5, rng:NextNumber(-2.2, 2.2))
+					motionHolder.Rotation = rng:NextNumber(-1.8, 1.8)
+					RunService.RenderStepped:Wait()
+				end
+				motionHolder.Position = UDim2.fromScale(0.5, 0.5)
+				motionHolder.Rotation = 0
+				if suspenseHalo.Parent then
+					UIUtil.tween(suspenseHalo, TweenInfo.new(0.18), { BackgroundTransparency = 1 }).Completed:Once(function()
+						if suspenseHalo.Parent then
+							suspenseHalo:Destroy()
+						end
+					end)
+				end
+			end
+
+			if state ~= "flipping" or aborted or not root.Parent then
+				return
+			end
+
+			-- 2. Phase 1: fold width 1 -> 0.02 in 0.14s (Quad.In)
+			local foldTween = trackTween(
+				flipHolder,
+				TweenInfo.new(FLIP_FOLD_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ Size = UDim2.fromScale(0.02, 1) }
+			)
+			foldTween.Completed:Wait()
+
+			if state ~= "flipping" or aborted or not root.Parent then
+				return
+			end
+
+			-- 3. Midpoint swap + Aurora Beam + UI Sparkles + Audio
+			swapToFront(true)
+
+			-- 4. Phase 2: unfold 0.02 -> 1.06x1.03 -> 1x1 + scale bump
+			local peakScale = if isSpecial then 1.08 else 1.05
+			trackTween(
+				cardScale,
+				TweenInfo.new(FLIP_UNFOLD_PEAK_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Scale = peakScale }
+			)
+			local unfoldPeak = trackTween(
+				flipHolder,
+				TweenInfo.new(FLIP_UNFOLD_PEAK_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Size = UDim2.fromScale(1.06, 1.03) }
+			)
+			unfoldPeak.Completed:Wait()
+
+			if state ~= "flipping" or aborted or not root.Parent then
+				return
+			end
+
+			local settleInfo = TweenInfo.new(FLIP_UNFOLD_SETTLE_TIME, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+			trackTween(flipHolder, settleInfo, { Size = UDim2.fromScale(1, 1) })
+			local scaleSettle = trackTween(cardScale, settleInfo, { Scale = restingScale })
+			scaleSettle.Completed:Wait()
+
+			if state == "flipping" then
+				state = "flipped"
+				onFlippedCallback()
+			end
+		end)
+	end
+
+	-- Manual click on face-down card flips immediately!
+	hitButton.MouseEnter:Connect(function()
+		hovering = true
+		if state == "idle" then
+			UIUtil.tween(cardScale, Theme.Motion.Fast, { Scale = 1.04 })
+			Audio.PlayUI("Hover")
+		end
+	end)
+	hitButton.MouseLeave:Connect(function()
+		hovering = false
+		if state == "idle" then
+			UIUtil.tween(cardScale, Theme.Motion.Fast, { Scale = 1 })
+		end
+	end)
+	hitButton.Activated:Connect(function()
+		if state == "idle" then
+			flip(false)
+		end
+	end)
+
+	-- Gentle hover scale after flip for card inspection
+	cardFront.MouseEnter:Connect(function()
+		hovering = true
+		if state == "flipped" then
+			UIUtil.tween(cardScale, Theme.Motion.Fast, { Scale = restingScale * 1.03 })
+		end
+	end)
+	cardFront.MouseLeave:Connect(function()
+		hovering = false
+		if state == "flipped" then
+			UIUtil.tween(cardScale, Theme.Motion.Fast, { Scale = restingScale })
+		end
+	end)
+
+	local function enter(delaySec: number)
+		local function runEntry()
+			if aborted or not root.Parent then
+				return
+			end
+			motionHolder.Visible = true
+			if reduced then
+				motionHolder.Position = UDim2.fromScale(0.5, 0.5)
+				cardScale.Scale = if hovering then 1.04 else 1
+				return
+			end
+			motionHolder.Position = UDim2.new(0.5, 0, 0.5, 36)
+			cardScale.Scale = 0.84
+			local info = TweenInfo.new(ENTRY_DURATION, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+			UIUtil.tween(motionHolder, info, { Position = UDim2.fromScale(0.5, 0.5) })
+			UIUtil.tween(cardScale, info, { Scale = if hovering then 1.04 else 1 })
+		end
+		if delaySec <= 0 then
+			runEntry()
+		else
+			task.delay(delaySec, runEntry)
+		end
+	end
+
+	return {
+		root = root,
+		motionHolder = motionHolder,
+		cardScale = cardScale,
+		outcome = outcome,
+		order = order,
+		isSpecial = isSpecial,
+		isFlipped = function()
+			return state == "flipped"
+		end,
+		isFlippingOrFlipped = function()
+			return state ~= "idle"
+		end,
+		enter = enter,
+		flip = flip,
+	}
+end
+
+-- ============================================================================
+-- Main Reveal Sequence
 -- ============================================================================
 
 export type PlayOptions = {
-	-- Closes by itself after this many seconds (auto-wish mode).
 	autoContinue: number?,
 }
 
--- A second play() while a sequence runs is ignored (it would stack a second one).
 local playing = false
 
 function GachaReveal.play(data: Types.GachaRollData, options: PlayOptions?)
@@ -1047,11 +1282,12 @@ function GachaReveal.play(data: Types.GachaRollData, options: PlayOptions?)
 	playing = true
 
 	UIBus.CloseAllPanels:Fire()
-	UIBus.SetFocus("Gacha", true)
+	UIBus.SetFocus(FOCUS_OWNER, true)
+
 	local playerGui = localPlayer:WaitForChild("PlayerGui")
 	playerGui:SetAttribute(LABELS_HIDDEN_ATTRIBUTE, true)
 	playerGui:SetAttribute(REVEAL_ATTRIBUTE, true)
-	-- Focus mode only dims the Stardust counter and weather card: hide the whole HUD.
+
 	local hud = playerGui:FindFirstChild("AstreiaHUD") :: ScreenGui?
 	local hudEnabled = if hud then hud.Enabled else false
 	if hud then
@@ -1063,86 +1299,70 @@ function GachaReveal.play(data: Types.GachaRollData, options: PlayOptions?)
 	local reduced = Settings.reducedMotion()
 	local multi = #results > 1
 
-	local bestOrder, bestIndex = 0, 1
-	local extraPlungers = 0
-	for i, outcome in results do
-		local order = orderOf(outcome)
-		if order >= 4 then
-			extraPlungers += 1
+	local bestOrder = 1
+	local newAuraCount = 0
+	for _, outcome in results do
+		local o = orderOf(outcome)
+		if o > bestOrder then
+			bestOrder = o
 		end
-		if order > bestOrder then
-			bestOrder = order
-			bestIndex = i
+		if outcome.isNewAura then
+			newAuraCount += 1
 		end
 	end
-	if bestOrder >= 4 then
-		extraPlungers -= 1
-	end
-	local bestRarity = Config.Rarities[bestOrder]
-	-- First Legendary / Mythic: no skipping before its colour shows.
-	local guardedSkip = bestOrder >= 5 and results[bestIndex].isNewAura
+	local bestRarity = Config.Rarities[math.clamp(bestOrder, 1, #Config.Rarities)]
 
-	-- Auto mode: the whole charge fits in AUTO_CHARGE_MAX seconds.
-	local chargeLength = FIRST_TIER_DELAY + FINAL_BEAT[bestOrder] + PLUNGE_TIME + extraPlungers * PLUNGE_STAGGER
-	for tier = 2, bestOrder do
-		chargeLength += stepTime(tier)
-	end
-	local tScale = if autoContinue then math.min(1, AUTO_CHARGE_MAX / chargeLength) else 1
-
-	-- Root GUI ------------------------------------------------------------------
-	local gui = create("ScreenGui", {
+	-- Root GUI (DisplayOrder = 45, above standard modals 35..38)
+	local gui: ScreenGui = create("ScreenGui", {
 		Name = "AstreiaGachaReveal",
 		ResetOnSpawn = false,
 		IgnoreGuiInset = true,
-		DisplayOrder = 40,
+		DisplayOrder = DISPLAY_ORDER,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Parent = playerGui,
 	})
+
+	-- Full-screen night-blue veil (#080D1C -> BackgroundTransparency 0.25)
 	local backdrop: Frame = create("Frame", {
 		Name = "Backdrop",
-		BackgroundColor3 = Color3.fromRGB(6, 4, 16),
+		BackgroundColor3 = VEIL_BG,
 		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
 		Size = UDim2.fromScale(1, 1),
 		ZIndex = 60,
 		Parent = gui,
 	})
-	local canvas: Frame = create("Frame", { Name = "Canvas", BackgroundTransparency = 1, ZIndex = 61, Parent = gui })
+
+	-- Subtle twilight aurora ambience along top & bottom edges
+	local auroraTop: Frame = create("Frame", {
+		Name = "AuroraTop",
+		BackgroundColor3 = WHITE,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0.34, 0),
+		ZIndex = 60,
+		Parent = backdrop,
+	}, {
+		create("UIGradient", {
+			Color = ColorSequence.new(AURORA_TEAL, AURORA_VIOLET),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.78),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+			Rotation = 90,
+		}),
+	})
+
+	local canvas: Frame = create("Frame", {
+		Name = "Canvas",
+		BackgroundTransparency = 1,
+		ZIndex = 62,
+		Parent = gui,
+	})
 	local canvasScale = UIUtil.attachAutoScale(canvas)
-	-- Everything 3D lives here and is destroyed at the end.
 	local folder: Folder = create("Folder", { Name = "AstreiaGachaReveal3D", Parent = Workspace })
 
-	-- A bright pulse centred on the card (or on `at`) that swells and fades out:
-	-- a soft radial bloom, never a flat full-screen wash.
-	local function doFlash(color: Color3, strength: number, duration: number?, at: GuiObject?)
-		if reduced then
-			strength *= 0.3
-		end
-		local position = UDim2.fromScale(0.5, 0.46)
-		if at then
-			local centre = (at.AbsolutePosition + at.AbsoluteSize / 2 - canvas.AbsolutePosition) / canvasScale.Scale
-			position = UDim2.fromOffset(centre.X, centre.Y)
-		end
-		local bloom: CanvasGroup = create("CanvasGroup", {
-			Name = "Flash",
-			BackgroundTransparency = 1,
-			GroupTransparency = 1 - strength,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = position,
-			Size = UDim2.fromOffset(760, 760),
-			ZIndex = 95,
-			Parent = canvas,
-		})
-		softGlow(bloom, color, 760, 22, 0.03, 0.16, 96, WHITE)
-		local bloomScale: UIScale = create("UIScale", { Scale = 0.35, Parent = bloom })
-		local info = TweenInfo.new(duration or 0.8, Enum.EasingStyle.Quad)
-		UIUtil.tween(bloomScale, info, { Scale = 1.25 })
-		UIUtil.tween(bloom, info, { GroupTransparency = 1 }).Completed:Once(function()
-			bloom:Destroy()
-		end)
-	end
-
-	-- Camera ------------------------------------------------------------------
-	-- Reduced motion: leave the camera alone.
+	-- Camera handling (gentle sky tilt for the quick comet intro)
 	local viewCamera = Workspace.CurrentCamera
 	local camera = if reduced then nil else viewCamera
 	local savedType = if camera then camera.CameraType else Enum.CameraType.Custom
@@ -1157,49 +1377,121 @@ function GachaReveal.play(data: Types.GachaRollData, options: PlayOptions?)
 			cameraTween = UIUtil.tween(camera, info, goals)
 		end
 	end
-	local viewCFrame = viewCamera.CFrame
-	local fov = viewCamera.FieldOfView
-	if camera then
-		camera.CameraType = Enum.CameraType.Scriptable
-		local look = savedCFrame.LookVector
-		local flat = Vector3.new(look.X, 0, look.Z)
-		if flat.Magnitude < 1e-3 then
-			flat = Vector3.new(0, 0, -1)
-		end
-		viewCFrame = CFrame.lookAt(savedCFrame.Position, savedCFrame.Position + flat.Unit)
-			* CFrame.Angles(math.rad(CAMERA_TILT_DEGREES), 0, 0)
-		fov = savedFov - 6 - bestOrder
-		tweenCamera(TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
-			CFrame = viewCFrame,
-			FieldOfView = fov,
+
+	-- Radial bloom flash helper
+	local function doBloomFlash(color: Color3, strength: number, duration: number)
+		local effective = if reduced then strength * 0.35 else strength
+		local bloom: Frame = create("Frame", {
+			Name = "BloomFlash",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.48),
+			Size = UDim2.fromOffset(780, 780),
+			ZIndex = 94,
+			Parent = canvas,
 		})
+		softGlow(bloom, color, 780, 16, 0.02 * effective, 0.16 * effective, 95, WHITE)
+		local bloomScale: UIScale = create("UIScale", { Scale = 0.25, Parent = bloom })
+		local info = TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		UIUtil.tween(bloomScale, info, { Scale = 1.35 })
+		for _, child in bloom:GetDescendants() do
+			if child:IsA("Frame") and child.BackgroundTransparency < 1 then
+				UIUtil.tween(child, info, { BackgroundTransparency = 1 })
+			end
+		end
+		task.delay(duration + 0.05, function()
+			if bloom.Parent then
+				bloom:Destroy()
+			end
+		end)
 	end
 
-	-- Input and interruptions -------------------------------------------------
-	local connections: { any } = {}
-	local phase = "intro" -- intro | charge | cards | result | closing
-	local chargeSkip = { skip = false }
-	local cardSkip = { skip = false }
-	local canSkip = false
-	local done = false
-	local function press()
-		if phase == "charge" then
-			if canSkip then
-				chargeSkip.skip = true
-			end
-		elseif phase == "cards" then
-			cardSkip.skip = true
+	-- Shared RenderStepped loop for subtle breathing halos & spinning rings
+	local connections: { RBXScriptConnection } = {}
+	local spinners: { GuiObject } = {}
+	local spinSpeeds: { number } = {}
+	local breathers: { GuiObject } = {}
+	local breathSpeeds: { number } = {}
+	local breathBaseSizes: { UDim2 } = {}
+
+	local function addSpinner(obj: GuiObject, speed: number)
+		if not reduced then
+			table.insert(spinners, obj)
+			table.insert(spinSpeeds, speed)
 		end
 	end
-	local skipButton: TextButton = create("TextButton", {
-		Name = "Skip",
+
+	local function addBreather(obj: GuiObject, speed: number)
+		if not reduced then
+			table.insert(breathers, obj)
+			table.insert(breathSpeeds, speed)
+			table.insert(breathBaseSizes, obj.Size)
+		end
+	end
+
+	table.insert(
+		connections,
+		RunService.RenderStepped:Connect(function(dt)
+			local t = os.clock()
+			for i, item in spinners do
+				if item.Parent then
+					item.Rotation = (item.Rotation + dt * spinSpeeds[i]) % 360
+				end
+			end
+			for i, halo in breathers do
+				if halo.Parent and halo.Visible then
+					local base = breathBaseSizes[i]
+					local pulse = math.sin(t * breathSpeeds[i] + i) * 4
+					halo.Size = UDim2.new(base.X.Scale, base.X.Offset + pulse, base.Y.Scale, base.Y.Offset + pulse)
+				end
+			end
+		end)
+	)
+
+	-- Phase & skip/reveal controls
+	local phase = "intro" -- "intro" | "cards" | "result" | "closing"
+	local introSkip = { skip = false }
+	local revealAllSkip = { skip = false }
+	local done = false
+	local cards: { TarotCard } = {}
+	local triggerRevealAll: () -> () = function() end
+
+	-- Top-right secondary button: "Tout passer" during intro -> "Tout révéler" during cards -> hidden once all revealed
+	local actionButton = Ornate.secondaryButton({
+		text = "Tout passer",
+		size = Vector2.new(152, 38),
+		anchor = Vector2.new(1, 0),
+		position = UDim2.new(1, -24, 0, 20),
+		textSize = 15,
+		parent = canvas,
+		z = 92,
+	})
+	UIUtil.bindButton(actionButton, function()
+		if phase == "intro" then
+			introSkip.skip = true
+		elseif phase == "cards" then
+			triggerRevealAll()
+		end
+	end)
+
+	-- Full-screen background tap during intro to skip cleanly
+	local introClickSkip: TextButton = create("TextButton", {
+		Name = "IntroSkipCatch",
 		BackgroundTransparency = 1,
 		Text = "",
 		Size = UDim2.fromScale(1, 1),
 		ZIndex = 65,
 		Parent = canvas,
 	})
-	table.insert(connections, skipButton.Activated:Connect(press))
+	table.insert(
+		connections,
+		introClickSkip.Activated:Connect(function()
+			if phase == "intro" then
+				introSkip.skip = true
+			end
+		end)
+	)
+
 	table.insert(
 		connections,
 		UserInputService.InputBegan:Connect(function(input, processed)
@@ -1211,18 +1503,20 @@ function GachaReveal.play(data: Types.GachaRollData, options: PlayOptions?)
 				or input.KeyCode == Enum.KeyCode.Return
 				or input.KeyCode == Enum.KeyCode.ButtonA
 			then
-				if phase == "result" then
+				if phase == "intro" then
+					introSkip.skip = true
+				elseif phase == "cards" then
+					triggerRevealAll()
+				elseif phase == "result" then
 					done = true
-				else
-					press()
 				end
 			end
 		end)
 	)
+
 	local function abort()
 		aborted = true
 	end
-	-- Respawn, or another full-screen moment / panel taking the screen.
 	table.insert(connections, localPlayer.CharacterAdded:Connect(abort))
 	table.insert(connections, UIBus.CloseAllPanels:Connect(abort))
 	table.insert(
@@ -1234,518 +1528,478 @@ function GachaReveal.play(data: Types.GachaRollData, options: PlayOptions?)
 		end)
 	)
 
-	-- One loop turns every ray set and the ring star; no allocation per frame.
-	local spinners: { GuiObject } = {}
-	local spinSpeeds: { number } = {}
-	local function spin(item: GuiObject, speed: number)
-		if not reduced then
-			table.insert(spinners, item)
-			table.insert(spinSpeeds, speed)
-		end
-	end
-	table.insert(
-		connections,
-		RunService.RenderStepped:Connect(function(dt)
-			for i, item in spinners do
-				item.Rotation = (item.Rotation + dt * spinSpeeds[i]) % 360
-			end
-		end)
-	)
-
 	local function cleanup()
-		for _, connection in connections do
-			connection:Disconnect()
+		for _, conn in connections do
+			conn:Disconnect()
 		end
 		table.clear(connections)
+		table.clear(spinners)
+		table.clear(spinSpeeds)
+		table.clear(breathers)
+		table.clear(breathSpeeds)
+		table.clear(breathBaseSizes)
 		if cameraTween then
 			cameraTween:Cancel()
+			cameraTween = nil
 		end
 		if camera then
 			camera.CFrame = savedCFrame
 			camera.FieldOfView = savedFov
 			camera.CameraType = if savedType == Enum.CameraType.Scriptable then Enum.CameraType.Custom else savedType
 		end
-		folder:Destroy()
-		gui:Destroy()
+		if folder.Parent then
+			folder:Destroy()
+		end
+		if gui.Parent then
+			gui:Destroy()
+		end
 		if hud then
 			hud.Enabled = hudEnabled
 		end
+		UIBus.SetModalBlur(BLUR_OWNER, false)
 		playerGui:SetAttribute(LABELS_HIDDEN_ATTRIBUTE, false)
 		playerGui:SetAttribute(REVEAL_ATTRIBUTE, false)
-		UIBus.SetFocus("Gacha", false)
+		UIBus.SetFocus(FOCUS_OWNER, false)
 		aborted = false
 		playing = false
 	end
 
 	local function run()
-		Audio.Duck(30, 0.7)
+		Audio.Duck(24, 0.65)
 		Audio.PlayUI("GachaRoll")
-		-- Darken only a little: the sky must stay visible during the charge.
-		UIUtil.tween(backdrop, TweenInfo.new(0.8), { BackgroundTransparency = 0.65 })
 
-		-- Small 2D ring in the centre, pulsing at each tier.
-		local ringHolder: Frame = create("Frame", {
-			Name = "Ring",
-			BackgroundTransparency = 1,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.46),
-			Size = UDim2.fromOffset(RING_SIZE, RING_SIZE),
-			Visible = false,
-			ZIndex = 62,
-			Parent = canvas,
-		})
-		local ring: Frame = create("Frame", {
-			BackgroundTransparency = 1,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromScale(1, 1),
-			ZIndex = 63,
-			Parent = ringHolder,
-		}, { UIUtil.corner(UDim.new(1, 0)) })
-		local ringStroke: UIStroke = create("UIStroke", { Color = WHITE, Thickness = 3, Transparency = 1, Parent = ring })
-		create("Frame", {
-			BackgroundTransparency = 1,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromScale(0.7, 0.7),
-			ZIndex = 63,
-			Parent = ringHolder,
-		}, { UIUtil.corner(UDim.new(1, 0)), create("UIStroke", { Color = O.Gold, Thickness = 1.5, Transparency = 0.45 }) })
-		local ringStar = Ornate.star(ringHolder, 26, WHITE, 0, 64)
-		ringStar.Position = UDim2.fromScale(0.5, 0.5)
-		spin(ringStar, 40)
-		local ringPaint = paintableFrames(ringStar)
+		-- ====================================================================
+		-- Phase 1: Crisp, fast twilight comet dive (< 0.8s Common, ~1.2-1.6s Epic+)
+		-- ====================================================================
+		local viewCFrame = if viewCamera then viewCamera.CFrame else CFrame.identity
+		local fov = if viewCamera then viewCamera.FieldOfView else 70
 
-		local function pulseRing(color: Color3, duration: number)
-			ringHolder.Visible = true
-			ringStroke.Color = color
-			ringStroke.Transparency = 0
-			ring.Size = UDim2.fromScale(1, 1)
-			UIUtil.tween(ring, TweenInfo.new(duration, Enum.EasingStyle.Quad), { Size = UDim2.fromScale(2.4, 2.4) })
-			UIUtil.tween(ringStroke, TweenInfo.new(duration, Enum.EasingStyle.Quad), { Transparency = 1 })
-			for _, frame in ringPaint do
-				frame.BackgroundColor3 = color
-			end
-		end
-
-		pause(0.5)
-		phase = "charge"
-		canSkip = not guardedSkip
-
-		-- Sky layout: a plane 150 studs ahead of the (tilted) camera.
-		local rotation = viewCFrame.Rotation
-		local right, up, look = viewCFrame.RightVector, viewCFrame.UpVector, viewCFrame.LookVector
-		local halfH = SKY_DISTANCE * math.tan(math.rad(fov / 2))
-		local viewport = viewCamera.ViewportSize
-		local halfW = halfH * viewport.X / math.max(1, viewport.Y)
-		local center = viewCFrame.Position + look * SKY_DISTANCE
-		local function skyPoint(x: number, y: number): Vector3
-			return center + right * (x * halfW) + up * (y * halfH)
-		end
-
-		local starSize = if multi then 0.9 else 1.2
-		local wishes: { SkyStar } = {}
-		for i, outcome in results do
-			local startX, startY, endX, endY = -1.05, 0.34, 0.62, 0.12
-			if multi then
-				startY = 0.5 - (i - 1) / (#results - 1) * 0.62
-				startX = -1.05 - math.random() * 0.3
-				endX = 0.3 + math.random() * 0.45
-				endY = startY - 0.12
-			end
-			local star =
-				makeSkyStar(folder, rotation, skyPoint(startX, startY), starSize, if multi then 6 else 9, 0.6, orderOf(outcome), if multi then 1.8 else 2.4)
-			local info = TweenInfo.new(3 * tScale, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out, 0, false, if multi then (i - 1) * 0.03 else 0)
-			star.tween = UIUtil.tween(star.part, info, { Position = skyPoint(endX, endY) })
-			table.insert(wishes, star)
-		end
-		local best = wishes[bestIndex]
-
-		local decoys: { SkyStar } = {}
-		for _, path in DECOY_PATHS do
-			local decoy = makeSkyStar(folder, rotation, skyPoint(path[1], path[2]), 0.5, 3.5, 0.4, 1, nil)
-			paintStar(decoy, DECOY_COLOR)
-			widenStar(decoy, 1, 0.5)
-			local info = TweenInfo.new(path[5] * tScale, Enum.EasingStyle.Linear, Enum.EasingDirection.In, 0, false, path[6] * tScale)
-			decoy.tween = UIUtil.tween(decoy.part, info, { Position = skyPoint(path[3], path[4]) })
-			table.insert(decoys, decoy)
-		end
-		playSkySound(gui, "StarFall", 0.6)
-
-		local function beat(seconds: number): boolean
-			pause(seconds * tScale, chargeSkip)
-			return chargeSkip.skip
-		end
-
-		local function plunge(star: SkyStar)
-			stopStar(star)
-			local cameraCFrame = Workspace.CurrentCamera.CFrame
-			local info = TweenInfo.new(PLUNGE_TIME * tScale, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-			-- Stops short of the camera at its own size: a Neon ball seen from 6 studs is a flat disc over half the screen.
-			star.tween = UIUtil.tween(star.part, info, {
-				Position = cameraCFrame.Position + cameraCFrame.LookVector * 16,
-			})
-			-- Sized in studs: shrink it as the star nears the camera, or the flat sparkle fills the screen.
-			UIUtil.tween(star.glow, info, { Size = UDim2.fromScale(2, 2) })
-		end
-
-		local fakeOut = bestOrder >= 4 and not autoContinue and math.random() < 0.35
-		local spiralConn: RBXScriptConnection? = nil
-		local chargeRays: Frame? = nil
-
-		-- Returns early when the player skips; the burst always follows.
-		local function charge()
-			if beat(FIRST_TIER_DELAY) then
-				return
-			end
-			Audio.PlayUI("GachaBuild")
-			local ignited = false
-			for tier = 1, bestOrder do
-				if tier > 1 and not ignited then
-					if beat(stepTime(tier)) then
-						return
-					end
-				end
-				ignited = false
-				local color = tierColor(tier)
-				for _, star in wishes do
-					if star.order >= tier then
-						paintStar(star, color)
-						widenStar(star, tier, starSize)
-						local emitter = star.emitter
-						if emitter then
-							emitter:Emit(if multi then 2 else 8)
-						end
-						if star.order == tier then
-							stopStar(star)
-							-- x10: Commons and Uncommons fade out where they stopped.
-							if multi and tier <= 2 and star ~= best then
-								fadeStar(star, 0.35 * tScale)
-							end
-						end
-					end
-				end
-				pulseRing(Config.Rarities[tier].GlowColor, stepTime(tier + 1) + 0.2)
-				Audio.PlayUI("CatchHit", 0.8 + tier * 0.12)
-				if tier == bestOrder then
-					canSkip = true
-				end
-
-				-- Fake-out: dives blue like a Rare, stops dead, then flares purple.
-				if tier == 3 and fakeOut then
-					stopStar(best)
-					if beat(0.1) then
-						return
-					end
-					local cameraPos = Workspace.CurrentCamera.CFrame.Position
-					UIUtil.tween(best.part, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-						Position = best.part.Position:Lerp(cameraPos, 0.35),
-					})
-					if beat(0.3) then
-						return
-					end
-					local dim = best.glow.Size.X.Scale * 0.75
-					UIUtil.tween(best.glow, TweenInfo.new(0.45, Enum.EasingStyle.Sine), { Size = UDim2.fromScale(dim, dim) })
-					if beat(0.45) then
-						return
-					end
-					UIUtil.tween(best.part, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-						Size = best.part.Size * 1.6,
-					})
-					if beat(0.25) then
-						return
-					end
-					doFlash(WHITE, 0.35, 0.3)
-					cameraShake(0.25, 0.25)
-					local emitter = best.emitter
-					if emitter then
-						emitter:Emit(16)
-					end
-					ignited = true
-				end
-			end
-
-			stopStar(best)
-			if bestOrder >= 5 then
-				Audio.PlayUI("GachaLegendary", if bestOrder >= 6 then 0.92 else 1)
-			elseif bestOrder == 4 then
-				Audio.PlayUI("GachaRare")
-			end
-
-			local starPos = best.part.Position
-			if bestOrder == 4 then
-				-- The decoys are sucked into its trail.
-				local info = TweenInfo.new(0.3 * tScale, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-				for _, decoy in decoys do
-					stopStar(decoy)
-					UIUtil.tween(decoy.part, info, { Position = starPos, Size = Vector3.one * 0.1 })
-					UIUtil.tween(decoy.glow, info, { Size = UDim2.fromScale(0, 0) })
-				end
-			elseif bestOrder >= 5 then
-				local mythic = bestOrder >= 6
-				-- 12 points of light draw a constellation circle around it.
-				for i = 1, 12 do
-					local angle = (i - 1) / 12 * math.pi * 2
-					local point: Part = create("Part", {
-						Name = "ConstellationPoint",
-						Shape = Enum.PartType.Ball,
-						Material = Enum.Material.Neon,
-						Color = if mythic and i % 2 == 0 then CYAN else bestRarity.GlowColor,
-						Size = Vector3.one * 0.1,
-						Anchored = true,
-						CanCollide = false,
-						CanQuery = false,
-						CanTouch = false,
-						CastShadow = false,
-						Position = starPos + right * (math.cos(angle) * 13) + up * (math.sin(angle) * 13),
-						Parent = folder,
-					})
-					local info = TweenInfo.new(0.25 * tScale, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, false, (i - 1) * 0.075 * tScale)
-					UIUtil.tween(point, info, { Size = Vector3.one * 1.1 })
-				end
-				-- 2D rays behind it, at its screen position.
-				local screen = viewCamera:WorldToViewportPoint(starPos)
-				local rays = makeRays(canvas, bestRarity.GlowColor, 8, 900, 0.35, 61)
-				rays.Position = UDim2.fromOffset(screen.X / canvasScale.Scale, screen.Y / canvasScale.Scale)
-				spin(rays, 14)
-				chargeRays = rays
-
-				if mythic then
-					-- The decoys turn pink and cyan and spiral into it.
-					local radii: { number } = {}
-					local angles: { number } = {}
-					local depths: { number } = {}
-					for i, decoy in decoys do
-						stopStar(decoy)
-						paintStar(decoy, if i % 2 == 0 then CYAN else bestRarity.Color)
-						local offset = decoy.part.Position - starPos
-						local x, y = offset:Dot(right), offset:Dot(up)
-						radii[i] = math.sqrt(x * x + y * y)
-						angles[i] = math.atan2(y, x)
-						depths[i] = offset:Dot(look)
-					end
-					local spiralStart = os.clock()
-					local spiralTime = 1.4 * tScale
-					local conn = RunService.RenderStepped:Connect(function()
-						local p = math.min(1, (os.clock() - spiralStart) / spiralTime)
-						local shrink = 1 - p * p
-						for i, decoy in decoys do
-							local a = angles[i] + p * math.pi * 3
-							local r = radii[i] * shrink
-							decoy.part.Position = starPos + right * (math.cos(a) * r) + up * (math.sin(a) * r) + look * (depths[i] * shrink)
-						end
-					end)
-					spiralConn = conn
-					table.insert(connections, conn)
-					cameraShake(0.18, spiralTime)
-				end
-			end
-			if beat(FINAL_BEAT[bestOrder]) then
-				return
-			end
-
-			-- Epic+ plunge one after another, the best one last.
-			local plungers: { SkyStar } = {}
-			for _, star in wishes do
-				if star ~= best and star.order >= 4 then
-					table.insert(plungers, star)
-				end
-			end
-			table.sort(plungers, function(a, b)
-				return a.order < b.order
-			end)
-			for _, star in plungers do
-				plunge(star)
-				Audio.PlayUI("CatchHit", 1.3)
-				local color = tierColor(star.order)
-				local part = star.part
-				task.delay(PLUNGE_TIME * tScale, function()
-					part:Destroy()
-					doFlash(color, 0.22, 0.35)
-				end)
-				if beat(PLUNGE_STAGGER) then
-					return
-				end
-			end
-			if spiralConn then
-				spiralConn:Disconnect()
-			end
-			plunge(best)
-			beat(PLUNGE_TIME)
-		end
-
-		charge()
-
-		-- Impact ----------------------------------------------------------------
-		phase = "impact"
-		if spiralConn then
-			spiralConn:Disconnect()
-		end
-		folder:ClearAllChildren()
-		ringHolder.Visible = false
-		if chargeRays then
-			chargeRays.Visible = false
-		end
-		Audio.PlayUI("GachaReveal", 0.9 + bestOrder * 0.05)
-		Audio.PlayUI("GachaCardFlip")
-		doFlash(bestRarity.GlowColor, if bestOrder >= 5 then 0.9 elseif bestOrder >= 4 then 0.6 else 0.35, 0.6)
-		tweenCamera(TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true), { FieldOfView = fov + 4 })
 		if camera then
-			-- An early skip may have cut the tilt short.
-			camera.CFrame = viewCFrame
+			camera.CameraType = Enum.CameraType.Scriptable
+			local look = savedCFrame.LookVector
+			local flat = Vector3.new(look.X, 0, look.Z)
+			if flat.Magnitude < 1e-3 then
+				flat = Vector3.new(0, 0, -1)
+			end
+			viewCFrame = CFrame.lookAt(savedCFrame.Position, savedCFrame.Position + flat.Unit)
+				* CFrame.Angles(math.rad(CAMERA_TILT_DEGREES), 0, 0)
+			fov = savedFov - 5
+			tweenCamera(TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+				CFrame = viewCFrame,
+				FieldOfView = fov,
+			})
 		end
-		UIUtil.tween(backdrop, Theme.Motion.Normal, { BackgroundTransparency = 0.08 })
 
-		-- Cards -------------------------------------------------------------------
-		phase = "cards"
-		local cards: { Card } = {}
-		local aura: Frame? = nil
-		local gridRays: Frame? = nil
-		if not multi then
-			local holder: Frame = create("Frame", {
+		UIUtil.tween(backdrop, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			BackgroundTransparency = 0.62,
+		})
+
+		-- Sky comet(s)
+		local right, up, look = viewCFrame.RightVector, viewCFrame.UpVector, viewCFrame.LookVector
+		local halfH = SKY_DISTANCE * math.tan(math.rad(fov * 0.5))
+		local viewport = if viewCamera then viewCamera.ViewportSize else Vector2.new(1280, 720)
+		local halfW = halfH * viewport.X / math.max(1, viewport.Y)
+		local skyCenter = viewCFrame.Position + look * SKY_DISTANCE
+		local function skyPoint(x: number, y: number): Vector3
+			return skyCenter + right * (x * halfW) + up * (y * halfH)
+		end
+
+		local introScale = if autoContinue or reduced then 0.55 else 1
+		local introDuration = (if bestOrder >= 5 then 1.35 elseif bestOrder == 4 then 1.05 elseif bestOrder == 3 then 0.78 else 0.52) * introScale
+
+		playSkySound(gui, "StarFall", 0.55)
+		local bestColor = tierColor(bestOrder)
+
+		local cometCount = if multi then math.min(5, #results) else 1
+		for i = 1, cometCount do
+			local frac = if cometCount == 1 then 0 else ((i - 1) / (cometCount - 1) - 0.5)
+			local startPos = skyPoint(-1.08 - math.abs(frac) * 0.25, 0.36 + frac * 0.42)
+			local endPos = skyPoint(0.05 + frac * 0.28, 0.04 + frac * 0.14)
+			local cColor = if i == 1 then bestColor else WHITE:Lerp(bestColor, 0.45)
+			local part, _, glow = makeIntroComet(folder, viewCFrame.Rotation, startPos, cColor, if i == 1 then 1.35 else 0.8)
+			UIUtil.tween(
+				part,
+				TweenInfo.new(introDuration * 0.68, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out, 0, false, (i - 1) * 0.03),
+				{ Position = endPos }
+			)
+			-- Shrink glow during plunge so it never flattens the screen
+			task.delay(introDuration * 0.68, function()
+				if part.Parent and glow.Parent and not introSkip.skip then
+					local camPos = if viewCamera then viewCamera.CFrame.Position else viewCFrame.Position
+					local camLook = if viewCamera then viewCamera.CFrame.LookVector else look
+					UIUtil.tween(part, TweenInfo.new(introDuration * 0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+						Position = camPos + camLook * 18,
+					})
+					UIUtil.tween(glow, TweenInfo.new(introDuration * 0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+						Size = UDim2.fromScale(2.4, 2.4),
+					})
+				end
+			end)
+		end
+
+		-- Epic+ / Mythic extra pulse ring during intro
+		local introRing: Frame? = nil
+		if bestOrder >= 4 and not reduced then
+			local ringHolder: Frame = create("Frame", {
+				Name = "IntroRing",
 				BackgroundTransparency = 1,
 				AnchorPoint = Vector2.new(0.5, 0.5),
 				Position = UDim2.fromScale(0.5, 0.46),
+				Size = UDim2.fromOffset(78, 78),
+				ZIndex = 63,
+				Parent = canvas,
+			})
+			create("Frame", {
+				BackgroundTransparency = 1,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromScale(1, 1),
+				ZIndex = 63,
+				Parent = ringHolder,
+			}, {
+				UIUtil.corner(UDim.new(1, 0)),
+				create("UIStroke", { Color = bestRarity.GlowColor, Thickness = 2, Transparency = 0.2 }),
+			})
+			local ringStar = Ornate.star(ringHolder, 30, bestRarity.GlowColor, 0, 64)
+			ringStar.Position = UDim2.fromScale(0.5, 0.5)
+			addSpinner(ringStar, 65)
+			local rs = create("UIScale", { Scale = 0.4, Parent = ringHolder })
+			UIUtil.tween(rs, TweenInfo.new(introDuration * 0.75, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Scale = 1.6 })
+			introRing = ringHolder
+			Audio.PlayUI("GachaBuild")
+		end
+
+		pause(introDuration, introSkip)
+
+		-- Clean up intro 3D & transition into the Tarot Celestial table
+		folder:ClearAllChildren()
+		introClickSkip:Destroy()
+		if introRing and introRing.Parent then
+			introRing:Destroy()
+		end
+
+		Audio.PlayUI("GachaReveal", 0.92 + bestOrder * 0.04)
+		if bestOrder >= 5 and not introSkip.skip then
+			cameraShake(0.22, 0.25)
+		end
+		doBloomFlash(bestRarity.GlowColor, if bestOrder >= 5 then 0.85 elseif bestOrder >= 4 then 0.55 else 0.32, 0.55)
+
+		-- Engage modal blur + twilight veil (#080D1C at 0.25)
+		UIBus.SetModalBlur(BLUR_OWNER, true, BLUR_SIZE)
+		UIUtil.tween(backdrop, TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			BackgroundTransparency = 0.25,
+		})
+		UIUtil.tween(auroraTop, TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+			BackgroundTransparency = 0,
+		})
+
+		-- ====================================================================
+		-- Phase 2: Header + Tarot Table ("RÉSULTATS DE L'INVOCATION — ASTREIA")
+		-- ====================================================================
+		phase = "cards"
+		actionButton.Text = "Tout révéler"
+
+		local header: Frame = create("Frame", {
+			Name = "Header",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, 12),
+			Size = UDim2.fromOffset(720, 86),
+			ZIndex = 75,
+			Parent = canvas,
+		})
+
+		local subtitleLabel = UIUtil.label({
+			Name = "SubTitle",
+			Text = "RÉSULTATS DE L'INVOCATION",
+			FontFace = DS.Fonts.Title,
+			TextSize = 22,
+			TextColor3 = D.Title,
+			TextStrokeColor3 = VEIL_BG,
+			TextStrokeTransparency = 0.45,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, 4),
+			Size = UDim2.new(1, 0, 0, 28),
+			TextTransparency = 1,
+			ZIndex = 76,
+			Parent = header,
+		})
+
+		local brandRow: Frame = create("Frame", {
+			Name = "BrandRow",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, 36),
+			Size = UDim2.fromOffset(520, 42),
+			ZIndex = 76,
+			Parent = header,
+		})
+		local brandTitle = UIUtil.label({
+			Name = "BrandTitle",
+			Text = "ASTREIA",
+			FontFace = DS.Fonts.TitleBold,
+			TextSize = 34,
+			TextColor3 = D.Gold,
+			TextStrokeColor3 = VEIL_BG,
+			TextStrokeTransparency = 0.4,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(220, 40),
+			TextTransparency = 1,
+			ZIndex = 77,
+			Parent = brandRow,
+		})
+
+		-- Two fine 1px gold rules framing "ASTREIA" with tiny corner diamonds
+		for side = -1, 1, 2 do
+			Ornate.line(brandRow, {
+				AnchorPoint = Vector2.new(if side < 0 then 1 else 0, 0.5),
+				Position = UDim2.new(0.5, side * 118, 0.5, 0),
+				Size = UDim2.fromOffset(132, 1),
+				ZIndex = 76,
+			}, side < 0, side > 0)
+			makeDiamond(brandRow, 6, UDim2.new(0.5, side * 114, 0.5, 0), D.Gold, 77, 0.1)
+		end
+
+		UIUtil.tween(header, TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+			Position = UDim2.new(0.5, 0, 0, 18),
+		})
+		UIUtil.tween(subtitleLabel, TweenInfo.new(0.3), { TextTransparency = 0 })
+		UIUtil.tween(brandTitle, TweenInfo.new(0.34), { TextTransparency = 0 })
+
+		-- Track when all cards finish flipping so we hide "Tout révéler" cleanly
+		local revealedCount = 0
+		local totalCards = #results
+		local allRevealed = false
+
+		local function onCardFlipped()
+			revealedCount += 1
+			if revealedCount >= totalCards and not allRevealed then
+				allRevealed = true
+				actionButton.Visible = false
+			end
+		end
+
+		-- Build Tarot card container (1 heroic card for x1, 2x5 responsive grid for x10)
+		local boardYOffset = (HEADER_RESERVE - FOOTER_RESERVE) * 0.5
+		if not multi then
+			local heroHolder: Frame = create("Frame", {
+				Name = "HeroCardHolder",
+				BackgroundTransparency = 1,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(0.5, 0, 0.5, boardYOffset),
 				Size = UDim2.fromOffset(HERO_CARD.X, HERO_CARD.Y),
 				ZIndex = 66,
 				Parent = canvas,
 			})
-			local heroScale: UIScale = create("UIScale", { Scale = math.max(1, canvasScale.Scale), Parent = holder })
-			canvasScale:GetPropertyChangedSignal("Scale"):Connect(function()
-				heroScale.Scale = math.max(1, canvasScale.Scale)
-			end)
-			aura = decorateHero(holder, results[1], spin, reduced)
-			local card = makeCard(holder, results[1], true, UDim2.fromScale(0.5, 0.5), 1)
-			card.flip(true)
+			local heroFitScale: UIScale = create("UIScale", { Parent = heroHolder })
+			local function fitHero()
+				local cam = Workspace.CurrentCamera
+				local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
+				local area = vp / math.max(0.1, canvasScale.Scale)
+				local maxScale = math.min(
+					1.12,
+					(area.X - 64) / HERO_CARD.X,
+					(area.Y - HEADER_RESERVE - FOOTER_RESERVE) / HERO_CARD.Y
+				)
+				heroFitScale.Scale = math.max(0.5, maxScale)
+			end
+			fitHero()
+			table.insert(connections, canvasScale:GetPropertyChangedSignal("Scale"):Connect(fitHero))
+			if viewCamera then
+				table.insert(connections, viewCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitHero))
+			end
+
+			local card = makeTarotCard(heroHolder, results[1], true, 1, reduced, addBreather, onCardFlipped)
 			table.insert(cards, card)
-			-- The card bursts out of the impact.
-			local s = create("UIScale", { Scale = 0.2, Parent = card.frame })
-			UIUtil.tween(s, Theme.Motion.Pop, { Scale = 1 })
-			pause(0.35)
 		else
-			-- Rays only for a real Legendary+ (a Celestial mutation alone never earns them).
-			local legendaryRolled = false
-			for _, outcome in results do
-				local rarity = rarityOf(outcome)
-				if rarity and rarity.Order >= 5 then
-					legendaryRolled = true
-				end
-			end
-			if legendaryRolled then
-				local rays = makeStreaks(canvas, bestRarity.Color, 12, 520, 960, 0.5, 62)
-				rays.Position = UDim2.new(0.5, 0, 0.5, (GRID_TOP_MARGIN - GRID_BOTTOM_RESERVE) / 2)
-				spin(rays, 4)
-				gridRays = rays
-			end
-			local gridSize = Vector2.new(SMALL_CARD.X * 5 + 14 * 4, SMALL_CARD.Y * 2 + 16)
+			local cols = math.min(5, #results)
+			local rows = math.ceil(#results / 5)
+			local gridW = TAROT_CARD.X * cols + GRID_GAP_X * math.max(0, cols - 1)
+			local gridH = TAROT_CARD.Y * rows + GRID_GAP_Y * math.max(0, rows - 1)
+
 			local grid: Frame = create("Frame", {
-				Name = "Grid",
+				Name = "TarotGrid",
 				BackgroundTransparency = 1,
 				AnchorPoint = Vector2.new(0.5, 0.5),
-				-- Centred in the free band above the summary line and the button.
-				Position = UDim2.new(0.5, 0, 0.5, (GRID_TOP_MARGIN - GRID_BOTTOM_RESERVE) / 2),
-				Size = UDim2.fromOffset(gridSize.X, gridSize.Y),
+				Position = UDim2.new(0.5, 0, 0.5, boardYOffset),
+				Size = UDim2.fromOffset(gridW, gridH),
 				ZIndex = 66,
 				Parent = canvas,
 			}, {
 				create("UIGridLayout", {
-					CellSize = UDim2.fromOffset(SMALL_CARD.X, SMALL_CARD.Y),
-					CellPadding = UDim2.fromOffset(14, 16),
+					CellSize = UDim2.fromOffset(TAROT_CARD.X, TAROT_CARD.Y),
+					CellPadding = UDim2.fromOffset(GRID_GAP_X, GRID_GAP_Y),
 					SortOrder = Enum.SortOrder.LayoutOrder,
 					HorizontalAlignment = Enum.HorizontalAlignment.Center,
+					VerticalAlignment = Enum.VerticalAlignment.Center,
 				}),
 			})
-			-- Fill most of the screen: as large as the free band allows, capped for big monitors.
+
 			local gridScale: UIScale = create("UIScale", { Parent = grid })
 			local function fitGrid()
-				local area = viewCamera.ViewportSize / canvasScale.Scale
-				gridScale.Scale = math.min(
-					1.5,
-					(area.X - 80) / gridSize.X,
-					(area.Y - GRID_TOP_MARGIN - GRID_BOTTOM_RESERVE) / gridSize.Y
+				local cam = Workspace.CurrentCamera
+				local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
+				local area = vp / math.max(0.1, canvasScale.Scale)
+				local maxScale = math.min(
+					1.12,
+					(area.X - 64) / gridW,
+					(area.Y - HEADER_RESERVE - FOOTER_RESERVE) / gridH
 				)
+				gridScale.Scale = math.max(0.42, maxScale)
 			end
 			fitGrid()
 			table.insert(connections, canvasScale:GetPropertyChangedSignal("Scale"):Connect(fitGrid))
-			table.insert(connections, viewCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitGrid))
+			if viewCamera then
+				table.insert(connections, viewCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitGrid))
+			end
+
 			for i, outcome in results do
-				table.insert(cards, makeCard(grid, outcome, false, UDim2.fromScale(0.5, 0.5), i))
-			end
-
-			-- Cards rise in.
-			for i, card in cards do
-				local s = create("UIScale", { Scale = 0.4, Parent = card.frame })
-				task.delay((i - 1) * 0.03, function()
-					UIUtil.tween(s, Theme.Motion.Pop, { Scale = 1 })
-				end)
-			end
-			pause(0.35)
-
-			-- Flip quickly; Epic+ still get their own flash.
-			for _, card in cards do
-				if cardSkip.skip then
-					break
-				end
-				card.flip()
-				if card.order >= 4 then
-					local rarity = Config.Rarities[card.order]
-					doFlash(rarity.GlowColor, if card.order >= 5 then 0.4 else 0.25, 0.5, card.frame)
-					Audio.PlayUI(if card.order >= 5 then "GachaLegendary" else "GachaRare")
-				end
-				pause(FLIP_STAGGER, cardSkip)
-			end
-			for _, card in cards do
-				card.flip(true)
+				table.insert(cards, makeTarotCard(grid, outcome, false, i, reduced, addBreather, onCardFlipped))
 			end
 		end
-		skipButton:Destroy()
 
-		-- Summary + continue -----------------------------------------------------
+		-- Wire "Tout révéler" now that `cards` is populated
+		triggerRevealAll = function()
+			if revealAllSkip.skip then
+				return
+			end
+			revealAllSkip.skip = true
+			actionButton.Visible = false
+			local bestRemaining = 0
+			for _, card in cards do
+				if not card.isFlipped() then
+					bestRemaining = math.max(bestRemaining, card.order)
+					card.flip(true, true)
+				end
+			end
+			if bestRemaining > 0 then
+				Audio.PlayUI("GachaCardFlip", 1 + bestRemaining * 0.05)
+				if bestRemaining >= 5 then
+					Audio.PlayUI("GachaLegendary", if bestRemaining >= 6 then 0.94 else 1)
+				elseif bestRemaining == 4 then
+					Audio.PlayUI("GachaRare", 1)
+				elseif bestRemaining == 3 then
+					Audio.PlayUI("CatchHit", 1.15)
+				end
+			end
+		end
+
+		-- Entry cascade: cards arrive face-down with 0.04s stagger
+		for i, card in cards do
+			card.enter((i - 1) * ENTRY_STAGGER)
+		end
+		local entryTotal = (totalCards - 1) * ENTRY_STAGGER + ENTRY_DURATION + 0.06
+		pause(entryTotal, revealAllSkip)
+
+		-- Flip cascade: 0.09s stagger (cards already clicked by player are skipped cleanly)
+		if not revealAllSkip.skip then
+			for _, card in cards do
+				if revealAllSkip.skip then
+					break
+				end
+				if not card.isFlippingOrFlipped() then
+					card.flip(false)
+					-- Give Rare+/New cards a slight extra beat so suspense + beam read cleanly
+					local stagger = if not multi then 0.42 elseif card.isSpecial then FLIP_STAGGER + 0.16 else FLIP_STAGGER
+					pause(stagger, revealAllSkip)
+				end
+			end
+		end
+
+		if revealAllSkip.skip then
+			for _, card in cards do
+				if not card.isFlipped() then
+					card.flip(true, true)
+				end
+			end
+		else
+			-- Wait briefly for the last animated flip to complete
+			local waitLimit = os.clock() + 0.65
+			while not allRevealed and os.clock() < waitLimit do
+				if aborted then
+					error(ABORT, 0)
+				end
+				if revealAllSkip.skip then
+					break
+				end
+				RunService.RenderStepped:Wait()
+			end
+			for _, card in cards do
+				if not card.isFlipped() then
+					card.flip(true, true)
+				end
+			end
+		end
+		actionButton.Visible = false
+
+		-- ====================================================================
+		-- Phase 3: Summary + Champagne-Gold "Continuer" button
+		-- ====================================================================
 		phase = "result"
+
+		local newTag = if newAuraCount > 0
+			then string.format(
+				'   •   <font color="#E6C27A">%d nouvelle%s aura%s</font>',
+				newAuraCount,
+				if newAuraCount > 1 then "s" else "",
+				if newAuraCount > 1 then "s" else ""
+			)
+			else ""
+		local refundTag = if data.stardustRefunded > 0
+			then string.format('   •   Remboursé <font color="#E6C27A">%s</font>', UIUtil.formatNumber(data.stardustRefunded))
+			else ""
+
 		local summary = UIUtil.label({
 			Name = "Summary",
 			RichText = true,
 			Text = string.format(
-				'Dépensé <font color="#FFD680">%s</font>%s   •   Solde <font color="#FFD680">%s</font>   •   Garantie Épique dans %d',
+				'Dépensé <font color="#E6C27A">%s</font>%s%s   •   Solde <font color="#E6C27A">%s</font>   •   Garantie Épique dans %d',
 				UIUtil.formatNumber(data.stardustSpent),
-				if data.stardustRefunded > 0
-					then string.format('   •   Remboursé <font color="#FFD680">%s</font>', UIUtil.formatNumber(data.stardustRefunded))
-					else "",
+				refundTag,
+				newTag,
 				UIUtil.formatNumber(data.newStardustTotal),
 				math.max(0, Config.Gacha.PityThreshold - data.pityCounter)
 			),
-			TextSize = 16,
-			TextColor3 = Colors.InkSoft,
-			TextStrokeColor3 = Colors.Shadow,
+			FontFace = DS.Fonts.Body,
+			TextSize = 14,
+			TextColor3 = D.Secondary,
+			TextStrokeColor3 = VEIL_BG,
 			TextStrokeTransparency = 0.5,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			AnchorPoint = Vector2.new(0.5, 1),
-			Position = UDim2.new(0.5, 0, 1, -96),
-			Size = UDim2.fromOffset(900, 22),
+			Position = UDim2.new(0.5, 0, 1, -80),
+			Size = UDim2.fromOffset(960, 22),
 			TextTransparency = 1,
-			ZIndex = 80,
+			ZIndex = 82,
 			Parent = canvas,
 		})
 		UIUtil.tween(summary, Theme.Motion.Normal, { TextTransparency = 0 })
 
-		local continueButton = Ornate.goldButton({
-			text = "Continuer",
-			size = Vector2.new(240, 50),
+		local continueButton = Widgets.button({
+			text = if autoContinue then "Continuer (auto)" else "Continuer",
+			variant = "primary",
+			size = Vector2.new(236, 48),
 			anchor = Vector2.new(0.5, 1),
-			position = UDim2.new(0.5, 0, 1, -32),
-			textSize = 22,
+			position = UDim2.new(0.5, 0, 1, -24),
+			textSize = 19,
 			parent = canvas,
-			z = 80,
+			z = 84,
 		})
+		local btnScale = create("UIScale", { Scale = 0.85, Parent = continueButton })
+		UIUtil.tween(btnScale, Theme.Motion.Pop, { Scale = 1 })
 		UIUtil.bindButton(continueButton, function()
 			done = true
 		end)
+
 		if autoContinue then
-			continueButton.Text = "Continuer (auto)"
 			task.delay(autoContinue, function()
 				done = true
 			end)
 		end
+
 		while not done do
 			RunService.RenderStepped:Wait()
 			if aborted then
@@ -1753,35 +2007,29 @@ function GachaReveal.play(data: Types.GachaRollData, options: PlayOptions?)
 			end
 		end
 
-		-- Close ------------------------------------------------------------------
+		-- ====================================================================
+		-- Phase 4: Clean exit animation
+		-- ====================================================================
 		phase = "closing"
-		UIUtil.tween(backdrop, TweenInfo.new(0.4), { BackgroundTransparency = 1 })
-		for _, card in cards do
-			local s = card.frame:FindFirstChildOfClass("UIScale")
-			if s then
-				UIUtil.tween(s, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.In), { Scale = 0 })
-			end
-		end
-		if aura then
-			local s = aura:FindFirstChildOfClass("UIScale")
-			if s then
-				UIUtil.tween(s, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0 })
-			end
-		end
-		if gridRays then
-			gridRays.Visible = false
-		end
-		UIUtil.tween(summary, TweenInfo.new(0.2), { TextTransparency = 1 })
 		continueButton.Visible = false
+		UIUtil.tween(summary, TweenInfo.new(0.18), { TextTransparency = 1 })
+		UIUtil.tween(subtitleLabel, TweenInfo.new(0.18), { TextTransparency = 1 })
+		UIUtil.tween(brandTitle, TweenInfo.new(0.18), { TextTransparency = 1 })
+		UIUtil.tween(backdrop, TweenInfo.new(0.28), { BackgroundTransparency = 1 })
+		UIUtil.tween(auroraTop, TweenInfo.new(0.22), { BackgroundTransparency = 1 })
+
+		for _, card in cards do
+			UIUtil.tween(card.cardScale, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.In), { Scale = 0 })
+		end
 
 		if camera then
-			tweenCamera(TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
+			tweenCamera(TweenInfo.new(0.32, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
 				CFrame = savedCFrame,
 				FieldOfView = savedFov,
 			})
-			pause(0.7)
+			pause(0.32)
 		else
-			pause(0.3)
+			pause(0.22)
 		end
 	end
 

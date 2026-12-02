@@ -28,6 +28,7 @@ local Net = require(Modules:WaitForChild("Net"))
 local Panel = require(Modules:WaitForChild("Panel"))
 local Widgets = require(Modules:WaitForChild("Widgets"))
 local Icons = require(Modules:WaitForChild("Icons"))
+local StarViewport = require(script.Parent:WaitForChild("StarViewport"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
@@ -311,8 +312,16 @@ local function renderDetail()
 	local rarity = Config.RaritiesById[star.Rarity]
 	local mutation = entry.MutationId and Config.MutationsById[entry.MutationId]
 
-	local orb = Widgets.starPortrait(paneContent, star, 92, { z = 6, mutationId = entry.MutationId })
-	orb.Position = UDim2.new(0.5, 0, 0, 70)
+	local orb = StarViewport.create(paneContent, star, 118, {
+		z = 6,
+		anchor = Vector2.new(0.5, 0.5),
+		position = UDim2.new(0.5, 0, 0, 68),
+		mutationId = entry.MutationId,
+		showHalo = true,
+		showSparkle = true,
+	})
+	orb.AnchorPoint = Vector2.new(0.5, 0.5)
+	orb.Position = UDim2.new(0.5, 0, 0, 68)
 
 	UIUtil.label({
 		Text = star.DisplayName,
@@ -470,7 +479,15 @@ local function makeCell(entry: Types.CaughtStarEntry, order: number)
 		}),
 	})
 
-	local orb = Widgets.starOrb(cell, star, 54, { z = 6 })
+	local orb = StarViewport.create(cell, star, 62, {
+		z = 6,
+		anchor = Vector2.new(0.5, 0.5),
+		position = UDim2.new(0.5, 0, 0, 40),
+		mutationId = entry.MutationId,
+		showHalo = false,
+		showSparkle = false,
+	})
+	orb.AnchorPoint = Vector2.new(0.5, 0.5)
 	orb.Position = UDim2.new(0.5, 0, 0, 40)
 
 	if mutation then
@@ -534,7 +551,7 @@ local function makeCell(entry: Types.CaughtStarEntry, order: number)
 			or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
 		if multiMode or modifier then
 			if entry.Locked then
-				Toast.show("Déverrouille cette étoile pour la sélectionner.", "Info", 1.6)
+				Toast.show("Déverrouille cette étoile pour la sélectionner.", "Warning", 1.8)
 				return
 			end
 			multiSet[entry.EntryId] = if multiSet[entry.EntryId] then nil else true

@@ -46,9 +46,9 @@ local Audio = require(Modules:WaitForChild("Audio"))
 local Toast = require(Modules:WaitForChild("Toast"))
 local Net = require(Modules:WaitForChild("Net"))
 local Settings = require(Modules:WaitForChild("Settings"))
-local Widgets = require(Modules:WaitForChild("Widgets"))
 local Ornate = require(Modules:WaitForChild("Ornate"))
 local Icons = require(Modules:WaitForChild("Icons"))
+local StarViewport = require(script.Parent:WaitForChild("StarViewport"))
 
 local create = UIUtil.create
 local O = Ornate.Colors
@@ -177,7 +177,7 @@ local screenGui: ScreenGui = create("ScreenGui", {
 	Name = "AstreiaTrade",
 	ResetOnSpawn = false,
 	IgnoreGuiInset = true,
-	DisplayOrder = 33,
+	DisplayOrder = 38,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	Parent = playerGui,
 })
@@ -625,9 +625,16 @@ local function fillSlot(slot: TextButton, entry: any, locked: boolean, active: b
 		edge.Transparency = 0
 	end
 	if star then
-		local portrait = Widgets.starPortrait(slot, star, 44, { z = 6, mutationId = entry.MutationId })
+		local portrait = StarViewport.create(slot, star, 50, {
+			z = 6,
+			anchor = Vector2.new(0.5, 0),
+			position = UDim2.new(0.5, 0, 0, 2),
+			mutationId = entry.MutationId,
+			showHalo = true,
+			showSparkle = false,
+		})
 		portrait.AnchorPoint = Vector2.new(0.5, 0)
-		portrait.Position = UDim2.new(0.5, 0, 0, 3)
+		portrait.Position = UDim2.new(0.5, 0, 0, 2)
 	end
 	local mutation = entry.MutationId and Config.MutationsById[entry.MutationId]
 	create("TextLabel", {
@@ -763,9 +770,16 @@ local function renderPicker()
 		local stroke = cell:FindFirstChild("CardStroke") :: UIStroke
 		stroke.Color = itemColor(entry)
 		if star then
-			local portrait = Widgets.starOrb(cell, star, 44, { z = 22 })
+			local portrait = StarViewport.create(cell, star, 48, {
+				z = 22,
+				anchor = Vector2.new(0.5, 0),
+				position = UDim2.new(0.5, 0, 0, 2),
+				mutationId = entry.MutationId,
+				showHalo = false,
+				showSparkle = false,
+			})
 			portrait.AnchorPoint = Vector2.new(0.5, 0)
-			portrait.Position = UDim2.new(0.5, 0, 0, 6)
+			portrait.Position = UDim2.new(0.5, 0, 0, 2)
 		end
 		create("TextLabel", {
 			BackgroundTransparency = 1,
@@ -785,12 +799,12 @@ local function renderPicker()
 		end
 		cell.Activated:Connect(function()
 			if entry.Locked then
-				Toast.show("Cette étoile est verrouillée dans ton sac.", "Info", 2)
+				Toast.show("Cette étoile est verrouillée dans ton sac.", "Warning", 2)
 				return
 			end
 			local ids, dust = myOfferIds()
 			if #ids >= MAX_ITEMS then
-				Toast.show(string.format("Maximum %d étoiles par offre.", MAX_ITEMS), "Info", 2)
+				Toast.show(string.format("Maximum %d étoiles par offre.", MAX_ITEMS), "Warning", 2)
 				return
 			end
 			table.insert(ids, entry.EntryId)
@@ -998,7 +1012,7 @@ local historyGui: ScreenGui = create("ScreenGui", {
 	Name = "AstreiaTradeHistory",
 	ResetOnSpawn = false,
 	IgnoreGuiInset = true,
-	DisplayOrder = 31,
+	DisplayOrder = 37,
 	Enabled = false,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	Parent = playerGui,
@@ -1358,7 +1372,7 @@ for i, slot in mine.slots do
 			return
 		end
 		if me.isReady then
-			Toast.show("Clique sur « EN ATTENTE... » pour modifier ton offre.", "Info", 2)
+			Toast.show("Clique sur « EN ATTENTE... » pour modifier ton offre.", "Warning", 2)
 			return
 		end
 		local entry = me.offeredStars[i]
@@ -1408,7 +1422,7 @@ UIUtil.bindButton(confirmButton, function()
 	busy = false
 	if not response.ok then
 		if response.errorCode == "ERR_TRADE_SAFETY_DELAY" then
-			Toast.show("Patiente encore un instant (sécurité anti-arnaque).", "Info", 2)
+			Toast.show("Patiente encore un instant (sécurité anti-arnaque).", "Warning", 2)
 		else
 			Toast.fromError(response)
 		end

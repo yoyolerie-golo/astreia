@@ -29,6 +29,7 @@ local Audio = require(Modules:WaitForChild("Audio"))
 local Toast = require(Modules:WaitForChild("Toast"))
 local Settings = require(Modules:WaitForChild("Settings"))
 local Ornate = require(Modules:WaitForChild("Ornate"))
+local StarViewport = require(script.Parent:WaitForChild("StarViewport"))
 
 local create = UIUtil.create
 local D = Theme.DS.Colors
@@ -84,6 +85,9 @@ local catalogRecipes: { Types.ForgeRecipeConfig } = Config.ForgeRecipes
 local totalForges = 0
 local pityThreshold = DEFAULT_PITY_THRESHOLD
 local forgesUntilGuaranteedMutation: number? = nil
+local lastForgedEntry: Types.CaughtStarEntry? = nil
+local lastForgedRecipeId: Types.ForgeRecipeId? = nil
+local currentPreviewKey: string? = nil
 
 -- ============================================================================
 -- Helpers
@@ -225,7 +229,7 @@ local screenGui: ScreenGui = create("ScreenGui", {
 	Name = "AstreiaStarForge",
 	ResetOnSpawn = false,
 	IgnoreGuiInset = true,
-	DisplayOrder = 31,
+	DisplayOrder = 36,
 	Enabled = false,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	Parent = playerGui,
@@ -496,15 +500,36 @@ local infoBox = Ornate.card({
 	Parent = rightPanel,
 }, false)
 
+local previewFrame: Frame = create("Frame", {
+	Name = "StarPreviewHost",
+	BackgroundColor3 = D.CardBg,
+	BackgroundTransparency = 0.3,
+	AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0, 10, 0.5, 0),
+	Size = UDim2.fromOffset(78, 78),
+	ZIndex = 7,
+	Parent = infoBox,
+}, {
+	create("UICorner", { CornerRadius = UDim.new(0, 12) }),
+	create("UIStroke", {
+		Name = "PreviewStroke",
+		Color = D.Gold,
+		Thickness = 1.4,
+		Transparency = 0.25,
+	}),
+})
+local previewFrameStroke = previewFrame:FindFirstChild("PreviewStroke") :: UIStroke
+
 local costLine: TextLabel = create("TextLabel", {
 	Name = "CostLine",
 	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(12, 8),
-	Size = UDim2.new(0.45, -12, 0, 20),
+	Position = UDim2.fromOffset(98, 8),
+	Size = UDim2.new(0.45, -48, 0, 20),
 	FontFace = DSF.BodyBold,
 	Text = "Coût : 50 Stardust",
 	TextColor3 = D.GoldBright,
 	TextSize = 13,
+	TextTruncate = Enum.TextTruncate.AtEnd,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 7,
 	Parent = infoBox,
@@ -515,11 +540,12 @@ local reqStarsLine: TextLabel = create("TextLabel", {
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -12, 0, 8),
-	Size = UDim2.new(0.55, -12, 0, 20),
+	Size = UDim2.new(0.55, -62, 0, 20),
 	FontFace = DSF.BodyBold,
 	Text = "Étoiles : 0 / 5 (Commun)",
 	TextColor3 = D.Secondary,
 	TextSize = 13,
+	TextTruncate = Enum.TextTruncate.AtEnd,
 	TextXAlignment = Enum.TextXAlignment.Right,
 	ZIndex = 7,
 	Parent = infoBox,
@@ -528,8 +554,8 @@ local reqStarsLine: TextLabel = create("TextLabel", {
 local previewLine: TextLabel = create("TextLabel", {
 	Name = "PreviewLine",
 	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(12, 31),
-	Size = UDim2.new(1, -24, 0, 20),
+	Position = UDim2.fromOffset(98, 31),
+	Size = UDim2.new(1, -110, 0, 20),
 	FontFace = DSF.Body,
 	Text = "",
 	TextColor3 = AURORA_TEAL,
@@ -544,8 +570,8 @@ local previewLine: TextLabel = create("TextLabel", {
 local pityContainer: Frame = create("Frame", {
 	Name = "PityContainer",
 	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(12, 54),
-	Size = UDim2.new(1, -24, 0, 34),
+	Position = UDim2.fromOffset(98, 54),
+	Size = UDim2.new(1, -110, 0, 34),
 	ZIndex = 7,
 	Parent = infoBox,
 })
@@ -620,8 +646,8 @@ local pityFill: Frame = create("Frame", {
 local elixirMetaLabel: TextLabel = create("TextLabel", {
 	Name = "ElixirMeta",
 	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(12, 56),
-	Size = UDim2.new(1, -24, 0, 30),
+	Position = UDim2.fromOffset(98, 56),
+	Size = UDim2.new(1, -110, 0, 30),
 	FontFace = DSF.BodyBold,
 	Text = "",
 	TextColor3 = D.Claimed,
@@ -695,7 +721,7 @@ local starGridScroll: ScrollingFrame = create("ScrollingFrame", {
 	Parent = selectorBox,
 }, {
 	create("UIGridLayout", {
-		CellSize = UDim2.fromOffset(109, 52),
+		CellSize = UDim2.fromOffset(146, 54),
 		CellPadding = UDim2.fromOffset(6, 6),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}),
@@ -897,12 +923,98 @@ local function renderRecipeList()
 			if selectedRecipeId ~= recipe.Id then
 				Audio.PlayUI("Click")
 				selectedRecipeId = recipe.Id
+				lastForgedEntry = nil
+				lastForgedRecipeId = nil
 				table.clear(manualSelectedIds)
 				renderAll()
 			end
 		end)
 
 		local _ = cardStroke
+	end
+end
+
+local function updateElixirMeta(recipe: Types.ForgeRecipeConfig)
+	local durationSec = recipe.BoostDurationSeconds or 600
+	local activeRem = getActiveBoostRemaining(recipe.BoostId)
+	if activeRem and activeRem > 0 then
+		elixirMetaLabel.Text = string.format(
+			"Déjà actif (%s restant) • Forger prolongera sa durée de %s.",
+			UIUtil.formatClock(activeRem),
+			formatDurationFr(durationSec)
+		)
+		elixirMetaLabel.TextColor3 = D.Claimed
+	else
+		elixirMetaLabel.Text = string.format(
+			"Durée : %s • Cumulable avec la météo, l'équipement et la Bénédiction Cosmique.",
+			formatDurationFr(durationSec)
+		)
+		elixirMetaLabel.TextColor3 = D.Secondary
+	end
+end
+
+local function updateRecipePreview3D(
+	recipe: Types.ForgeRecipeConfig,
+	eligible: { Types.CaughtStarEntry },
+	accentColor: Color3
+)
+	local previewStar: Types.StarConfig? = nil
+	local previewMutationId: string? = nil
+
+	if lastForgedEntry and lastForgedRecipeId == recipe.Id then
+		previewStar = Config.StarsById[lastForgedEntry.StarId]
+		previewMutationId = lastForgedEntry.MutationId
+	elseif recipe.Category == "Ascension" then
+		local outList = if recipe.OutputRarity then starsByRarity[recipe.OutputRarity] else nil
+		if outList and #outList > 0 then
+			previewStar = outList[1]
+		end
+	else
+		-- Elixir: show the first picked star (manual or auto), else a representative star of the recipe's rarity.
+		if not autoSelectMode then
+			for _, entry in ipairs(eligible) do
+				if manualSelectedIds[entry.EntryId] then
+					previewStar = Config.StarsById[entry.StarId]
+					previewMutationId = entry.MutationId
+					break
+				end
+			end
+		elseif #eligible > 0 then
+			previewStar = Config.StarsById[eligible[1].StarId]
+			previewMutationId = eligible[1].MutationId
+		end
+		if not previewStar and recipe.RequiredRarity then
+			local reqList = starsByRarity[recipe.RequiredRarity]
+			if reqList and #reqList > 0 then
+				previewStar = reqList[1]
+			end
+		end
+		if not previewStar then
+			previewStar = Config.Stars[#Config.Stars] or Config.Stars[1]
+		end
+	end
+
+	local mutCfg = if previewMutationId then Config.MutationsById[previewMutationId] else nil
+	previewFrameStroke.Color = if mutCfg then mutCfg.Color else accentColor
+
+	local nextKey = if previewStar then (previewStar.Id .. ":" .. tostring(previewMutationId or "")) else ""
+	if nextKey == currentPreviewKey then
+		return
+	end
+	currentPreviewKey = nextKey
+	clearDynamicChildren(previewFrame)
+
+	if previewStar then
+		local vp = StarViewport.create(previewFrame, previewStar, 76, {
+			z = 8,
+			anchor = Vector2.new(0.5, 0.5),
+			position = UDim2.fromScale(0.5, 0.5),
+			mutationId = previewMutationId,
+			showHalo = true,
+			showSparkle = true,
+		})
+		vp.AnchorPoint = Vector2.new(0.5, 0.5)
+		vp.Position = UDim2.fromScale(0.5, 0.5)
 	end
 end
 
@@ -923,9 +1035,11 @@ local function renderDetailAndSelector()
 	detailDesc.Text = recipe.Description
 
 	-- Output badge & preview
+	local previewAccent = AURORA_TEAL
 	if recipe.Category == "Ascension" then
 		local outRarity = if recipe.OutputRarity then Config.RaritiesById[recipe.OutputRarity] else nil
 		local outColor = if outRarity then outRarity.Color else D.GoldBright
+		previewAccent = outColor
 		outputBadge.Text = if outRarity then string.upper(outRarity.DisplayName) else "ASCENSION"
 		outputBadge.TextColor3 = outColor
 		outputBadgeStroke.Color = outColor
@@ -971,6 +1085,11 @@ local function renderDetailAndSelector()
 		end
 	else
 		local durationSec = recipe.BoostDurationSeconds or 600
+		if recipe.Id == "ElixirMutation" then
+			previewAccent = AURORA_VIOLET
+		elseif recipe.Id == "ElixirTwilight" then
+			previewAccent = D.GoldBright
+		end
 		outputBadge.Text = "ÉLIXIR • " .. formatDurationFr(durationSec)
 		outputBadge.TextColor3 = AURORA_TEAL
 		outputBadgeStroke.Color = AURORA_TEAL
@@ -990,23 +1109,10 @@ local function renderDetailAndSelector()
 
 		pityContainer.Visible = false
 		elixirMetaLabel.Visible = true
-
-		local activeRem = getActiveBoostRemaining(recipe.BoostId)
-		if activeRem and activeRem > 0 then
-			elixirMetaLabel.Text = string.format(
-				"Déjà actif (%s restant) • Forger prolongera sa durée de %s.",
-				UIUtil.formatClock(activeRem),
-				formatDurationFr(durationSec)
-			)
-			elixirMetaLabel.TextColor3 = D.Claimed
-		else
-			elixirMetaLabel.Text = string.format(
-				"Durée : %s • Cumulable avec la météo, l'équipement et la Bénédiction Cosmique.",
-				formatDurationFr(durationSec)
-			)
-			elixirMetaLabel.TextColor3 = D.Secondary
-		end
+		updateElixirMeta(recipe)
 	end
+
+	updateRecipePreview3D(recipe, eligible, previewAccent)
 
 	-- Cost & required stars
 	costLine.Text = "Coût : " .. UIUtil.formatNumber(recipe.StardustCost) .. " Stardust"
@@ -1093,11 +1199,24 @@ local function renderDetailAndSelector()
 				tileStroke.Thickness = 2
 			end
 
+			if starCfg then
+				local miniVp = StarViewport.create(tileBtn, starCfg, 44, {
+					z = 9,
+					anchor = Vector2.new(0, 0.5),
+					position = UDim2.new(0, 4, 0.5, 0),
+					mutationId = entry.MutationId,
+					showHalo = false,
+					showSparkle = false,
+				})
+				miniVp.AnchorPoint = Vector2.new(0, 0.5)
+				miniVp.Position = UDim2.new(0, 4, 0.5, 0)
+			end
+
 			create("TextLabel", {
 				Name = "StarName",
 				BackgroundTransparency = 1,
-				Position = UDim2.fromOffset(7, 5),
-				Size = UDim2.new(1, -24, 0, 18),
+				Position = UDim2.fromOffset(50, 7),
+				Size = UDim2.new(1, -66, 0, 18),
 				FontFace = DSF.BodyBold,
 				Text = if starCfg then starCfg.DisplayName else tostring(entry.StarId),
 				TextColor3 = if rarityCfg then rarityCfg.Color else D.Title,
@@ -1114,8 +1233,8 @@ local function renderDetailAndSelector()
 			create("TextLabel", {
 				Name = "Sub",
 				BackgroundTransparency = 1,
-				Position = UDim2.fromOffset(7, 27),
-				Size = UDim2.new(1, -14, 0, 18),
+				Position = UDim2.fromOffset(50, 28),
+				Size = UDim2.new(1, -56, 0, 18),
 				FontFace = DSF.Body,
 				Text = subText,
 				TextColor3 = if mutCfg then mutCfg.Color else D.Secondary,
@@ -1150,7 +1269,7 @@ local function renderDetailAndSelector()
 						manualSelectedIds[entry.EntryId] = nil
 					else
 						if countManualSelected(eligible) >= reqCount then
-							Toast.show(string.format("Tu as déjà sélectionné %d étoiles.", reqCount), "Info", 2.2)
+							Toast.show(string.format("Tu as déjà sélectionné %d étoiles.", reqCount), "Warning", 2.2)
 							return
 						end
 						manualSelectedIds[entry.EntryId] = true
@@ -1415,6 +1534,10 @@ local function close(instant: boolean?)
 		return
 	end
 	isOpen = false
+	lastForgedEntry = nil
+	lastForgedRecipeId = nil
+	currentPreviewKey = nil
+	clearDynamicChildren(previewFrame)
 	if instant then
 		setBlur(false)
 		backdrop.BackgroundTransparency = 1
@@ -1472,6 +1595,8 @@ for _, entry in ipairs(tabEntries) do
 		if activeCategory ~= entry.category then
 			Audio.PlayUI("Click")
 			activeCategory = entry.category
+			lastForgedEntry = nil
+			lastForgedRecipeId = nil
 			table.clear(manualSelectedIds)
 			renderAll()
 		end
@@ -1558,6 +1683,9 @@ ForgeCompletedEvent.OnClientEvent:Connect(function(payload: Types.ForgeCompleted
 
 	if payload.category == "Ascension" and payload.forgedEntry then
 		local entry = payload.forgedEntry
+		lastForgedEntry = entry
+		lastForgedRecipeId = payload.recipeId or selectedRecipeId
+		currentPreviewKey = nil
 		local starCfg = Config.StarsById[entry.StarId]
 		local rarityCfg = if starCfg then Config.RaritiesById[starCfg.Rarity] else nil
 		local mutCfg = if entry.MutationId then Config.MutationsById[entry.MutationId] else nil
@@ -1592,7 +1720,7 @@ ForgeCompletedEvent.OnClientEvent:Connect(function(payload: Types.ForgeCompleted
 		Audio.PlayUI("GachaReveal", if isHigh then 1.2 else 1.05)
 		Toast.show(
 			string.format("Forgé : %s%s (%s)%s", starName, mutSuffix, rarityName, tagStr),
-			if isHigh or payload.isNewDiscovery then "Rare" else "Success",
+			"Success",
 			4.6
 		)
 	elseif payload.category == "Elixir" and payload.grantedBoost then
@@ -1613,12 +1741,16 @@ ForgeCompletedEvent.OnClientEvent:Connect(function(payload: Types.ForgeCompleted
 	end
 end)
 
--- Live 1-second refresh while Elixir tab is open so active elixir remaining timers tick cleanly.
+-- Live 1-second refresh while Elixir tab is open so active elixir remaining timers tick cleanly
+-- without recreating the 3D StarViewport tiles every second.
 task.spawn(function()
 	while screenGui.Parent do
 		task.wait(1)
 		if isOpen and activeCategory == "Elixir" then
-			renderDetailAndSelector()
+			local recipe = getRecipeById(selectedRecipeId)
+			if recipe and recipe.Category == "Elixir" then
+				updateElixirMeta(recipe)
+			end
 		end
 	end
 end)

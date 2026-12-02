@@ -33,6 +33,9 @@ local MAX_QUEUE = 8
 local TOAST_WIDTH = 368
 local TOAST_MIN_HEIGHT = 34
 local FALLBACK_TOP_OFFSET = 76
+local MODAL_TOP_PADDING = 10
+local DISPLAY_ORDER_CRITICAL = 55
+local DISPLAY_ORDER_WORLD = 24
 local REVEAL_ATTRIBUTE = "AstreiaRevealActive"
 local TOP_STACK_ATTRIBUTE = "AstreiaTopStackBottom"
 
@@ -90,6 +93,7 @@ type QueueItem = {
 local Toast = {}
 
 local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+local hostGui: ScreenGui? = nil
 local hostFrame: Frame? = nil
 local hostScale: UIScale? = nil
 local queue: { QueueItem } = {}
@@ -97,12 +101,50 @@ local activeItem: QueueItem? = nil
 local activeCard: CanvasGroup? = nil
 local pumping = false
 
+local function isCriticalKind(kind: UIBus.ToastKind?): boolean
+	return kind == "Error" or kind == "Warning" or kind == "Success"
+end
+
 local function revealActive(): boolean
 	return playerGui:GetAttribute(REVEAL_ATTRIBUTE) == true
 end
 
+local function hasDisplayableQueued(): boolean
+	if #queue == 0 or revealActive() then
+		return false
+	end
+	if not UIBus.IsModalOpen() then
+		return true
+	end
+	for _, queued in ipairs(queue) do
+		if isCriticalKind(queued.kind) then
+			return true
+		end
+	end
+	return false
+end
+
+local function popNextDisplayableItem(): QueueItem?
+	if #queue == 0 or revealActive() then
+		return nil
+	end
+	if not UIBus.IsModalOpen() then
+		return table.remove(queue, 1)
+	end
+	for i, queued in ipairs(queue) do
+		if isCriticalKind(queued.kind) then
+			return table.remove(queue, i)
+		end
+	end
+	return nil
+end
+
 local function computeTopY(): number
 	local scale = if hostScale and hostScale.Scale > 0.01 then hostScale.Scale else 1
+	if UIBus.IsModalOpen() then
+		local insetY = GuiService:GetGuiInset().Y
+		return math.round(insetY / scale) + MODAL_TOP_PADDING
+	end
 	local stackBottom = playerGui:GetAttribute(TOP_STACK_ATTRIBUTE)
 	if type(stackBottom) == "number" and stackBottom > 0 then
 		return math.round(stackBottom / scale) + 8
@@ -133,10 +175,11 @@ local function ensureHost(): Frame
 		Name = "AstreiaToasts",
 		ResetOnSpawn = false,
 		IgnoreGuiInset = true,
-		DisplayOrder = 50,
+		DisplayOrder = DISPLAY_ORDER_CRITICAL,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Parent = playerGui,
 	})
+	hostGui = gui
 
 	local canvas: Frame = create("Frame", {
 		Name = "Canvas",
@@ -173,10 +216,16 @@ GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(function()
 end)
 
 -- Plays a single toast inside the unified top-center slot.
--- Returns false if interrupted by a gacha reveal (caller re-queues it).
+-- Returns false if interrupted before being read (caller re-queues it).
 local function displayOne(item: QueueItem): boolean
 	local host = ensureHost()
 	local kind = item.kind or "Info"
+	local critical = isCriticalKind(item.kind)
+	if hostGui then
+		hostGui.DisplayOrder = if critical then DISPLAY_ORDER_CRITICAL else DISPLAY_ORDER_WORLD
+	end
+	updateHostPosition(false)
+
 	local accent = KIND_ACCENTS[kind] or GOLD_BORDER
 	local reduced = Settings.reducedMotion()
 
@@ -270,9 +319,19 @@ local function displayOne(item: QueueItem): boolean
 			end
 			return false
 		end
+		if not critical and UIBus.IsModalOpen() then
+			if card.Parent then
+				card:Destroy()
+			end
+			if activeCard == card then
+				activeCard = nil
+			end
+			-- Re-queue only if the modal opened before the player had time to read it.
+			return (os.clock() - startedAt) >= 1.2
+		end
 		local elapsed = os.clock() - startedAt
-		-- Drain briskly if another notification is waiting in the queue.
-		local targetDuration = if #queue > 0 then math.min(fullDuration, BURST_MAX_DURATION) else fullDuration
+		-- Drain briskly if another displayable notification is waiting in the queue.
+		local targetDuration = if hasDisplayableQueued() then math.min(fullDuration, BURST_MAX_DURATION) else fullDuration
 		if elapsed >= targetDuration then
 			break
 		end
@@ -307,6 +366,9 @@ local function pumpQueue()
 	if pumping then
 		return
 	end
+	if not hasDisplayableQueued() then
+		return
+	end
 	pumping = true
 	task.spawn(function()
 		while #queue > 0 do
@@ -316,7 +378,7 @@ local function pumpQueue()
 				end
 				task.wait(0.15)
 			end
-			local nextItem = table.remove(queue, 1)
+			local nextItem = popNextDisplayableItem()
 			if not nextItem then
 				break
 			end
@@ -324,13 +386,16 @@ local function pumpQueue()
 			local completed = displayOne(nextItem)
 			activeItem = nil
 			if not completed then
-				-- Put back at the front so nothing is dropped during a Gacha reveal.
+				-- Put back at the front so nothing is dropped during a reveal or modal open.
 				table.insert(queue, 1, nextItem)
-			elseif #queue > 0 then
+			elseif hasDisplayableQueued() then
 				task.wait(0.06)
 			end
 		end
 		pumping = false
+		if hasDisplayableQueued() then
+			pumpQueue()
+		end
 	end)
 end
 
@@ -347,7 +412,7 @@ function Toast.show(message: string, kind: UIBus.ToastKind?, duration: number?)
 		return
 	end
 
-	-- Keep queue bounded: drop oldest low-priority Info toast first if full.
+	-- Keep queue bounded: drop oldest non-critical toast first if full.
 	if #queue >= MAX_QUEUE then
 		local dropped = false
 		for i, queued in ipairs(queue) do
@@ -355,6 +420,15 @@ function Toast.show(message: string, kind: UIBus.ToastKind?, duration: number?)
 				table.remove(queue, i)
 				dropped = true
 				break
+			end
+		end
+		if not dropped then
+			for i, queued in ipairs(queue) do
+				if not isCriticalKind(queued.kind) then
+					table.remove(queue, i)
+					dropped = true
+					break
+				end
 			end
 		end
 		if not dropped then
@@ -394,8 +468,32 @@ UIBus.Toast:Connect(function(message: string, kind: UIBus.ToastKind?)
 	Toast.show(message, kind)
 end)
 
+UIBus.ModalOpenChanged:Connect(function(modalOpen: boolean)
+	if modalOpen then
+		if activeItem and not isCriticalKind(activeItem.kind) then
+			if hostGui then
+				hostGui.DisplayOrder = DISPLAY_ORDER_WORLD
+			end
+			if activeCard and activeCard.Parent then
+				activeCard.Visible = false
+			end
+		else
+			updateHostPosition(true)
+		end
+	else
+		updateHostPosition(true)
+		if #queue > 0 and not revealActive() then
+			task.delay(0.15, function()
+				if hasDisplayableQueued() then
+					pumpQueue()
+				end
+			end)
+		end
+	end
+end)
+
 playerGui:GetAttributeChangedSignal(REVEAL_ATTRIBUTE):Connect(function()
-	if not revealActive() and #queue > 0 then
+	if not revealActive() and hasDisplayableQueued() then
 		pumpQueue()
 	end
 end)

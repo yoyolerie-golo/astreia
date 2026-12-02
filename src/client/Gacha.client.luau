@@ -1,11 +1,14 @@
 --!strict
 --[[
-	ASTREIA - Observatoire des Vœux / Gacha panel (Phase 3)
+	ASTREIA - Observatoire des Vœux / Gacha panel
 	Opened by the HUD "Vœux" button or the G key (UIBus "Gacha").
 
+	- Live 3D featured star altar (StarViewport, default AstreiaHeart) that
+	  responds to hovering/clicking discovered stars in the odds table or
+	  clicking the altar directly.
 	- x1 (100) and x10 (900) wishes, Stardust balance, pity progress
-	  (Epic+ at 50, Legendary+ at 200), the full odds table (silhouettes for
-	  undiscovered stars) and the current luck bonus.
+	  (Epic+ at 50, Legendary+ at 200), the full odds table with live 3D
+	  mini-viewports (3D silhouettes for undiscovered stars) and luck bonus.
 	- RequestGachaRoll is invoked with a timeout (Net.invoke): if the server
 	  handler is missing or slow, the panel unlocks with a toast instead of
 	  hanging. On success the panel closes and GachaReveal plays, then the
@@ -20,6 +23,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Types = require(Shared:WaitForChild("Types"))
 
+local StarViewport = require(script.Parent:WaitForChild("StarViewport"))
 local Modules = script.Parent:WaitForChild("Modules")
 local ClientState = require(Modules:WaitForChild("ClientState"))
 local Theme = require(Modules:WaitForChild("Theme"))
@@ -30,7 +34,7 @@ local Net = require(Modules:WaitForChild("Net"))
 local Panel = require(Modules:WaitForChild("Panel"))
 local Widgets = require(Modules:WaitForChild("Widgets"))
 local GachaReveal = require(Modules:WaitForChild("GachaReveal"))
-local Icons = require(Modules:WaitForChild("Icons"))
+local Audio = require(Modules:WaitForChild("Audio"))
 local Settings = require(Modules:WaitForChild("Settings"))
 
 local create = UIUtil.create
@@ -43,6 +47,7 @@ local localPlayer = Players.LocalPlayer
 
 local ROLL_TIMEOUT = 15
 local LEFT_WIDTH = 520
+local DEFAULT_FEATURED_STAR_ID: Types.StarId = "AstreiaHeart"
 
 ClientState.Start()
 
@@ -56,7 +61,7 @@ local panel = Panel.new({
 local body = panel.body
 
 -- ============================================================================
--- Left column: altar, wish buttons, pity
+-- Left column: live 3D star altar, wish buttons, pity
 -- ============================================================================
 
 local left: Frame = create("Frame", {
@@ -67,22 +72,195 @@ local left: Frame = create("Frame", {
 	Parent = body,
 })
 
--- Altar: slowly rotating orrery.
-local altar = Icons.new(left, "WishOrb", {
+-- Altar container with rotating gold astrolabe ring + live 186x186 3D StarViewport
+local altarHolder: Frame = create("Frame", {
 	Name = "Altar",
+	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.new(0.5, 0, 0, 99),
-	Size = UDim2.fromOffset(190, 190),
+	Position = UDim2.new(0.5, 0, 0, 92),
+	Size = UDim2.fromOffset(186, 186),
 	ZIndex = 6,
+	Parent = left,
 })
-local altarScale = create("UIScale", { Parent = altar })
+local altarScale: UIScale = create("UIScale", { Parent = altarHolder })
+
+-- Soft rarity-tinted backdrop glow behind the 3D star
+local altarGlow: Frame = create("Frame", {
+	Name = "AltarGlow",
+	BackgroundColor3 = D.Gold,
+	BackgroundTransparency = 0.84,
+	BorderSizePixel = 0,
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(152, 152),
+	ZIndex = 5,
+	Parent = altarHolder,
+}, {
+	UIUtil.corner(UDim.new(1, 0)),
+})
+
+-- Slowly rotating gold astrolabe ring behind the 3D viewport
+local altarRing: Frame = create("Frame", {
+	Name = "AltarRing",
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(172, 172),
+	ZIndex = 6,
+	Parent = altarHolder,
+}, {
+	UIUtil.corner(UDim.new(1, 0)),
+	create("UIStroke", {
+		Color = D.Gold,
+		Thickness = 1.5,
+		Transparency = 0.42,
+	}),
+})
+create("Frame", {
+	Name = "AltarInnerRing",
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(138, 138),
+	ZIndex = 6,
+	Parent = altarRing,
+}, {
+	UIUtil.corner(UDim.new(1, 0)),
+	create("UIStroke", {
+		Color = D.Gold,
+		Thickness = 1,
+		Transparency = 0.68,
+	}),
+})
+for _, offset in {
+	UDim2.new(0.5, 0, 0, 0),
+	UDim2.new(1, 0, 0.5, 0),
+	UDim2.new(0.5, 0, 1, 0),
+	UDim2.new(0, 0, 0.5, 0),
+} do
+	create("Frame", {
+		Name = "RingDiamond",
+		BackgroundColor3 = D.GoldLight,
+		BackgroundTransparency = 0.12,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = offset,
+		Size = UDim2.fromOffset(6, 6),
+		Rotation = 45,
+		ZIndex = 6,
+		Parent = altarRing,
+	})
+end
+
+-- Dedicated slot holding the active 3D StarViewport
+local altarViewportSlot: Frame = create("Frame", {
+	Name = "ViewportSlot",
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromScale(1, 1),
+	ZIndex = 7,
+	Parent = altarHolder,
+})
+
+-- Transparent button over the altar so clicking cycles through featured/discovered stars
+local altarButton: TextButton = create("TextButton", {
+	Name = "AltarHit",
+	BackgroundTransparency = 1,
+	Text = "",
+	AutoButtonColor = false,
+	Size = UDim2.fromScale(1, 1),
+	ZIndex = 9,
+	Parent = altarHolder,
+})
+
+-- Preview caption under the 3D altar (star name + rarity)
+local altarCaption = UIUtil.label({
+	Name = "AltarCaption",
+	RichText = true,
+	Text = "",
+	FontFace = DS.Fonts.BodyBold,
+	TextSize = 13,
+	TextColor3 = D.Title,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 184),
+	Size = UDim2.fromOffset(LEFT_WIDTH - 40, 18),
+	ZIndex = 6,
+	Parent = left,
+})
+
+local currentAltarStarId: Types.StarId? = nil
+local currentAltarViewport: ViewportFrame? = nil
+local pinnedStarId: Types.StarId? = nil
+local hoveredStarId: Types.StarId? = nil
+
+local function colorToHex(c: Color3): string
+	return string.format("#%02X%02X%02X", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+end
+
+local function resolveFeaturedStar(starId: Types.StarId?): Types.StarConfig
+	if starId then
+		local found = Config.StarsById[starId]
+		if found then
+			return found
+		end
+	end
+	return Config.StarsById[DEFAULT_FEATURED_STAR_ID] or Config.Stars[#Config.Stars]
+end
+
+local function setAltarStar(starId: Types.StarId?, animatePop: boolean?)
+	local star = resolveFeaturedStar(starId)
+	if currentAltarStarId == star.Id and currentAltarViewport and currentAltarViewport.Parent then
+		return
+	end
+	currentAltarStarId = star.Id
+
+	if currentAltarViewport then
+		currentAltarViewport:Destroy()
+		currentAltarViewport = nil
+	end
+
+	local rarity = Config.RaritiesById[star.Rarity]
+	local accentColor = if rarity then rarity.Color else D.Gold
+	local glowColor = if rarity then rarity.GlowColor else D.GoldLight
+
+	currentAltarViewport = StarViewport.create(altarViewportSlot, star, 186, {
+		z = 7,
+		anchor = Vector2.new(0.5, 0.5),
+		position = UDim2.fromScale(0.5, 0.5),
+		showHalo = true,
+		showSparkle = true,
+		spinSpeed = 0.72,
+	})
+
+	UIUtil.tween(altarGlow, Theme.Motion.Normal, { BackgroundColor3 = accentColor })
+	altarCaption.Text = string.format(
+		'%s  •  <font color="%s">%s</font>',
+		star.DisplayName,
+		colorToHex(glowColor),
+		if rarity then rarity.DisplayName else star.Rarity
+	)
+
+	if animatePop then
+		altarScale.Scale = 1.06
+		UIUtil.tween(altarScale, Theme.Motion.Pop, { Scale = 1 })
+	end
+end
+
+local function refreshAltarPreview(animatePop: boolean?)
+	setAltarStar(hoveredStarId or pinnedStarId or DEFAULT_FEATURED_STAR_ID, animatePop)
+end
+
+-- Initialize with the default featured Mythic star (Cœur d'Astreia)
+refreshAltarPreview(false)
 
 -- Balance
 local balanceRow: Frame = create("Frame", {
 	Name = "Balance",
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0, 204),
+	Position = UDim2.new(0.5, 0, 0, 208),
 	Size = UDim2.fromOffset(LEFT_WIDTH, 26),
 	ZIndex = 5,
 	Parent = left,
@@ -269,7 +447,7 @@ local luckLabel = UIUtil.label({
 })
 
 -- ============================================================================
--- Right column: odds table
+-- Right column: odds table with live 3D mini-viewports & altar preview
 -- ============================================================================
 
 local odds: ScrollingFrame = create("ScrollingFrame", {
@@ -293,7 +471,58 @@ local odds: ScrollingFrame = create("ScrollingFrame", {
 	create("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }),
 })
 
+type OddsRowRef = {
+	starId: Types.StarId,
+	button: TextButton,
+	stroke: UIStroke,
+	discovered: boolean,
+}
+
+local oddsRows: { OddsRowRef } = {}
+local lastOddsSignature: string? = nil
+
+local function refreshOddsRowHighlights()
+	for _, ref in oddsRows do
+		local isPinned = ref.discovered and pinnedStarId == ref.starId
+		local isHovered = ref.discovered and hoveredStarId == ref.starId
+		if isPinned then
+			ref.stroke.Color = D.Gold
+			ref.stroke.Thickness = 1.5
+			ref.stroke.Transparency = 0.08
+			ref.button.BackgroundTransparency = 0.22
+		elseif isHovered then
+			ref.stroke.Color = D.Gold
+			ref.stroke.Thickness = 1
+			ref.stroke.Transparency = 0.35
+			ref.button.BackgroundTransparency = 0.3
+		else
+			ref.stroke.Color = D.CardStroke
+			ref.stroke.Thickness = 1
+			ref.stroke.Transparency = 0.72
+			ref.button.BackgroundTransparency = 0.45
+		end
+	end
+end
+
+local function computeOddsSignature(profile: Types.PlayerProfile?): string
+	local parts: { string } = {}
+	for i = 1, #Config.Stars do
+		local star = Config.Stars[i]
+		local discovered = profile ~= nil and profile.UnlockedAuras[star.Id] ~= nil
+		parts[i] = if discovered then "1" else "0"
+	end
+	return table.concat(parts)
+end
+
 local function renderOdds(profile: Types.PlayerProfile?)
+	local signature = computeOddsSignature(profile)
+	if signature == lastOddsSignature and #oddsRows > 0 then
+		refreshOddsRowHighlights()
+		return
+	end
+	lastOddsSignature = signature
+	table.clear(oddsRows)
+
 	for _, child in odds:GetChildren() do
 		if child:IsA("GuiObject") then
 			child:Destroy()
@@ -315,25 +544,45 @@ local function renderOdds(profile: Types.PlayerProfile?)
 		local rarity = Config.RaritiesById[star.Rarity]
 		local discovered = profile ~= nil and profile.UnlockedAuras[star.Id] ~= nil
 
-		local row: Frame = create("Frame", {
+		local row: TextButton = create("TextButton", {
 			Name = star.Id,
+			AutoButtonColor = false,
+			Text = "",
 			BackgroundColor3 = D.SecondaryBg,
 			BackgroundTransparency = 0.45,
-			Size = UDim2.new(1, 0, 0, 40),
+			Size = UDim2.new(1, 0, 0, 44),
 			LayoutOrder = #Config.Stars - i + 1,
 			ZIndex = 5,
 			Parent = odds,
-		}, { create("UICorner", { CornerRadius = DS.CardCorner }) })
-		local orb = Widgets.starOrb(row, star, 28, { silhouette = not discovered, z = 6 })
-		orb.Position = UDim2.fromOffset(22, 20)
+		}, {
+			create("UICorner", { CornerRadius = DS.CardCorner }),
+		})
+		local rowStroke: UIStroke = create("UIStroke", {
+			Color = D.CardStroke,
+			Thickness = 1,
+			Transparency = 0.72,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			Parent = row,
+		})
+
+		-- Live 3D mini star viewport (or 3D silhouette if undiscovered)
+		StarViewport.create(row, star, 34, {
+			silhouette = not discovered,
+			z = 6,
+			showHalo = false,
+			showSparkle = false,
+			anchor = Vector2.new(0.5, 0.5),
+			position = UDim2.fromOffset(23, 22),
+		})
+
 		UIUtil.label({
 			Text = if discovered then star.DisplayName else "???",
 			FontFace = Theme.Fonts.BodyBold,
 			TextSize = 14,
 			TextColor3 = if discovered then Colors.Ink else Colors.InkMuted,
 			TextTruncate = Enum.TextTruncate.AtEnd,
-			Position = UDim2.fromOffset(44, 3),
-			Size = UDim2.new(1, -140, 0, 18),
+			Position = UDim2.fromOffset(48, 5),
+			Size = UDim2.new(1, -144, 0, 18),
 			ZIndex = 6,
 			Parent = row,
 		})
@@ -341,8 +590,8 @@ local function renderOdds(profile: Types.PlayerProfile?)
 			Text = if rarity then rarity.DisplayName else star.Rarity,
 			TextSize = 12,
 			TextColor3 = if rarity then rarity.Color else Colors.InkMuted,
-			Position = UDim2.fromOffset(44, 20),
-			Size = UDim2.new(1, -140, 0, 16),
+			Position = UDim2.fromOffset(48, 22),
+			Size = UDim2.new(1, -144, 0, 16),
 			ZIndex = 6,
 			Parent = row,
 		})
@@ -358,8 +607,72 @@ local function renderOdds(profile: Types.PlayerProfile?)
 			ZIndex = 6,
 			Parent = row,
 		})
+
+		table.insert(oddsRows, {
+			starId = star.Id,
+			button = row,
+			stroke = rowStroke,
+			discovered = discovered,
+		})
+
+		if discovered then
+			row.MouseEnter:Connect(function()
+				hoveredStarId = star.Id
+				refreshAltarPreview(false)
+				refreshOddsRowHighlights()
+			end)
+			row.MouseLeave:Connect(function()
+				if hoveredStarId == star.Id then
+					hoveredStarId = nil
+					refreshAltarPreview(false)
+					refreshOddsRowHighlights()
+				end
+			end)
+			row.Activated:Connect(function()
+				Audio.PlayUI("Click")
+				pinnedStarId = if pinnedStarId == star.Id then nil else star.Id
+				refreshAltarPreview(true)
+				refreshOddsRowHighlights()
+			end)
+		end
 	end
+
+	refreshOddsRowHighlights()
 end
+
+-- Clicking the 3D altar cycles through the default star + discovered stars
+altarButton.Activated:Connect(function()
+	local profile = ClientState.GetProfile()
+	local cycleList: { Types.StarId } = { DEFAULT_FEATURED_STAR_ID }
+	if profile then
+		for i = #Config.Stars, 1, -1 do
+			local star = Config.Stars[i]
+			if star.Id ~= DEFAULT_FEATURED_STAR_ID and profile.UnlockedAuras[star.Id] ~= nil then
+				table.insert(cycleList, star.Id)
+			end
+		end
+	end
+	if #cycleList <= 1 then
+		Audio.PlayUI("Click")
+		altarScale.Scale = 1.07
+		UIUtil.tween(altarScale, Theme.Motion.Pop, { Scale = 1 })
+		return
+	end
+	local currentId = pinnedStarId or currentAltarStarId or DEFAULT_FEATURED_STAR_ID
+	local nextIdx = 1
+	for idx, id in cycleList do
+		if id == currentId then
+			nextIdx = (idx % #cycleList) + 1
+			break
+		end
+	end
+	local nextId = cycleList[nextIdx]
+	pinnedStarId = if nextId == DEFAULT_FEATURED_STAR_ID then nil else nextId
+	hoveredStarId = nil
+	Audio.PlayUI("Click")
+	refreshAltarPreview(true)
+	refreshOddsRowHighlights()
+end)
 
 -- ============================================================================
 -- Render
@@ -426,12 +739,17 @@ end
 local roll: (count: number, cost: number) -> ()
 local closingForReveal = false
 
--- Closing the panel yourself (X, G key) stops the auto-wish loop.
+-- Closing the panel yourself (X, G key) stops the auto-wish loop and clears hover preview.
 panel.Closed:Connect(function()
-	if not closingForReveal and autoMode then
-		autoMode = false
-		refreshAutoButton()
-		Toast.show("Vœux en boucle arrêtés.", "Info", 1.8)
+	hoveredStarId = nil
+	if not closingForReveal then
+		pinnedStarId = nil
+		refreshAltarPreview(false)
+		if autoMode then
+			autoMode = false
+			refreshAutoButton()
+			Toast.show("Vœux en boucle arrêtés.", "Info", 1.8)
+		end
 	end
 end)
 
@@ -550,14 +868,17 @@ ClientState.MonetizationChanged:Connect(function()
 		render()
 	end
 end)
-panel.Opened:Connect(render)
+panel.Opened:Connect(function()
+	refreshAltarPreview(false)
+	render()
+end)
 
--- Slow altar rotation while open.
+-- Slow astrolabe ring rotation behind the 3D altar while open.
 task.spawn(function()
 	while true do
 		local dt = task.wait()
 		if panel:IsOpen() and not Settings.reducedMotion() then
-			altar.Rotation = (altar.Rotation + dt * 12) % 360
+			altarRing.Rotation = (altarRing.Rotation + dt * 10) % 360
 		end
 	end
 end)
