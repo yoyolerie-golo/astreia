@@ -16,12 +16,14 @@ local INDIGO = rgb(130, 110, 255)
 local ICE_MAP = (Textures :: any).GreatCometWakeIcePaint :: string?
 local FLOW_MAP = (Textures :: any).GreatCometWakeFlowPaint :: string?
 local CLIMB, TURN, IMPACT, REFORM, RETURN, FINISH = 1, 1.6, 2.4, 5.2, 5.9, 7
-local PERIOD, ECCENTRICITY, FIGURE_SIZE = 9.6, .28, 2.2
-local ORBIT_CENTER, ORBIT_AXES = V(0, 6.6, -3.1), V(9.5, 2.1, 8.6)
+local PERIOD, ECCENTRICITY, FIGURE_SIZE = 9.6, .28, 2.8
+local ORBIT_CENTER, ORBIT_AXES = V(0, 7, -3.1), V(10.8, 2.3, 9.6)
 local ORBIT_ROLL = .25
 -- Turn the low rear passage onto the flank, clear of the owner's usual head sightline.
 local ORBIT_BASIS = CFrame.Angles(0, math.pi / 3, 0)
 local FLAT = CFrame.Angles(-math.pi / 2, 0, 0)
+-- Seen from afar the head would shrink to a speck: past FAR_FROM studs it grows, up to FAR_GAIN more at FAR_TO.
+local FAR_FROM, FAR_TO, FAR_GAIN = 24, 80, .9
 
 type Shape = { id: string?, size: Vector3, center: Vector3, pivot: Vector3 }
 -- metrics.json: native Roblox sizes; centres = bounds_blender midpoint converted (X,Z,-Y).
@@ -79,7 +81,7 @@ local SHAPES: { [string]: Shape } = {
 local COMA_SCALE = SHAPES.Nucleus.size / SHAPES.Coma.size * 1.4
 local COMA_AT = SHAPES.Nucleus.center - SHAPES.Coma.center * COMA_SCALE
 -- TailLink0's nucleus-local attachment from metrics; shorter links follow turns without kinks.
--- Native lengths scale with the head: 21.56 studs of plume at 2.2, with one-third overlap.
+-- Native lengths scale with the head: 27.44 studs of plume at 2.8, with one-third overlap.
 local TAIL_ROOT = V(.998623133, 0, .045423251) * FIGURE_SIZE
 local TAIL_LENGTHS = { 2.1, 2, 1.9, 1.8, 1.7, 1.6, 1.5, 1.4 }
 local TAIL_WIDTHS = { 4, 3.55, 3.1, 2.65, 2.2, 1.8, 1.4, 1.05 }
@@ -304,11 +306,11 @@ local function comet(scene: AuraKit.Scene, m: Motion): (Attachment, Attachment, 
 	local blades: { Pair } = table.create(3)
 	-- Never yield build()/mount(): publish each complete pair into the running scene as it loads.
 	task.spawn(function()
-		nucleus = pair(scene, "Nucleus", "Nucleus", CORE, 0, 2.4, .35)
-		coma = pair(scene, "Coma", "Coma", rgb(90, 215, 255), .55, 2.0, .75)
+		nucleus = pair(scene, "Nucleus", "Nucleus", rgb(175, 228, 255), 0, 3.4, .35)
+		coma = pair(scene, "Coma", "Coma", rgb(90, 215, 255), .5, 2.3, .75)
 		for i = 1, TAIL_COUNT do
 			local u = (i - 1) / (TAIL_COUNT - 1)
-			tails[i] = pair(scene, "Tail" .. i, "Tail", TAIL_ICE:Lerp(INDIGO, u), .1 + .5 * u, 1.8, .6)
+			tails[i] = pair(scene, "Tail" .. i, "Tail", TAIL_ICE:Lerp(INDIGO, u), .05 + .45 * u, 2.3, .6)
 		end
 		for i = 1, 3 do
 			blades[i] = pair(scene, "StreamingBlade" .. i, "Blade", ICE, .5, 1.8, .5)
@@ -324,10 +326,10 @@ local function comet(scene: AuraKit.Scene, m: Motion): (Attachment, Attachment, 
 		local first = AuraKit.pin(scene.body, "PlumeRoot" .. i, Vector3.zero)
 		local last = AuraKit.pin(scene.body, "PlumeTip" .. i, Vector3.zero)
 		local beam = AuraKit.beam(scene.body, first, last,
-			ColorSequence.new(TAIL_ICE:Lerp(INDIGO, (i - 1) / (TAIL_COUNT - 1))), 1, 0, NumberSequence.new(.91, .98))
+			ColorSequence.new(TAIL_ICE:Lerp(INDIGO, (i - 1) / (TAIL_COUNT - 1))), 1, 0, NumberSequence.new(.5, .9))
 		beam.Name, beam.Texture = "SoftIcePlume", Textures.BeamFeather
 		beam.TextureMode, beam.TextureLength, beam.TextureSpeed = Enum.TextureMode.Stretch, 1, 0
-		beam.LightEmission, beam.Brightness, beam.Enabled = 1, .45, false
+		beam.LightEmission, beam.Brightness, beam.Enabled = .6, 1.2, false
 		glows[i] = { first = first, last = last, beam = beam }
 	end
 	local count = 1
@@ -346,6 +348,8 @@ local function comet(scene: AuraKit.Scene, m: Motion): (Attachment, Attachment, 
 	local snow = AuraKit.pin(scene.body, "WakeSnow", Vector3.zero)
 	local mist = AuraKit.pin(scene.body, "WakeMist", Vector3.zero)
 	local flare = AuraKit.image(scene.body, "PerihelionHeart", Textures.LibStar11, Vector2.one, LINE)
+	-- The one layer that still reads when the ice is a few pixels wide: a star on the nucleus, at every quality level.
+	local star = AuraKit.image(scene.body, "CometStar", Textures.StarPoint, Vector2.one, CORE)
 	table.insert(scene.layers, function(frame)
 		local t, age, lod = m.time, m.age, frame.lod
 		local gesture = envelope(t % 30 - 4, .85, 1.7, 3.6)
@@ -398,12 +402,14 @@ local function comet(scene: AuraKit.Scene, m: Motion): (Attachment, Attachment, 
 		lastLod = lod
 		local root = frame.heading * head
 		m.head = root
-		local scale = Vector3.one * FIGURE_SIZE
+		local far = ramp((frame.camera.Position - root.Position).Magnitude, FAR_FROM, FAR_TO)
+		local grown = FIGURE_SIZE * (1 + FAR_GAIN * far)
+		local scale = Vector3.one * grown
 		local alpha = m.headAlpha * clearance(frame, root * (SHAPES.Nucleus.center * scale),
 			(SHAPES.Nucleus.size * scale).Magnitude * .5)
 		local shine = envelope(age - .6, .4, .9, 1.8) * m.activity
 		dress(nucleus, root, scale, alpha, shine)
-		local comaPose, comaScale = root * CFrame.new(COMA_AT * FIGURE_SIZE), COMA_SCALE * FIGURE_SIZE
+		local comaPose, comaScale = root * CFrame.new(COMA_AT * grown), COMA_SCALE * grown
 		dress(coma, comaPose, comaScale, m.headAlpha * clearance(frame,
 			comaPose * (SHAPES.Coma.center * comaScale), (SHAPES.Coma.size * comaScale).Magnitude * .5), shine)
 		for i = 1, TAIL_COUNT do
@@ -420,9 +426,9 @@ local function comet(scene: AuraKit.Scene, m: Motion): (Attachment, Attachment, 
 			if glow.beam.Enabled then
 				glow.first.WorldPosition = pose.Position
 				glow.last.WorldPosition = pose * V(scales[i].X, 0, 0)
-				glow.beam.Width0 = SHAPES.Tail.size.Y * scales[i].Y * 1.35
-				glow.beam.Width1 = if i < TAIL_COUNT then SHAPES.Tail.size.Y * scales[i + 1].Y * 1.35 else .1
-				glow.beam.Brightness = (.45 + .35 * (stretch - 1)) * opacity
+				glow.beam.Width0 = SHAPES.Tail.size.Y * scales[i].Y * 1.6
+				glow.beam.Width1 = if i < TAIL_COUNT then SHAPES.Tail.size.Y * scales[i + 1].Y * 1.6 else .1
+				glow.beam.Brightness = (1.2 + .4 * (stretch - 1)) * opacity
 			end
 		end
 		for i, blade in blades do
@@ -438,10 +444,18 @@ local function comet(scene: AuraKit.Scene, m: Motion): (Attachment, Attachment, 
 		source.WorldCFrame = root
 		snow.WorldCFrame = frame.heading * poses[1]
 		mist.WorldCFrame = frame.heading * poses[3]
+		star.Visible = alpha > .001
+		if star.Visible then
+			-- In front of the coma from this camera: faint up close so the ice shows through, strong from afar.
+			local front = root.Position + (frame.camera.Position - root.Position).Unit * (grown * 1.7)
+			star.CFrame = CFrame.new(scene.body.CFrame:PointToObjectSpace(front)) * AuraKit.cameraSpace(scene.body, frame)
+			star.Size = Vector2.one * grown * (4.6 + .5 * math.sin(t * 1.7) + 1.4 * far + 1.5 * shine)
+			star.Transparency = 1 - (.34 + .5 * far + .2 * shine) * alpha
+		end
 		flare.Visible = lod == 0 and shine > .001
 		if flare.Visible then
 			flare.CFrame = CFrame.new(scene.body.CFrame:PointToObjectSpace(root.Position)) * AuraKit.cameraSpace(scene.body, frame)
-			flare.Size = Vector2.one * (1.6 + 2.5 * shine)
+			flare.Size = Vector2.one * (1.6 + 2.5 * shine) * grown / 2.2
 			flare.Transparency = 1 - .7 * shine * alpha
 		end
 	end)
