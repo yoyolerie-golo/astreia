@@ -14,7 +14,7 @@ local SILVER = rgb(166, 194, 240)
 -- Neon at full value burns to white on pieces this large (seen in game): the drawing keeps a deeper tone.
 local GOLD = rgb(226, 160, 66)
 local IVORY = rgb(168, 164, 150)
-local AMBER = rgb(236, 150, 60)
+local AMBER = rgb(201, 121, 42)
 local WING_MAP = (Textures :: any).SilverMothWingMap :: string?
 local MOON_MAP = (Textures :: any).SilverMothCrescentMap :: string?
 
@@ -35,7 +35,7 @@ local SHAPES: { [string]: Shape } = {
 	MoonInlay = { id = (AuraMeshes :: any).SilverMothCrescentInlay :: string?, size = V(7.9722, 7.2264, 7.6287), center = V(0, .0051, 0), pivot = Vector3.zero },
 }
 
-local WING_SIZE, MOON_SIZE, MOTH_SIZE = 1.4, 1.0, 1.25
+local WING_SIZE, MOON_SIZE, MOTH_SIZE = 1.4, 1.0, 1.0
 local MIRROR_BACK = CFrame.Angles(0, math.pi, 0)
 local MIRROR_MOTH = CFrame.Angles(0, 0, math.pi)
 -- Shoulder sockets stay on the wearer; only attachments on the sculpt grow with the mesh.
@@ -47,6 +47,7 @@ local MOON_HOME = V(6, 12, -7)
 -- Ring and pendant are part of the crescent inlay, not independent meshes.
 local RING_PLANE = CFrame.Angles(0, 0, -.42) * CFrame.Angles(1.10, 0, 0)
 local OPEN, FINISH = 1.96, 5.8
+local SPAN_RISE, SPAN_HOLD = .72, .8
 local RIDER_SIGHTLINES = { -.9, .8, 2.0, 4.1 }
 local COVER_MARGIN = V(.40, .40, .40)
 
@@ -61,11 +62,11 @@ type Moth = { body: Piece?, right: Pair, left: Pair }
 
 local function makePair(
 	make: Maker, name: string, key: string, size: number, color: Color3, alpha: number,
-	line: Color3, map: string?, glow: number?
+	line: Color3, lineAlpha: number, map: string?, glow: number?
 ): Pair
 	return {
 		skin = if glow and (not map or map == "") then nil else make(name, key, size, color, alpha, map, glow),
-		inlay = make(name .. "Inlay", key .. "Inlay", size * 1.015, line, .34, nil, nil),
+		inlay = make(name .. "Inlay", key .. "Inlay", size * 1.015, line, lineAlpha, nil, nil),
 	}
 end
 
@@ -85,12 +86,12 @@ local function cover(frame: AuraKit.Frame, center: CFrame, half: Vector3): numbe
 	return hit
 end
 
-local function lay(piece: Piece?, hinge: CFrame, stretch: number, fade: number, light: number)
+local function lay(piece: Piece?, hinge: CFrame, stretch: number, fade: number, light: number, peakGlow: number?)
 	if not piece then
 		return
 	end
 	local layer = piece.layer
-	layer.part.Transparency = math.lerp(piece.alpha, .55, fade)
+	layer.part.Transparency = math.lerp(piece.alpha, math.max(piece.alpha, .55), fade)
 	layer.part.CFrame = hinge * CFrame.new(piece.offset * stretch)
 	if stretch ~= piece.stretch then
 		layer.part.Size = piece.baseSize * stretch
@@ -100,7 +101,7 @@ local function lay(piece: Piece?, hinge: CFrame, stretch: number, fade: number, 
 	if paint and light ~= piece.light then
 		local tint = piece.color:Lerp(IVORY, .26 * light)
 		paint.Color, paint.EmissiveTint = tint, tint
-		paint.EmissiveStrength = math.lerp(piece.glow, 1.3, light)
+		paint.EmissiveStrength = math.lerp(piece.glow, peakGlow or math.max(piece.glow, 1.3), light)
 		piece.light = light
 	end
 end
@@ -123,7 +124,7 @@ local function hidePair(shell: Pair)
 end
 
 local function wingAngles(
-	t: number, quiet: number, activity: number, age: number, show: number, sign: number
+	t: number, quiet: number, activity: number, age: number, show: number, span: number, sign: number
 ): (number, number, number, number, number, number, number)
 	local phase = TAU * t / 3.3 + .08 * sign
 	local tuck = quiet % 10.2 - 4.1
@@ -132,13 +133,13 @@ local function wingAngles(
 	local tremor = math.sin(TAU * shiver / .56) * envelope(shiver, .23, .36, 1.12) * rehearsing
 	local foreFold = envelope(tuck - .33, .95, 1.40, 2.65) * rehearsing
 	local hindFold = envelope(tuck - .52, .97, 1.43, 2.68) * rehearsing
-	local fore = math.lerp(-13 + (9 * math.sin(phase) - 2 * math.sin(2 * phase + .6)) * activity + 3 * tremor, 68, foreFold)
+	local fore = math.lerp(-13 + (11.5 * math.sin(phase) - 2 * math.sin(2 * phase + .6)) * activity + 3 * tremor, 68, foreFold)
 	fore -= 8 * envelope(tuck, .33, .4, .8) * rehearsing
 	local hind = math.lerp(-22 + (8 * math.sin(phase - .44) - 1.5 * math.sin(2 * phase - .24)) * activity + 1.6 * tremor, 56, hindFold)
-	local tail = -9 + 12 * math.sin(phase - 1.23) * activity - 14 * envelope(tuck - .82, 1.02, 1.64, 2.72) * rehearsing
+	local tail = -9 + 19 * math.sin(phase - 2.03) * activity - 14 * envelope(tuck - .82, 1.02, 1.64, 2.72) * rehearsing
 	-- Keep the scaled ribbon clear of the floor without moving its socket off the hindwing.
 	local lift = 11.6 + 1.4 * math.sin(phase - .44) * activity
-	local droop = -3 + 1.5 * math.sin(phase - 1.71) * activity
+	local droop = -2 + 5.5 * math.sin(phase - 2.40) * activity
 	local rake = -1.4 + 1.4 * math.sin(phase - .26) * activity
 	local fold = math.max(foreFold, hindFold)
 	if show > 0 then
@@ -146,11 +147,11 @@ local function wingAngles(
 		local cocoon = envelope(age - .43, .95, OPEN - .43, 2.48 - .43) * show
 		local lower = envelope(age - .61, .94, OPEN + .16 - .61, 2.67 - .61) * show
 		local trailing = envelope(age - .90, .91, 2.31 - .90, 3.10 - .90) * show
-		local span = envelope(age - OPEN, .54, 1.18, 2.7) * show
-		local recoil = math.sin(TAU * (age - 2.53) / 1.6) * envelope(age - 2.53, .42, .62, 2.09) * show
+		local recoil = math.sin(TAU * (age - 2.53) / 1.6) * envelope(age - 2.53, .42, .62, 2.09) * show * (1 - span)
 		fore = math.lerp(math.lerp(fore - 9 * cock * show, 1, span), 80 + 2 * sign, cocoon) - 7 * recoil
 		hind = math.lerp(math.lerp(hind, -7, span), 69 + 3 * sign, lower) - 5 * recoil
-		rake = math.lerp(rake + 2 * span, -14, cocoon)
+		rake = math.lerp(math.lerp(rake, 5, span), -14, cocoon)
+		lift = math.lerp(lift, 15, span)
 		tail += -17 * trailing + 13 * recoil
 		droop += 3 * trailing - 2.5 * recoil
 		fold = math.max(fold, cocoon, lower)
@@ -183,7 +184,7 @@ local function mothFlight(
 	i: number, high: boolean, moonReady: boolean, hasRing: boolean, age: number, show: number
 ): (CFrame, number)
 	local sign = if i % 2 == 1 then 1 else -1
-	local phase = .21 + (i - 1) / 6
+	local phase = .21 + (i - 1) / 4
 	local period = 10.4 + (i % 3) * .8
 	local cycle = (flight / period + phase) % 1
 	local angle = TAU * (cycle - .26)
@@ -218,8 +219,8 @@ local function mothFlight(
 		local nose = heading:VectorToWorldSpace(V(-math.sin(a), .65 * (1 - climb), math.cos(a)))
 		pose = pose:Lerp(CFrame.lookAlong(p, nose) * CFrame.Angles(0, 0, -.39), spiral)
 	end
-	local beat = TAU * (2.12 + .14 * (i % 3)) * t + phase * TAU
-	local flying = math.lerp(17, 7 + 28 * math.sin(beat) + 4 * math.sin(2 * beat + .7), activity)
+	local beat = TAU * (2 * t + phase)
+	local flying = math.lerp(17, 7 + 34 * math.cos(beat), activity)
 	return pose, math.lerp(flying, 37, land) * RAD
 end
 
@@ -335,23 +336,23 @@ local function build(character: Model, ctx: AuraKit.Context): AuraKit.Handle
 			local name = if sign > 0 then "Right" else "Left"
 			table.insert(sides, {
 				sign = sign, perch = nil,
-				fore = makePair(make, name .. "Forewing", "Fore", WING_SIZE, BLUE, .12, GOLD, WING_MAP, 1.04),
-				hind = makePair(make, name .. "Hindwing", "Hind", WING_SIZE, VIOLET, .16, GOLD, WING_MAP, 1.09),
-				tail = makePair(make, name .. "Ribbon", "Tail", WING_SIZE, SILVER, .45, IVORY, nil, nil),
+				fore = makePair(make, name .. "Forewing", "Fore", WING_SIZE, BLUE, .12, GOLD, .34, WING_MAP, 1.04),
+				hind = makePair(make, name .. "Hindwing", "Hind", WING_SIZE, VIOLET, .16, GOLD, .34, WING_MAP, 1.09),
+				tail = makePair(make, name .. "Ribbon", "Tail", WING_SIZE, SILVER, .55, IVORY, .50, nil, nil),
 			})
 		end
-		local moon = makePair(make, "Crescent", "Moon", MOON_SIZE, ICE, .07, IVORY, MOON_MAP, 1.20)
+		local moon = makePair(make, "Crescent", "Moon", MOON_SIZE, ICE, .07, rgb(214, 176, 110), .60, MOON_MAP, 1.60)
 		local hasMoon = moon.skin ~= nil or moon.inlay ~= nil
 		local moths: { Moth } = {}
-		local count = if scene.quality == "high" or not scene.quality then 6
+		local count = if scene.quality == "high" or not scene.quality then 4
 			elseif scene.quality == "low" and not ctx.isLocal then 0 else 3
 		for i = 1, count do
-			local core = make("LanternBody" .. i, "Body", MOTH_SIZE, AMBER, 0, nil, nil)
-			local right = makePair(make, "LanternRight" .. i, "LanternWing", MOTH_SIZE, ICE, .35, GOLD, nil, nil)
+			local core = make("LanternBody" .. i, "Body", MOTH_SIZE, AMBER, .15, nil, nil)
+			local right = makePair(make, "LanternRight" .. i, "LanternWing", MOTH_SIZE, ICE, .60, SILVER, .50, nil, nil)
 			if not core and not right.skin and not right.inlay then
 				break
 			end
-			local left = makePair(make, "LanternLeft" .. i, "LanternWing", MOTH_SIZE, ICE, .35, GOLD, nil, nil)
+			local left = makePair(make, "LanternLeft" .. i, "LanternWing", MOTH_SIZE, ICE, .60, SILVER, .50, nil, nil)
 			moths[i] = { body = core, right = right, left = left }
 		end
 		if scene.container ~= container then
@@ -387,12 +388,12 @@ local function build(character: Model, ctx: AuraKit.Context): AuraKit.Handle
 			nextPose = frame.time + 1 / 18
 			local heading = frame.heading
 			local feet = heading * CFrame.new(0, -footToRoot, 0)
-			local span = envelope(age - OPEN, .54, 1.18, 2.70) * show
+			local span = envelope(age - OPEN, SPAN_RISE, SPAN_RISE + SPAN_HOLD, 2.70) * show
 			local stretch = 1 + .10 * span
 			local size = WING_SIZE * stretch
 			local light = envelope(age - 2.06, .54, 1.12, 2.52) * show
 			for i, side in sides do
-				local fore, hind, tail, lift, droop, rake, folded = wingAngles(t, quiet, activity, age, show, side.sign)
+				local fore, hind, tail, lift, droop, rake, folded = wingAngles(t, quiet, activity, age, show, span, side.sign)
 				local front, rear, ribbon = wingHinges(feet, side.sign, size, fore, hind, tail, lift, droop, rake)
 				for j = 1, 3 do
 					local shell = if j == 1 then side.fore elseif j == 2 then side.hind else side.tail
@@ -401,7 +402,12 @@ local function build(character: Model, ctx: AuraKit.Context): AuraKit.Handle
 					if shape then
 						local centered = hinge * CFrame.new(shape.offset * stretch)
 						local overlap = cover(frame, centered, shape.half * stretch)
-						lay(shell.skin, hinge, stretch, math.max(.74 * folded, overlap), light)
+						local fade = math.max(.74 * folded, overlap)
+						if j == 2 then
+							lay(shell.skin, hinge, stretch, fade, span, 2.6)
+						else
+							lay(shell.skin, hinge, stretch, fade, light)
+						end
 						lay(shell.inlay, hinge, stretch, .65 * overlap, 0)
 					end
 					local pin = spray[i][j]
@@ -488,7 +494,7 @@ local function build(character: Model, ctx: AuraKit.Context): AuraKit.Handle
 					continue
 				end
 				local side = sides[if i % 2 == 1 then 1 else 2]
-				local high = hasMoon and i % 3 == 2
+				local high = hasMoon and (i == 1 or i == 4)
 				local pose, flap = mothFlight(heading, moonPose, side.perch, t, flight, activity, i, high, hasMoon, moon.inlay ~= nil, age, show)
 				local core = moth.body
 				local fade = if core then cover(frame, pose * CFrame.new(core.offset), core.half + V(1.20, .45, 0)) else 0

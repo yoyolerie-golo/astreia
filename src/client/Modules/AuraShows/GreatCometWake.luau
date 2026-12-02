@@ -16,9 +16,11 @@ local INDIGO = rgb(130, 110, 255)
 local ICE_MAP = (Textures :: any).GreatCometWakeIcePaint :: string?
 local FLOW_MAP = (Textures :: any).GreatCometWakeFlowPaint :: string?
 local CLIMB, TURN, IMPACT, REFORM, RETURN, FINISH = 1, 1.6, 2.4, 5.2, 5.9, 7
-local PERIOD, ECCENTRICITY, FIGURE_SIZE = 9.6, .28, 1.9
-local ORBIT_CENTER, ORBIT_AXES = V(0, 7.6, -3.1), V(9.5, 2.1, 10.1)
+local PERIOD, ECCENTRICITY, FIGURE_SIZE = 9.6, .28, 2.2
+local ORBIT_CENTER, ORBIT_AXES = V(0, 6.6, -3.1), V(9.5, 2.1, 8.6)
 local ORBIT_ROLL = .25
+-- Turn the low rear passage onto the flank, clear of the owner's usual head sightline.
+local ORBIT_BASIS = CFrame.Angles(0, math.pi / 3, 0)
 local FLAT = CFrame.Angles(-math.pi / 2, 0, 0)
 
 type Shape = { id: string?, size: Vector3, center: Vector3, pivot: Vector3 }
@@ -72,19 +74,19 @@ local SHAPES: { [string]: Shape } = {
 	},
 }
 
--- Match the coma's bounds to 1.6 times the nucleus on every axis, centred on its ice core.
+-- Match the coma's bounds to 1.4 times the nucleus on every axis, centred on its ice core.
 -- Both coma pieces retain their shared authored pivot; only the common hinge is translated.
-local COMA_SCALE = SHAPES.Nucleus.size / SHAPES.Coma.size * 1.6
+local COMA_SCALE = SHAPES.Nucleus.size / SHAPES.Coma.size * 1.4
 local COMA_AT = SHAPES.Nucleus.center - SHAPES.Coma.center * COMA_SCALE
 -- TailLink0's nucleus-local attachment from metrics; shorter links follow turns without kinks.
--- Native lengths scale with the head: 20.615 studs of plume at 1.9, with 25% overlap.
+-- Native lengths scale with the head: 21.56 studs of plume at 2.2, with one-third overlap.
 local TAIL_ROOT = V(.998623133, 0, .045423251) * FIGURE_SIZE
 local TAIL_LENGTHS = { 2.1, 2, 1.9, 1.8, 1.7, 1.6, 1.5, 1.4 }
 local TAIL_WIDTHS = { 4, 3.55, 3.1, 2.65, 2.2, 1.8, 1.4, 1.05 }
 local TAIL_COUNT, HISTORY_COUNT = #TAIL_LENGTHS, 161
 local TAIL_SPAN = TAIL_LENGTHS[TAIL_COUNT]
 for i = 1, TAIL_COUNT - 1 do
-	TAIL_SPAN += TAIL_LENGTHS[i] * .75
+	TAIL_SPAN += TAIL_LENGTHS[i] * (2 / 3)
 end
 
 type Piece = {
@@ -119,20 +121,21 @@ local function make(
 end
 
 local function pair(
-	scene: AuraKit.Scene, name: string, shape: string, color: Color3, transparency: number, glow: number
+	scene: AuraKit.Scene, name: string, shape: string, color: Color3, transparency: number, glow: number,
+	inlayTransparency: number?
 ): Pair
 	local map = if shape == "Coma" or shape == "Tail" then FLOW_MAP else ICE_MAP
 	return {
 		skin = make(scene, name .. "Paint", SHAPES[shape], color, transparency, map, glow, true),
-		inlay = make(scene, name .. "Inlay", SHAPES[shape .. "Inlay"], LINE, .3, nil, 1, false),
+		inlay = make(scene, name .. "Inlay", SHAPES[shape .. "Inlay"], LINE, inlayTransparency or .3, nil, 1, false),
 	}
 end
 
-local function lay(piece: Piece?, hinge: CFrame, scale: Vector3, alpha: number, surge: number?)
+local function lay(piece: Piece?, hinge: CFrame, scale: Vector3, alpha: number, surge: number?, opacityCap: number?)
 	if not piece then
 		return
 	end
-	local opacity = piece.alpha * math.clamp(alpha, 0, 1)
+	local opacity = (if opacityCap then math.min(piece.alpha, opacityCap) else piece.alpha) * math.clamp(alpha, 0, 1)
 	local part = piece.layer.part
 	part.Transparency = 1 - opacity
 	if opacity <= .001 then
@@ -149,16 +152,16 @@ local function lay(piece: Piece?, hinge: CFrame, scale: Vector3, alpha: number, 
 	end
 end
 
-local function dress(p: Pair, hinge: CFrame, scale: Vector3, alpha: number, surge: number?)
-	lay(p.skin, hinge, scale, alpha, surge)
-	lay(p.inlay, hinge, scale * 1.012, alpha)
+local function dress(p: Pair, hinge: CFrame, scale: Vector3, alpha: number, surge: number?, opacityCap: number?)
+	lay(p.skin, hinge, scale, alpha, surge, opacityCap)
+	lay(p.inlay, hinge, scale * 1.012, alpha, nil, opacityCap)
 end
 
 -- Test the WHOLE bounds against the camera-to-torso/name corridor, not just the hinge.
 -- Only actual foreground overlaps thin out; clear views retain their painted body.
 local function clearance(frame: AuraKit.Frame, position: Vector3, radius: number): number
 	local eye, result = frame.camera.Position, 1
-	for i = 0, 2 do
+	for i = 0, 4 do
 		local ray = frame.heading * V(0, i * 1.9, 0) - eye
 		local u = (position - eye):Dot(ray) / math.max(.001, ray:Dot(ray))
 		if u > 0 and u < 1 then
@@ -185,8 +188,8 @@ local function anomaly(t: number): number
 end
 
 local function ellipse(a: number): Vector3
-	return ORBIT_CENTER + V(ORBIT_AXES.X * math.sin(a),
-		ORBIT_AXES.Y * math.cos(a) + ORBIT_ROLL * math.sin(a), -ORBIT_AXES.Z * math.cos(a))
+	return ORBIT_BASIS:VectorToWorldSpace(ORBIT_CENTER + V(ORBIT_AXES.X * math.sin(a),
+		ORBIT_AXES.Y * math.cos(a) + ORBIT_ROLL * math.sin(a), -ORBIT_AXES.Z * math.cos(a)))
 end
 
 local function idle(t: number): Vector3
@@ -232,7 +235,7 @@ end
 
 local function aim(p: Vector3, back: Vector3, bank: number, previousUp: Vector3?, blend: number): (CFrame, Vector3)
 	local x = back.Unit
-	local normal = V(-ORBIT_ROLL / ORBIT_AXES.X, 1, ORBIT_AXES.Y / ORBIT_AXES.Z).Unit
+	local normal = ORBIT_BASIS:VectorToWorldSpace(V(-ORBIT_ROLL / ORBIT_AXES.X, 1, ORBIT_AXES.Y / ORBIT_AXES.Z)).Unit
 	local desiredUp = normal - x * normal:Dot(x)
 	local transported = if previousUp then previousUp - x * previousUp:Dot(x) else desiredUp
 	if transported.Magnitude < .001 then
@@ -298,17 +301,17 @@ local function comet(scene: AuraKit.Scene, m: Motion): (Attachment, Attachment, 
 	local nucleus: Pair = {}
 	local coma: Pair = {}
 	local tails: { Pair } = table.create(TAIL_COUNT)
-	local blades: { Pair } = table.create(4)
+	local blades: { Pair } = table.create(3)
 	-- Never yield build()/mount(): publish each complete pair into the running scene as it loads.
 	task.spawn(function()
-		nucleus = pair(scene, "Nucleus", "Nucleus", CORE, .08, 2.2)
-		coma = pair(scene, "Coma", "Coma", TEAL, .45, 1.7)
+		nucleus = pair(scene, "Nucleus", "Nucleus", CORE, 0, 2.4, .35)
+		coma = pair(scene, "Coma", "Coma", rgb(90, 215, 255), .55, 2.0, .75)
 		for i = 1, TAIL_COUNT do
 			local u = (i - 1) / (TAIL_COUNT - 1)
-			tails[i] = pair(scene, "Tail" .. i, "Tail", TAIL_ICE:Lerp(INDIGO, u), .2 + .55 * u, 1.8)
+			tails[i] = pair(scene, "Tail" .. i, "Tail", TAIL_ICE:Lerp(INDIGO, u), .1 + .5 * u, 1.8, .6)
 		end
-		for i = 1, 4 do
-			blades[i] = pair(scene, "StreamingBlade" .. i, "Blade", ICE, .4, 1.8)
+		for i = 1, 3 do
+			blades[i] = pair(scene, "StreamingBlade" .. i, "Blade", ICE, .5, 1.8, .5)
 		end
 	end)
 	local poses: { CFrame } = table.create(TAIL_COUNT, CFrame.identity)
@@ -388,8 +391,8 @@ local function comet(scene: AuraKit.Scene, m: Motion): (Attachment, Attachment, 
 				end
 				poses[i], tailUps[i] = aim(a, back, .09 * math.sin(t * TAU / 6.8 - i * .38)
 					+ .12 * envelope(t % 30 - 4 - .13 * i, .85, 1.7, 3.6), tailUps[i], blend)
-				scales[i] = V(back.Magnitude, TAIL_WIDTHS[i] * FIGURE_SIZE, TAIL_WIDTHS[i] * FIGURE_SIZE)
-				distance += length * .75
+				scales[i] = V(back.Magnitude, TAIL_WIDTHS[i] * FIGURE_SIZE * 1.15, TAIL_WIDTHS[i] * FIGURE_SIZE * 1.15)
+				distance += length * (2 / 3)
 			end
 		end
 		lastLod = lod
@@ -493,24 +496,27 @@ local function groundLayers(scene: AuraKit.Scene, ground: AuraKit.Ground, m: Mot
 			local yaw = a + (if i % 2 == 0 then math.pi else 0)
 			local lean = .08 * envelope(cue, .5, 2.25, 3.7)
 			local size = 6.3 + .3 * math.sin(i * 2.1)
-			local pose = m.floor * CFrame.new(5.8 * math.cos(a), -size * sink, 5.8 * math.sin(a))
+			local pose = m.floor * CFrame.new(7.2 * math.cos(a), -size * sink, 7.2 * math.sin(a))
 				* CFrame.Angles(0, yaw, 0) * CFrame.Angles(lean, 0, .035 * math.sin(cue * 1.4 + i) * rise)
 			local alpha = ramp(rise, 0, .6) * (1 - sink) * active
-			alpha *= clearance(frame, pose * V(0, size * rise * .5, 0), size * .6)
-			dress(blade, pose, V(size, math.max(.001, size * rise), size), alpha)
+			local centre = pose * V(0, size * rise * .5, 0)
+			local view = clearance(frame, centre, size * .6)
+			alpha *= view
+			local foreground = (centre - frame.heading.Position):Dot(frame.heading.LookVector) > 0 or view < 1
+			dress(blade, pose, V(size, math.max(.001, size * rise), size), alpha, nil, if foreground then .5 else nil)
 		end
 	end)
 end
 
 local function companions(scene: AuraKit.Scene, m: Motion)
-	local shards: { Pair } = table.create(8)
+	local shards: { Pair } = table.create(6)
 	local shed: { Pair } = table.create(6)
 	local little: Pair = {}
 	local littleComa: Pair = {}
 	local littleTail: Pair = {}
 	task.spawn(function()
-		for i = 1, 8 do
-			shards[i] = pair(scene, "MoonShard" .. i, "Shard", ICE, .16, 1.8)
+		for i = 1, 6 do
+			shards[i] = pair(scene, "MoonShard" .. i, "Shard", ICE, .16, 2.0)
 		end
 		for i = 1, 6 do
 			shed[i] = pair(scene, "ShedIce" .. i, "Shard", ICE, .2, 1.8)
@@ -520,7 +526,7 @@ local function companions(scene: AuraKit.Scene, m: Motion)
 		littleTail = pair(scene, "LittleTail", "Tail", TAIL_ICE, .55, 1.8)
 	end)
 	local glints: { ImageHandleAdornment } = {}
-	for i = 1, 8 do
+	for i = 1, 6 do
 		glints[i] = AuraKit.image(scene.body, "ShardGlint", Textures.LibStar11, Vector2.one * .55, LINE)
 	end
 	local lastLod = -1
@@ -531,21 +537,21 @@ local function companions(scene: AuraKit.Scene, m: Motion)
 		end
 		lastLod = lod
 		local facing = AuraKit.cameraSpace(scene.body, frame)
-		for i = 1, 8 do
-			local a = i * TAU / 8 - t * .16 + .09 * math.sin(t * .41 + i)
+		for i = 1, 6 do
+			local a = i * TAU / 6 - t * .16 + .09 * math.sin(t * .41 + i)
 			local r = 6.7 + 1.3 * math.sin(i * 2.1) + .25 * math.sin(t * .6 + i)
 			local p = V(r * math.cos(a), -.9 + (i % 4) * 1.65 + .45 * math.sin(t * .63 - i), r * math.sin(a) - 1.2)
 			local pose = frame.heading * CFrame.new(p)
-				* CFrame.Angles(.32 * math.sin(t * .38 + i), .6 * math.sin(t * .31 + i * .7), a + .45 * math.sin(t * .48 + i))
+				* CFrame.Angles(.32 * math.sin(t * .19 + i), .6 * math.sin(t * .155 + i * .7), a + .45 * math.sin(t * .24 + i))
 			local show = lod == 0 or (lod == 1 and i % 2 == 0)
-			local alpha = if show then clearance(frame, pose.Position, 1) else 0
+			local alpha = if show then clearance(frame, pose.Position, (SHAPES.Shard.size * 2.4).Magnitude * .5) else 0
 			local shard = shards[i]
 			if shard then
-				dress(shard, pose, Vector3.one * 1.8, alpha)
+				dress(shard, pose, Vector3.one * 2.4, alpha)
 			end
 			glints[i].Visible = show
 			if show then
-				local tip = pose * V(0, .99, 0)
+				local tip = pose * V(0, 1.2, 0)
 				glints[i].CFrame = CFrame.new(scene.body.CFrame:PointToObjectSpace(tip)) * facing
 				glints[i].Transparency = 1 - alpha * (.22 + .36 * (.5 + .5 * math.sin(t * .92 + i * 1.7)))
 			end
@@ -655,8 +661,8 @@ local function orbitTrack(scene: AuraKit.Scene)
 	local poses: { CFrame } = {}
 	for i = 1, 4 do
 		local a = (i - 1) * TAU / 4
-		local tangent = V(ORBIT_AXES.X * math.cos(a),
-			-ORBIT_AXES.Y * math.sin(a) + ORBIT_ROLL * math.cos(a), ORBIT_AXES.Z * math.sin(a))
+		local tangent = ORBIT_BASIS:VectorToWorldSpace(V(ORBIT_AXES.X * math.cos(a),
+			-ORBIT_AXES.Y * math.sin(a) + ORBIT_ROLL * math.cos(a), ORBIT_AXES.Z * math.sin(a)))
 		local x = tangent.Unit
 		poses[i] = CFrame.fromMatrix(ellipse(a), x, (UP - x * x.Y).Unit)
 		handles[i] = tangent.Magnitude * .55228475

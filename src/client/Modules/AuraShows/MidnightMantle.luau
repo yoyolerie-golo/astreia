@@ -140,7 +140,8 @@ end
 type Piece = { layer: AuraKit.SculptLayer, offset: CFrame }
 type Visual = { piece: Piece, transparency: number, inlay: boolean }
 type Joint = { part: Part, pose: CFrame, visuals: { Visual } }
-type Motion = { time: number, orbit: number, age: number, strength: number, flare: number, base: CFrame }
+type Loading = { remaining: number, started: number? }
+type Motion = { time: number, orbit: number, age: number, strength: number, flare: number, reveal: number, base: CFrame }
 
 local function sculpt(
 	scene: AuraKit.Scene, name: string, shape: Shape, size: number, color: Color3, map: string?
@@ -159,21 +160,21 @@ local function sculpt(
 	return { layer = layer, offset = CFrame.new((shape.center - shape.pivot) * size) }
 end
 
-local function lay(piece: Piece, hinge: CFrame, transparency: number)
-	piece.layer.part.Transparency = transparency
-	if transparency < 1 then
+local function lay(piece: Piece, hinge: CFrame, transparency: number, reveal: number)
+	piece.layer.part.Transparency = 1 - (1 - transparency) * reveal
+	if reveal > 0 and transparency < 1 then
 		piece.layer.part.CFrame = hinge * piece.offset
 	end
 end
 
-local function wardrobe(scene: AuraKit.Scene): { Joint }
+local function wardrobe(scene: AuraKit.Scene, loading: Loading): { Joint }
 	local joints: { Joint } = {}
 	for _, spec in ANATOMY do
 		table.insert(joints, {
 			part = AuraKit.carrier(scene.container, spec.name .. "Hinge"), pose = CFrame.identity, visuals = {},
 		})
 	end
-	-- First loads yield. Mount immediately, as the whale does; publish each hidden piece when ready.
+	-- First loads yield; all four sculpt builders share one reveal barrier.
 	task.spawn(function()
 		local function add(i: number, shape: Shape, name: string, transparency: number, color: Color3,
 			map: string?, size: number, inlay: boolean)
@@ -190,10 +191,11 @@ local function wardrobe(scene: AuraKit.Scene): { Joint }
 				add(i, SHAPES[key], ANATOMY[i].name .. "Sky", if i >= 4 then 0.35 else 0.1, SKY_TINT, map, size, false)
 			end
 			-- Deeper Neon gold keeps the drawing coloured under bloom; lift it 1.2% off the cloth.
-			add(i, SHAPES[key .. "Inlay"], ANATOMY[i].name .. "Gold", 0.28, GOLD, nil, size * 1.012, true)
+			add(i, SHAPES[key .. "Inlay"], ANATOMY[i].name .. "Gold", if i == 3 then 0.45 else 0.28, GOLD, nil, size * 1.012, true)
 		end
 		add(6, SHAPES.Clasp, "IvoryMoonClasp", 0.28, IVORY, nil, WORN_SIZE, true)
 		add(7, SHAPES.Crown, "SevenPointCrown", 0.1, GOLD, nil, CROWN_SIZE, true)
+		loading.remaining -= 1
 	end)
 	return joints
 end
@@ -204,7 +206,7 @@ local function floorRotation(base: CFrame, normal: Vector3): CFrame
 	return CFrame.lookAlong(Vector3.zero, tangent, normal)
 end
 
-local function pose(joints: { Joint }, angles: { CFrame }, base: CFrame, ground: AuraKit.Ground, frame: AuraKit.Frame, flare: number)
+local function pose(joints: { Joint }, angles: { CFrame }, base: CFrame, ground: AuraKit.Ground, flare: number, sky: number, reveal: number)
 	local plate = ground.anchor.Parent :: Part
 	for i, joint in joints do
 		local spec = ANATOMY[i]
@@ -231,25 +233,26 @@ local function pose(joints: { Joint }, angles: { CFrame }, base: CFrame, ground:
 		joint.pose, joint.part.CFrame = at, at
 		for _, visual in joint.visuals do
 			-- Do not whiten the broad embroidery by making it opaque during the signature.
-			lay(visual.piece, at, visual.transparency)
+			lay(visual.piece, at, visual.transparency, reveal)
 			local layer = visual.piece.layer
 			if visual.inlay then
 				layer.part.Color = if i == 6 then IVORY else GOLD:Lerp(IVORY, 0.22 * flare)
 			elseif layer.paint then
-				-- Reveal the map's own sky colours, with only a gentle lift at the crest.
-				layer.paint.EmissiveStrength = 1.8 + 0.2 * flare
+				-- The sky holds at 2.6 for one second; embroidery keeps its authored opacity.
+				local glow = if i == 3 then 2.0 else 1.8
+				layer.paint.EmissiveStrength = glow + (2.6 - glow) * sky
 			end
 		end
 	end
 end
 
 local function animate(
-	scene: AuraKit.Scene, character: Model, root: BasePart, joints: { Joint }, ground: AuraKit.Ground, event: AuraKit.Signature
+	scene: AuraKit.Scene, character: Model, root: BasePart, joints: { Joint }, ground: AuraKit.Ground, event: AuraKit.Signature, loading: Loading
 ): Motion
 	local torsoInstance = character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso")
 	local torso = if torsoInstance and torsoInstance:IsA("BasePart") then torsoInstance else root
 	local shoulderAt = V(0, torso.Size.Y * 0.5 - 0.12, 0)
-	local motion: Motion = { time = 0, orbit = 0, age = -1, strength = 1, flare = 0, base = CFrame.identity }
+	local motion: Motion = { time = 0, orbit = 0, age = -1, strength = 1, flare = 0, reveal = 0, base = CFrame.identity }
 	local fall, train, crown = spring(), spring(), spring()
 	local angles: { CFrame } = table.create(#ANATOMY, CFrame.identity)
 	local previousLook: Vector3? = nil
@@ -257,6 +260,11 @@ local function animate(
 	table.insert(scene.layers, function(frame)
 		local dt = frame.time - lastTime
 		lastTime = frame.time
+		if loading.remaining == 0 and motion.reveal < 1 then
+			local started = loading.started or frame.time
+			loading.started = started
+			motion.reveal = ramp(frame.time, started, started + 0.6)
+		end
 		local look = root.CFrame.LookVector
 		local flat = V(look.X, 0, look.Z)
 		local heading = if flat.Magnitude > 0.001 then CFrame.lookAlong(Vector3.zero, flat) else frame.heading.Rotation
@@ -309,10 +317,11 @@ local function animate(
 			local f = fall.value + billow + V(-18 + 0.7 * math.sin(breath - 0.7) - 0.06 * shrug.X, 0.5 * math.sin(breath - 0.3), 0)
 			angles[2] = rotation(V(math.clamp(f.X, -34, -14), math.clamp(f.Y, -10, 10), math.clamp(f.Z, -8, 8)))
 			angles[3] = rotation(train.value + clip(TRAIN_WIND, age) * story + V(0.18 * math.sin(breath - 1.8), 0.3 * math.sin(breath - 1.2), 0))
-			-- Half-open at rest; the deep pitch retains cloth weight and ground clearance at the larger size.
-			local right = V(-69, 16, 35) + clip(UNFURL, age) * story + shrug + catch * 0.18
+			-- Face-on cloak panels: low tips, swept forward 25 degrees. Keep the existing signature crest.
+			local resting = V(-6, 25, 78):Lerp(V(-69, 16, 35), open)
+			local right = resting + clip(UNFURL, age) * story + shrug + catch * 0.18
 				+ V(0.9 * math.sin(t * TAU / 11.4), 0.6 * math.sin(breath - 0.3), 0.65 * math.sin(breath - 0.6) + speed * 5)
-			local left = V(-69, 16, 35) + clip(UNFURL, age - 0.16) * story + clip(SHRUG, shrugAge - 0.2) * free + catch
+			local left = resting + clip(UNFURL, age - 0.16) * story + clip(SHRUG, shrugAge - 0.2) * free + catch
 				+ V(0.8 * math.sin(t * TAU / 12.8 - 0.35), 0.6 * math.sin(breath - 0.8), 0.6 * math.sin(breath - 1.1) + speed * 4)
 			angles[4] = wing(right, 1)
 			-- Reflection changes yaw/roll signs only. Both local +Z embroidered faces still point back.
@@ -323,7 +332,8 @@ local function animate(
 				* rotation(crown.value + V(1.2 * math.sin(breath - 0.8), t * 3.2 + 3 * math.sin(breath * 0.5), 1.8 * math.sin(breath - 1.4)))
 		end
 		-- Root translation and the worn shoulder anchor remain full-rate, including far silhouette LOD.
-		pose(joints, angles, base, ground, frame, motion.flare)
+		local sky = envelope(age - 1.6, 0.6, 1.6, 2.4) * story
+		pose(joints, angles, base, ground, motion.flare, sky, motion.reveal)
 	end)
 	return motion
 end
@@ -345,7 +355,7 @@ local STITCHES: { Stitch } = {
 	{ joint = 3, at = V(2.3101, -0.0188, 6.3723) }, { joint = 3, at = V(1.6237, -0.0284, 6.3235) },
 }
 
-local function embroidery(scene: AuraKit.Scene, joints: { Joint }, motion: Motion)
+local function embroidery(scene: AuraKit.Scene, joints: { Joint }, motion: Motion, loading: Loading)
 	local stars: { [number]: Piece } = {}
 	local pins: { Attachment } = {}
 	local lines: { { beam: Beam, index: number } } = {}
@@ -370,6 +380,7 @@ local function embroidery(scene: AuraKit.Scene, joints: { Joint }, motion: Motio
 				stars[i] = star
 			end
 		end
+		loading.remaining -= 1
 	end)
 	local function illumination(age: number, i: number): number
 		-- Four connected patches awaken in order; every illumination takes at least half a second.
@@ -388,31 +399,42 @@ local function embroidery(scene: AuraKit.Scene, joints: { Joint }, motion: Motio
 				local tilt = if spec.joint == 3 then -math.pi / 2 else -0.62
 				-- Sewn to the raised surface, not a billboard over the embroidered picture.
 				local at = joints[spec.joint].pose * CFrame.new(spec.at * size) * CFrame.Angles(tilt, 0, 0)
-				lay(star, at, 0.31 - 0.03 * flare + 0.02 * math.sin(t * 0.7 - i))
+				lay(star, at, 0.31 - 0.03 * flare + 0.02 * math.sin(t * 0.7 - i), motion.reveal)
 			else
 				star.layer.part.Transparency = 1
 			end
 		end
 		for _, line in lines do
-			line.beam.Enabled = frame.lod < 2
+			line.beam.Enabled = frame.lod < 2 and motion.reveal > 0
 			if line.beam.Enabled then
-				line.beam.Brightness = 0.9 + 0.48 * illumination(age, line.index)
+				line.beam.Brightness = (0.9 + 0.48 * illumination(age, line.index)) * motion.reveal
 			end
 		end
 	end)
 end
 
-local function companions(scene: AuraKit.Scene, joints: { Joint }, motion: Motion)
+local function companions(scene: AuraKit.Scene, joints: { Joint }, motion: Motion, loading: Loading)
 	local stars: { [number]: Piece } = {}
 	local satellites: { [number]: Piece } = {}
 	local pins: { Attachment } = {}
 	local threads: { Beam } = {}
+	local foot = AuraKit.pin(joints[1].part, "CrownLinkFoot", V(0, 0.8, 0.55))
+	local top = AuraKit.pin(joints[7].part, "CrownLinkTop", V(0, -0.38, 0))
+	local shaft = AuraKit.beam(joints[1].part, foot, top, ColorSequence.new(BLUE), 0.18, 0.08,
+		NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.15, 0.94),
+			NumberSequenceKeypoint.new(0.85, 0.94), NumberSequenceKeypoint.new(1, 1),
+		}))
+	shaft.Name, shaft.Enabled = "CrownStarlightLink", false
+	shaft.Texture, shaft.TextureMode, shaft.TextureSpeed = Textures.BeamFeather, Enum.TextureMode.Stretch, 0
+	shaft.LightEmission = 1
 	for i = 1, 12 do
 		pins[i] = AuraKit.pin(scene.body, "CourtKnot", Vector3.zero)
 	end
 	for i = 1, 12 do
 		local thread = AuraKit.beam(scene.body, pins[i], pins[i % 12 + 1], ColorSequence.new(GOLD), 0.16, 0.16, NumberSequence.new(0.8))
 		thread.Name, thread.LightEmission, thread.Brightness = "CourtThread", 1, 0.55
+		thread.Enabled = false
 		threads[i] = thread
 	end
 	task.spawn(function()
@@ -428,43 +450,49 @@ local function companions(scene: AuraKit.Scene, joints: { Joint }, motion: Motio
 				satellites[i] = star
 			end
 		end
+		loading.remaining -= 1
 	end)
 	table.insert(scene.layers, function(frame)
 		local t, age = motion.time, motion.age
 		local widening = envelope(age - 0.7, 1.5, 2.65, 4.85) * motion.strength
+		local center = motion.base.Rotation + joints[7].pose.Position
+		shaft.Enabled = frame.lod < 2 and motion.reveal > 0
+		shaft.Brightness = (0.35 + 0.1 * motion.flare) * motion.reveal
 		for i, pin in pins do
 			local show = frame.lod == 0 or (frame.lod == 1 and i % 2 == 1)
 			local star = stars[i]
-			if star then
-				star.layer.part.Transparency = if show then 0.1 - 0.06 * widening else 1
+			if star and not show then
+				star.layer.part.Transparency = 1
 			end
 			if show then
 				local a = motion.orbit * 0.085 + 0.10 * math.sin(t * TAU / 14) + (i - 0.5) * TAU / 12
-				local radius = 7.6 + 4.0 * widening + 0.18 * math.sin(t * 0.5 + i)
-				local at = motion.base * CFrame.new(math.sin(a) * radius, 4.4 + 0.24 * math.cos(a * 2) + 0.5 * widening, math.cos(a) * radius)
+				local radius = 3.6 + 2.0 * widening + 0.12 * math.sin(t * 0.5 + i)
+				local at = center * CFrame.new(math.sin(a) * radius, 0.55 + 0.12 * math.cos(a * 2) + 0.2 * widening, math.cos(a) * radius)
 					* CFrame.Angles(0, a + 0.12 * math.sin(t * 0.7 + i), 0.1 * math.sin(t * 0.6 + i))
 				pin.WorldPosition = at.Position
 				if star then
-					lay(star, at, 0.1 - 0.06 * widening)
+					lay(star, at, 0.1 - 0.06 * widening, motion.reveal)
 				end
 			end
-			threads[i].Enabled = frame.lod == 0
-			threads[i].Brightness = 0.55 + 0.42 * widening
+			threads[i].Enabled = frame.lod == 0 and motion.reveal > 0
+			threads[i].Brightness = (0.55 + 0.42 * widening) * motion.reveal
 		end
 		for i, star in satellites do
 			local show = frame.lod == 0 or (frame.lod == 1 and i % 2 == 1)
-			star.layer.part.Transparency = if show then 0.08 else 1
+			if not show then
+				star.layer.part.Transparency = 1
+			end
 			if show then
 				local a = t * 0.16 + i * TAU / 7 + 0.08 * math.sin(t * 0.8 + i)
 				local at = joints[7].pose * CFrame.new(V(math.sin(a) * 1.85, 0.25 + 0.08 * math.sin(a * 2), math.cos(a) * 1.85) * CROWN_SIZE)
 					* CFrame.Angles(0, a, 0.10 * math.sin(t * 0.5 + i))
-				lay(star, at, 0.08)
+				lay(star, at, 0.08, motion.reveal)
 			end
 		end
 	end)
 end
 
-local function fallingStars(scene: AuraKit.Scene, joints: { Joint }, motion: Motion)
+local function fallingStars(scene: AuraKit.Scene, joints: { Joint }, motion: Motion, loading: Loading)
 	local stars: { { piece: Piece, trail: Trail, index: number, shooting: boolean, phase: number } } = {}
 	task.spawn(function()
 		for i = 1, 8 do
@@ -485,6 +513,7 @@ local function fallingStars(scene: AuraKit.Scene, joints: { Joint }, motion: Mot
 			trail.Enabled, trail.Parent = false, star.layer.part
 			table.insert(stars, { piece = star, trail = trail, index = i, shooting = false, phase = 0 })
 		end
+		loading.remaining -= 1
 	end)
 	table.insert(scene.layers, function(frame)
 		local full = frame.lod == 0 and not frame.calm
@@ -497,12 +526,13 @@ local function fallingStars(scene: AuraKit.Scene, joints: { Joint }, motion: Mot
 			local idle = envelope(u, 0.20, 0.60, 1)
 			local quiet = if shooting then 1 - envelope(motion.age, 0.6, 4.95, FINISH) else 1
 			local alpha = if flight then envelope(localAge, 0.45, 0.95, 1.6) * motion.strength else idle * quiet * 0.55
-			local visible = full and alpha > 0.001
+			local visible = full and alpha > 0.001 and motion.reveal > 0
 			local trailOn = visible and (flight or u < 0.96)
 			if star.trail.Enabled ~= trailOn or star.shooting ~= flight or u < star.phase then
 				star.trail:Clear()
 			end
-			star.piece.layer.part.Transparency = if visible then 1 - alpha else 1
+			star.piece.layer.part.Transparency = 1
+			star.trail.Brightness = 0.8 * motion.reveal
 			if visible then
 				local at: CFrame
 				if flight then
@@ -516,7 +546,7 @@ local function fallingStars(scene: AuraKit.Scene, joints: { Joint }, motion: Mot
 					at = joints[3].pose * CFrame.new((start + V(side * 1.7 * u, 0.55 * math.sin(math.pi * u) - 0.10 * u, 2.3 * u)) * TRAIN_SIZE)
 						* CFrame.Angles(-0.6 + 0.25 * math.sin(math.pi * u), 0.3 * math.sin(t * 0.7 + i), side * u * 0.7)
 				end
-				lay(star.piece, at, 1 - alpha)
+				lay(star.piece, at, 1 - alpha, motion.reveal)
 			end
 			star.trail.Enabled = trailOn
 			star.shooting, star.phase = flight, u
@@ -544,19 +574,19 @@ local function nightFloor(scene: AuraKit.Scene, ground: AuraKit.Ground, motion: 
 	table.insert(scene.layers, function(frame)
 		local t, flare = motion.time, motion.flare
 		for i, card in cards do
-			card.beam.Enabled = ground.visible
+			card.beam.Enabled = ground.visible and motion.reveal > 0
 			if ground.visible then
 				card.part.CFrame = plate.CFrame * CFrame.new(0, 0, -0.018 * i)
 					* CFrame.Angles(0, 0, t * card.speed + 0.025 * math.sin(t * 0.4 + i))
-				card.beam.Brightness = (if i == 1 then 0.86 else 0.7) + 0.2 * flare
+				card.beam.Brightness = ((if i == 1 then 0.86 else 0.7) + 0.2 * flare) * motion.reveal
 			end
 		end
 		hem.Visible = ground.visible
-		hem.Transparency = 0.81 - 0.06 * flare
+		hem.Transparency = 1 - (0.19 + 0.06 * flare) * motion.reveal
 		hem.CFrame = CFrame.new(0, 0, -0.065)
 		if dome then
 			local show = frame.lod == 0
-			dome.part.Transparency = if show then 0.98 - 0.015 * flare else 1
+			dome.part.Transparency = if show then 1 - (0.02 + 0.015 * flare) * motion.reveal else 1
 			if show then
 				dome.part.CFrame = motion.base * CFrame.new(0, 6.5, 0)
 					* CFrame.Angles(0, t * 0.018 + 0.025 * math.sin(t * 0.3), 0)
@@ -588,17 +618,33 @@ local MIST: AuraKit.ParticleSpec = {
 		framerate = NumberRange.new(1.7, 2.4), randomStart = true },
 }
 
-local function dust(scene: AuraKit.Scene, joints: { Joint }, ground: AuraKit.Ground)
+local function dust(scene: AuraKit.Scene, joints: { Joint }, ground: AuraKit.Ground, motion: Motion)
+	local rain = table.clone(STAR_DUST)
+	rain.rate, rain.size, rain.fullOnly = 12, 0.34, true
+	rain.life, rain.speed = NumberRange.new(2, 2.8), NumberRange.new(0.2, 0.45)
+	rain.acceleration = V(0, -0.45, 0)
+	local function revealed(): boolean
+		return motion.reveal == 1
+	end
 	for _, side in { -1, 1 } do
 		for i = 1, 2 do
 			local at = V(side * (1.7 + i * 0.95), 0.1, 6.5 + i * 0.65) * TRAIN_SIZE
-			AuraKit.sparkles(scene, AuraKit.pin(joints[3].part, "TrainStardust", at), STAR_DUST)
+			AuraKit.sparkles(scene, AuraKit.pin(joints[3].part, "TrainStardust", at), STAR_DUST, revealed)
 		end
 		local wing = joints[if side == 1 then 4 else 5]
-		AuraKit.sparkles(scene, AuraKit.pin(wing.part, "WingStardust", V(side * 0.2, -8.45, 0) * WORN_SIZE), STAR_DUST)
+		local tip = V(side * 0.2, -8.45, 0) * WORN_SIZE
+		AuraKit.sparkles(scene, AuraKit.pin(wing.part, "WingStardust", tip), STAR_DUST, revealed)
+		local fall = AuraKit.pin(wing.part, "WingtipStarfall", tip)
+		table.insert(scene.layers, function()
+			-- Emit down in world space, regardless of the raised panel's pitch.
+			fall.WorldCFrame = CFrame.new(wing.pose * tip)
+		end)
+		AuraKit.sparkles(scene, fall, rain, function()
+			return revealed() and motion.strength > 0.5 and motion.age >= 2.2 and motion.age < 3.2
+		end)
 		local pin = AuraKit.pin(ground.anchor.Parent :: Part, "NightMist", V(side * 5.5, -3.2, -0.2))
 		AuraKit.sparkles(scene, pin, MIST, function()
-			return ground.visible
+			return ground.visible and revealed()
 		end)
 	end
 end
@@ -607,13 +653,14 @@ local function build(character: Model, ctx: AuraKit.Context): AuraKit.Handle
 	local scene = AuraKit.new(ID)
 	local ground = AuraKit.ground(scene, character, 15)
 	local event = AuraKit.signature(scene, NumberRange.new(13, 16), FINISH)
-	local joints = wardrobe(scene)
-	local motion = animate(scene, character, ctx.root, joints, ground, event)
-	embroidery(scene, joints, motion)
-	companions(scene, joints, motion)
-	fallingStars(scene, joints, motion)
+	local loading: Loading = { remaining = 4, started = nil }
+	local joints = wardrobe(scene, loading)
+	local motion = animate(scene, character, ctx.root, joints, ground, event, loading)
+	embroidery(scene, joints, motion, loading)
+	companions(scene, joints, motion, loading)
+	fallingStars(scene, joints, motion, loading)
 	nightFloor(scene, ground, motion)
-	dust(scene, joints, ground)
+	dust(scene, joints, ground, motion)
 	return AuraKit.mount(scene, character, ctx)
 end
 

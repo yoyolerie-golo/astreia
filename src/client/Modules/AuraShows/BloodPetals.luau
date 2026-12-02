@@ -9,6 +9,7 @@ local UP, TAU, RAD = Vector3.yAxis, 2 * math.pi, math.pi / 180
 local ramp, envelope = AuraKit.ramp, AuraKit.envelope
 local CRIMSON, CARMINE, ROSE = rgb(255, 36, 74), rgb(255, 62, 104), rgb(255, 116, 158)
 local GOLD, IVORY = rgb(226, 160, 66), rgb(255, 246, 221)
+local LOTUS_GOLD = rgb(200, 128, 52)
 local PETAL_MAP = (Textures :: any).BloodPetalsPetalMap :: string?
 local MOON_MAP = (Textures :: any).BloodPetalsMoonMap :: string?
 
@@ -45,30 +46,36 @@ local MOON_SIZE = 5.5 / SHAPES.MoonShell.size.X
 local MOON_AT = V(-7, 14, -9)
 local MOON_RED, FLARE_RED = rgb(255, 40, 58), rgb(255, 76, 70)
 local LIFT = CFrame.Angles(-math.pi / 2, 0, 0)
+local LOTUS_LIFT = .5
 local HEART_AT = CFrame.new(0, .02 * CROWN_SIZE, 0)
 local RIM_SPREAD = CFrame.new(.050, .022, 0)
 local BREATHE, IDLE_CYCLE = 7.8, 18
 local INNER_RELEASE, MID_RELEASE, OUTER_RELEASE = 2.0, 2.4, 2.8
+local BUD_HOLD = .6
 local FINISH = 5.8
-local FALL_TIME, FALL_CYCLE = 6.4, 7.75
-local THROW_TIME, PETAL_COUNT = 2.3, 14
+local THROW_TIME, PETAL_SIZE = 2.3, 2.0
+local PETAL_COUNT, PETALS_IN_AIR = 15, 12
+local FALL_TRAVEL, FALL_TIME = 6.4, 7.2
+local FALL_SETTLE_AT = FALL_TRAVEL * 2 / 3
+-- Leave room for landed petals to fade without reducing the airborne count.
+local FALL_CYCLE = FALL_TIME * PETAL_COUNT / PETALS_IN_AIR
 
 local CROWNS = {
-	{ key = "Outer", count = 8, radius = .85, height = .04, azimuth = 0, open = 6, bud = 62,
-		breath = 3.5, phase = 0, gather = 0, release = OUTER_RELEASE, spread = 3.5, reach = .45,
-		skin = CRIMSON, alpha = .20, gold = .5 },
-	{ key = "Mid", count = 8, radius = .78, height = .06, azimuth = 22.5, open = 35, bud = 69,
-		breath = 5, phase = 1.25, gather = .10, release = MID_RELEASE, spread = 14, reach = .52,
-		skin = CARMINE, alpha = .43, gold = .52 },
-	{ key = "Inner", count = 6, radius = .70, height = .08, azimuth = 15, open = 65, bud = 80,
-		breath = 5, phase = 2.5, gather = .20, release = INNER_RELEASE, spread = 24, reach = .67,
-		skin = ROSE, alpha = .49, gold = .55 },
+	{ key = "Outer", count = 8, radius = .85, height = .04, azimuth = 0, open = 6, bud = 76,
+		breath = 3.5, phase = 0, gather = 0, release = OUTER_RELEASE, spread = 3.5, reach = .62,
+		skin = CRIMSON, alpha = .20, gold = .6, glow = 2.1 },
+	{ key = "Mid", count = 8, radius = .78, height = .06, azimuth = 22.5, open = 45, bud = 81,
+		breath = 5, phase = 1.25, gather = .10, release = MID_RELEASE, spread = 14, reach = .76,
+		skin = CARMINE, alpha = .43, gold = .6, glow = 2.0 },
+	{ key = "Inner", count = 6, radius = .70, height = .08, azimuth = 15, open = 75, bud = 86,
+		breath = 5, phase = 2.5, gather = .20, release = INNER_RELEASE, spread = 24, reach = .93,
+		skin = ROSE, alpha = .49, gold = .5, glow = 1.9 },
 }
 
 type Piece = { part: MeshPart, paint: SurfaceAppearance?, offset: Vector3, origin: CFrame, scale: Vector3 }
 type Pair = { skin: Piece?, inlay: Piece? }
 type Hinge = { base: CFrame, phase: number, lag: number, pair: Pair, edging: Piece? }
-type Drifter = { pair: Pair, size: number, phase: number, angle: number, seed: number, launch: number, reduced: boolean, silk: Trail? }
+type Drifter = { pair: Pair, phase: number, angle: number, seed: number, launch: number, reduced: boolean, silk: Trail? }
 type Rig = { crowns: { { Hinge } }, heart: Piece?, moon: Pair, petals: { Drifter } }
 
 local function make(
@@ -98,10 +105,10 @@ local function painted(
 	return make(scene, name, shape, size, color, map, glow)
 end
 
-local function pair(scene: AuraKit.Scene, name: string, key: string, size: number, tint: Color3): Pair
+local function pair(scene: AuraKit.Scene, name: string, key: string, size: number, tint: Color3, glow: number, inlay: Color3): Pair
 	return {
-		skin = painted(scene, name, SHAPES[key], size, tint, PETAL_MAP, 1.9),
-		inlay = make(scene, name .. "Inlay", SHAPES[key .. "Inlay"], size * INLAY_SCALE, GOLD),
+		skin = painted(scene, name, SHAPES[key], size, tint, PETAL_MAP, glow),
+		inlay = make(scene, name .. "Inlay", SHAPES[key .. "Inlay"], size * INLAY_SCALE, inlay),
 	}
 end
 
@@ -135,10 +142,10 @@ local function makeCrowns(scene: AuraKit.Scene): { { Hinge } }
 			local name = spec.key .. i
 			ring[i + 1] = {
 				base = base, phase = phase, lag = .018 * i,
-				pair = pair(scene, name, spec.key, CROWN_SIZE, spec.skin),
+				pair = pair(scene, name, spec.key, CROWN_SIZE, spec.skin, spec.glow, LOTUS_GOLD),
 				-- A second close stroke broadens the outer silhouette without whitening the surfaces.
 				edging = if j == 1 and scene.quality ~= "low" then
-					make(scene, name .. "Edging", SHAPES.OuterInlay, CROWN_SIZE * INLAY_SCALE, GOLD) else nil,
+					make(scene, name .. "Edging", SHAPES.OuterInlay, CROWN_SIZE * INLAY_SCALE, LOTUS_GOLD) else nil,
 			}
 		end
 		crowns[j] = ring
@@ -160,7 +167,7 @@ local function poseFlower(
 			local a = age - hinge.lag
 			local release = spec.release
 			local drawBack = envelope(a - spec.gather, .43, .43, .87) * weight
-			local gather = ramp(a, .28 + spec.gather, 1.50 + spec.gather) * weight
+			local gather = ramp(age, .28 + spec.gather + hinge.lag, INNER_RELEASE - BUD_HOLD) * weight
 			local unfold = ramp(a, release, release + .64)
 			local bloom = (1 - ramp(a, release + .64, release + 1.83)) * weight
 			local rebound = envelope(a - release - .92, .48, .48, 1.22) * weight
@@ -174,12 +181,12 @@ local function poseFlower(
 				+ unfold * ((spec.spread - idle) * bloom + 4.2 * rebound))
 			local roll = (1.7 * ripple * (1 - calm) + 2.3 * listen) * (1 - .85 * closed)
 			local pose = base * hinge.base * CFrame.Angles(pitch * RAD, 0, roll * RAD)
-			-- Keep the coloured chalice around the waist, not the face, while its long petals fold up.
-			local scale = V(1, 1, 1 - (1 - spec.reach) * closed * (2 - closed)) * CROWN_SIZE
+			-- Widen the raised petals to overlap while shortening them to stay below the nameplate.
+			local scale = V(1 + .18 * closed, 1, 1 - (1 - spec.reach) * closed * (2 - closed)) * CROWN_SIZE
 			local inlayScale = scale * INLAY_SCALE
-			lay(hinge.pair.skin, pose, math.lerp(spec.alpha, .55, closed), scale)
-			lay(hinge.pair.inlay, pose, math.lerp(spec.gold, .15, closed), inlayScale)
-			lay(hinge.edging, pose * RIM_SPREAD, if lod < 2 then .62 + .38 * closed else 1, inlayScale)
+			lay(hinge.pair.skin, pose, math.lerp(spec.alpha, .5, closed), scale)
+			lay(hinge.pair.inlay, pose, math.lerp(spec.gold, .5, closed), inlayScale)
+			lay(hinge.edging, pose * RIM_SPREAD, if lod < 2 then .75 + .25 * closed else 1, inlayScale)
 		end
 	end
 end
@@ -228,7 +235,8 @@ end
 local function fallPose(
 	petal: Drifter, clock: number, heading: CFrame, source: Vector3, water: Vector3, normal: Vector3, calm: number
 ): (CFrame, number)
-	local u = math.min(clock / FALL_TIME, 1)
+	local settle = math.clamp((clock - FALL_SETTLE_AT) / (FALL_TIME - FALL_SETTLE_AT), 0, 1)
+	local u = math.min((clock - (FALL_TIME - FALL_TRAVEL) * settle * settle) / FALL_TRAVEL, 1)
 	local glide = ramp(u, 0, 1)
 	local sway = math.sin(math.pi * glide)
 	local direction, tangent = fan(heading, petal.angle + 1.14 * TAU * glide
@@ -302,16 +310,15 @@ local function drifters(scene: AuraKit.Scene): { Drifter }
 			continue
 		end
 		local seed = i * 2.17
-		local size = 1.7 + .09 * math.sin(seed + .5)
 		local tint = if i % 3 == 0 then CRIMSON elseif i % 3 == 1 then CARMINE else ROSE
-		local pieces = pair(scene, "DriftingPetal" .. i, "Petal", size, tint)
+		local pieces = pair(scene, "DriftingPetal" .. i, "Petal", PETAL_SIZE, tint, 2.0, GOLD)
 		if pieces.skin or pieces.inlay then
 			result[#result + 1] = {
-				pair = pieces, size = size, seed = seed, reduced = reduced,
+				pair = pieces, seed = seed, reduced = reduced,
 				angle = .27 + TAU * i / PETAL_COUNT,
-				phase = FALL_CYCLE * (slot + .5 * branch) / (PETAL_COUNT / 2),
+				phase = FALL_CYCLE * i / PETAL_COUNT,
 				launch = INNER_RELEASE + .18 + .34 * (i % 3) + .012 * slot,
-				silk = if full and i % 4 == 1 then makeSilk(pieces, size) else nil,
+				silk = if full and i % 4 == 1 then makeSilk(pieces, PETAL_SIZE) else nil,
 			}
 		end
 	end
@@ -327,7 +334,7 @@ local function poseDrifters(
 	for _, petal in petals do
 		local draw = lod == 0 or (lod == 1 and petal.reduced)
 		local pose, opacity, silkOn = CFrame.identity, 0, false
-		local size = petal.size
+		local size = PETAL_SIZE
 		if draw then
 			local flight = age - petal.launch
 			if flight >= 0 and flight < THROW_TIME then
@@ -360,7 +367,7 @@ local function poseDrifters(
 		end
 		local scale = Vector3.one * size
 		lay(petal.pair.skin, pose, 1 - .81 * opacity, scale)
-		lay(petal.pair.inlay, pose, 1 - .7 * opacity, scale * INLAY_SCALE)
+		lay(petal.pair.inlay, pose, 1 - .5 * opacity, scale * INLAY_SCALE)
 	end
 end
 
@@ -468,7 +475,7 @@ local function build(character: Model, ctx: AuraKit.Context): AuraKit.Handle
 				crowns = crowns,
 				heart = make(scene, "Heart", SHAPES.Heart, CROWN_SIZE, IVORY),
 				moon = {
-					skin = painted(scene, "MoonShell", SHAPES.MoonShell, MOON_SIZE, MOON_RED, MOON_MAP, 2.0),
+					skin = painted(scene, "MoonShell", SHAPES.MoonShell, MOON_SIZE, MOON_RED, MOON_MAP, 2.4),
 					inlay = make(scene, "MoonInlay", SHAPES.MoonInlay, MOON_SIZE * INLAY_SCALE, GOLD),
 				},
 				petals = drifters(scene),
@@ -507,7 +514,7 @@ local function build(character: Model, ctx: AuraKit.Context): AuraKit.Handle
 		local heading = frame.heading
 		local feet = heading.Y - footDrop
 		local flowerY = if ground.visible then math.max(feet + .44, plate.Position.Y + .42) else feet + .44
-		local bloom = heading + UP * (flowerY - heading.Y)
+		local bloom = heading + UP * (flowerY - heading.Y + LOTUS_LIFT)
 		flower.CFrame = bloom
 		local figure = rig
 		if not figure then
@@ -516,24 +523,24 @@ local function build(character: Model, ctx: AuraKit.Context): AuraKit.Handle
 		poseFlower(figure.crowns, bloom, t, age, weight, calm, lod)
 		local pulse = envelope(age - INNER_RELEASE, .48, .9, 2.2) * weight
 		local heartPose = bloom * HEART_AT * CFrame.Angles(0, (6 * t + 11 * math.sin(t * TAU / BREATHE) + 13 * pulse) * RAD, 0)
-		lay(figure.heart, heartPose, .03 * (1 - pulse), Vector3.one * (CROWN_SIZE * (1 + .095 * pulse)))
+		lay(figure.heart, heartPose, .30 - .05 * pulse, Vector3.one * (CROWN_SIZE * (1 + .095 * pulse)))
 
 		local lunar, flare = moonPose(heading, t, age, weight, calm)
 		local moonSize = MOON_SIZE + .75 * flare
 		lay(figure.moon.skin, lunar, 0, Vector3.one * moonSize)
-		lay(figure.moon.inlay, lunar, .28 * (1 - .5 * flare), Vector3.one * (moonSize * INLAY_SCALE))
+		lay(figure.moon.inlay, lunar, .35, Vector3.one * (moonSize * INLAY_SCALE))
 		if flare ~= lastFlare then
 			lastFlare = flare
 			local paint = figure.moon.skin and figure.moon.skin.paint
 			if paint then
 				local tint = MOON_RED:Lerp(FLARE_RED, flare)
 				paint.Color, paint.EmissiveTint = tint, tint
-				paint.EmissiveStrength = 2.0 + .7 * flare
+				paint.EmissiveStrength = math.lerp(2.4, 3.0, flare)
 			end
 		end
 
 		if lod < 2 or changedLOD then
-			local water = if ground.visible then plate.Position else bloom.Position - UP * .38
+			local water = if ground.visible then plate.Position else bloom.Position - UP * (LOTUS_LIFT + .38)
 			local normal = if ground.visible then plate.CFrame.LookVector else UP
 			poseDrifters(figure.petals, frame, t, age, weight, dt, calm, lunar, moonSize, bloom, water, normal)
 		end
