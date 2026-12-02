@@ -36,8 +36,12 @@ type Shape = { id: string?, size: Vector3, center: Vector3 }
 -- glass. Native bounds and centres from AuroraWhaleRig_metrics.json, in body lengths, nose toward -Z.
 local RIG: Shape = { id = (AuraMeshes :: any).AuroraWhaleRig :: string?, size = V(.5497, .3059, 1.0739), center = V(0, -.0463, .0378) }
 local RIG_INLAY: Shape = { id = (AuraMeshes :: any).AuroraWhaleRigInlay :: string?, size = V(.5523, .3068, 1.0553), center = V(0, -.0456, .0392) }
--- Crown: ring in XZ, tongues +Y; XYZ 1.9919 x 0.8465 x 1.9919 studs, pivot at waterline centre.
-local CROWN: Shape = { id = (AuraMeshes :: any).AuroraWhaleCrown :: string?, size = V(1.9919, .8465, 1.9919), center = V(0, .4232, 0) }
+-- Her sea (assets/blender/auras/aurora_whale_water.py): rings of radius 1 in XZ, rising along +Y from the water.
+local SWELL: Shape = { id = (AuraMeshes :: any).AuroraWhaleSwell :: string?, size = V(2.211, .0878, 2.2049), center = V(.0163, .0399, .0053) }
+local SWELL_FOAM: Shape = { id = (AuraMeshes :: any).AuroraWhaleSwellFoam :: string?, size = V(2.0402, .0267, 1.9264), center = V(.0319, .0765, -.063) }
+local CROWN: Shape = { id = (AuraMeshes :: any).AuroraWhaleSplash :: string?, size = V(1.8404, 1.1013, 1.8574), center = V(.008, .5506, -.0095) }
+local CROWN_FOAM: Shape = { id = (AuraMeshes :: any).AuroraWhaleSplashFoam :: string?, size = V(2.4412, 1.1984, 2.471), center = V(.0174, .9226, -.0095) }
+local CAUSTICS = (Textures :: any).AuroraWhaleCaustics :: string?
 
 -- The skeleton, parent first. Offsets are relative to the PARENT bone (the first one to the middle of the body).
 -- Every bone has the body's orientation: a pose is a plain rotation about the bone.
@@ -122,10 +126,10 @@ local SKY = {
 	{ joint = 6, center = V(0, .005, .06), size = V(.04, .08, .1) },
 }
 local SPECKS = 30
+-- The shimmer of the water: two nets of light turning against each other, kept faint.
 local SEAS = {
-	{ name = "NightSea", texture = Textures.LibSwirl73, size = 26, color = rgb(49, 156, 214), speed = .069, alpha = .62, light = .8 },
-	{ name = "BreakingWaves", texture = Textures.LibCircle24, size = 20, color = TEAL, speed = -.088, alpha = .66, light = .62 },
-	{ name = "Eddies", texture = Textures.LibCircle2, size = 14, color = VIOLET, speed = .123, alpha = .62, light = .7 },
+	{ name = "Shimmer", texture = CAUSTICS or Textures.LibSwirl73, size = 28, color = rgb(120, 214, 255), speed = .03, alpha = .34, light = .5 },
+	{ name = "ShimmerUnder", texture = CAUSTICS or Textures.LibCircle24, size = 22, color = TEAL, speed = -.045, alpha = .26, light = .42 },
 }
 
 local function fade(a: number, b: number, c: number, d: number): NumberSequence
@@ -717,19 +721,32 @@ local function wake(scene: AuraKit.Scene, tail: Part, motion: Motion)
 	end
 end
 
-local function waveMesh(scene: AuraKit.Scene, name: string, color: Color3): AuraKit.MeshLayer?
-	-- Library shockwave: XZ diameter 7.91 x 8.02 studs, +Y up, height .23.
-	return AuraKit.mesh(scene, name, { id = "rbxassetid://1638897353", scale = Vector3.one, color = color, texture = Textures.LibEnergyWind, gain = 1.85 })
+type Water = { water: Piece?, foam: Piece? }
+
+local function water(scene: AuraKit.Scene, name: string, shape: Shape, white: Shape, color: Color3, strength: number, texture: string?): Water
+	return {
+		water = piece(scene, name, shape, 1, color, strength, texture, 1.6),
+		foam = piece(scene, name .. "Foam", white, 1, rgb(226, 244, 255), math.min(1, strength + .2)), -- foam is cold white, not the ivory of her stars
+	}
 end
 
-local function wave(layer: AuraKit.MeshLayer?, plane: CFrame, diameter: number, alpha: number, t: number)
-	if layer then
-		layer.part.Transparency = 1 - alpha
+local function lay(part: Piece?, shape: Shape, pose: CFrame, scale: Vector3, alpha: number)
+	if part then
+		part.layer.part.Transparency = 1 - part.alpha * alpha
 		if alpha > 0 then
-			layer.part.CFrame = plane * CFrame.new(0, 0, -.13) * FLAT_MESH * CFrame.Angles(0, t * .24, 0)
-			layer.mesh.Scale = V(diameter / 7.91, .81, diameter / 8.02)
+			part.layer.part.CFrame = pose
+			part.layer.mesh.Scale = scale
+			part.layer.mesh.Offset = shape.center * scale
 		end
 	end
+end
+
+-- A swell on the water: `radius` and `tall` in studs.
+local function roll(ring: Water, plane: CFrame, turn: number, radius: number, tall: number, alpha: number)
+	local pose = plane * CFrame.new(0, 0, -.1) * FLAT_MESH * CFrame.Angles(0, turn, 0)
+	local scale = V(radius, tall / SWELL.size.Y, radius)
+	lay(ring.water, SWELL, pose, scale, alpha)
+	lay(ring.foam, SWELL_FOAM, pose, scale, alpha)
 end
 
 local function sea(scene: AuraKit.Scene, ground: AuraKit.Ground, motion: Motion)
@@ -741,8 +758,11 @@ local function sea(scene: AuraKit.Scene, ground: AuraKit.Ground, motion: Motion)
 		beam.Transparency = NumberSequence.new(1 - spec.alpha)
 		table.insert(cards, { part = part, beam = beam })
 	end
-	local ripples = waveMesh(scene, "TideRipple", TEAL)
-	local returnWave = waveMesh(scene, "FallingTide", rgb(167, 229, 255))
+	local swells: { Water } = {}
+	for i = 1, 3 do
+		swells[i] = water(scene, "Swell" .. i, SWELL, SWELL_FOAM, rgb(126, 206, 255), .42, CAUSTICS)
+	end
+	local returnWave = water(scene, "FallingTide", SWELL, SWELL_FOAM, rgb(167, 229, 255), .6, CAUSTICS)
 	local whirlPart = AuraKit.carrier(scene.container, "DiveWater")
 	local whirl = AuraKit.additiveCard(whirlPart, "DiveWater", Textures.LibEnergyWind, Vector2.one * 10.1, TEAL, CFrame.identity)
 	whirl.Transparency = NumberSequence.new(.46)
@@ -760,9 +780,13 @@ local function sea(scene: AuraKit.Scene, ground: AuraKit.Ground, motion: Motion)
 			end
 		end
 		local wet = ground.visible and frame.lod < 2 and not frame.calm
-		local cycle = t % 3
-		wave(ripples, plate.CFrame, 6 + 19.5 * (1 - (1 - cycle / 3) ^ 1.35), if wet then .48 * envelope(cycle, .47, .83, 3) else 0, t)
-		wave(returnWave, plate.CFrame, 9.0 + 21.0 * ramp(impact, 0, 1.23), if wet then .74 * fall else 0, t)
+		-- Low swells are born near the middle and roll out to the shore; a stronger one leaves when she falls back.
+		for i, ring in swells do
+			local cycle = (t / 6 + (i - 1) / #swells) % 1
+			local crest = math.sin(math.pi * cycle)
+			roll(ring, plate.CFrame, i * 2.1, 2.5 + 11 * cycle, .3 + .85 * crest, if wet then crest ^ .8 else 0)
+		end
+		roll(returnWave, plate.CFrame, 1, 3 + 12 * ramp(impact, 0, 1.4), .4 + 1.3 * fall, if wet then fall else 0)
 		whirl.Enabled = wet and swell > 0
 		if whirl.Enabled then
 			whirlPart.CFrame = motion.dive * CFrame.new(0, 0, -.14) * CFrame.Angles(0, 0, -t * .62)
@@ -845,8 +869,9 @@ end
 local function splash(scene: AuraKit.Scene, motion: Motion)
 	local event = motion.event
 	local crowns = {
-		piece(scene, "DiveCrown", CROWN, 1, TEAL, .68, Textures.LibEnergyWind, 2.0),
-		piece(scene, "BreachCrown", CROWN, 1, rgb(156, 249, 246), .82, Textures.LibEnergyWind, 2.15),
+		-- The net of reflections is mostly holes: a thrown sheet of water needs the streaked texture to read.
+		water(scene, "DiveCrown", CROWN, CROWN_FOAM, rgb(150, 226, 255), .85, Textures.LibEnergyWind),
+		water(scene, "BreachCrown", CROWN, CROWN_FOAM, rgb(170, 240, 255), .95, Textures.LibEnergyWind),
 	}
 	local bases = { AuraKit.carrier(scene.container, "DiveSpray"), AuraKit.carrier(scene.container, "BreachFoam") }
 	local shafts: { Beam } = {}
@@ -876,23 +901,17 @@ local function splash(scene: AuraKit.Scene, motion: Motion)
 				shaft.Brightness = 1.32 * spout
 			end
 		end
-		for i = 1, 2 do
-			local crown = crowns[i]
-			if crown then
-				local alpha = if i == 1 then alpha0 else alpha1
-				local a = if i == 1 then dive else breach
-				local spread = ramp(a, 0, if i == 1 then .99 else 1.19)
-				local rise = envelope(a, .43, .53, if i == 1 then 1.02 else 1.23)
-				local r = if i == 1 then 2.13 + 3.25 * spread else 2.27 + 4.09 * spread
-				local scale = V(r, .49 + (if i == 1 then 3.42 else 5.2) * rise, r)
-				local plane = if i == 1 then motion.dive else motion.breach
-				crown.layer.part.Transparency = 1 - crown.alpha * alpha
-				if alpha > 0 then
-					crown.layer.part.CFrame = plane * CFrame.new(0, 0, -.09) * FLAT_MESH * CFrame.Angles(0, .29 * i + a * .29, 0)
-					crown.layer.mesh.Scale = scale
-					crown.layer.mesh.Offset = CROWN.center * scale
-				end
-			end
+		for i, crown in crowns do
+			local alpha = if i == 1 then alpha0 else alpha1
+			local a = if i == 1 then dive else breach
+			local spread = ramp(a, 0, if i == 1 then .99 else 1.19)
+			local rise = envelope(a, .43, .53, if i == 1 then 1.02 else 1.23)
+			local r = if i == 1 then 2.13 + 3.25 * spread else 2.27 + 4.09 * spread
+			local scale = V(r, .49 + (if i == 1 then 3.42 else 5.2) * rise, r)
+			local plane = if i == 1 then motion.dive else motion.breach
+			local pose = plane * CFrame.new(0, 0, -.09) * FLAT_MESH * CFrame.Angles(0, .29 * i + a * .29, 0)
+			lay(crown.water, CROWN, pose, scale, alpha)
+			lay(crown.foam, CROWN_FOAM, pose, scale, alpha)
 		end
 	end)
 	AuraKit.burst(scene, AuraKit.pin(bases[1], "DiveDrops", V(0, .3, 0)), SPRAY, event, DIVE, 18)

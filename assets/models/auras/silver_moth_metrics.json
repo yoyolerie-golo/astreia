@@ -1,0 +1,396 @@
+{
+  "aura": "Phal\u00e8ne d'Argent (Silver Moth)",
+  "coordinate_mapping": "Blender (X, Y, Z) -> Roblox (X, Z, -Y); 1 Blender unit = 1 stud",
+  "textures": {
+    "SilverMothWingMap.png": {
+      "size": [
+        1024,
+        1024
+      ],
+      "layout": "Left half (U 0.02..0.48, V 0.02..0.98) = SilverMothForewing planar XZ; Right half (U 0.52..0.98, V 0.02..0.98) = SilverMothHindwing planar XZ"
+    },
+    "SilverMothCrescentMap.png": {
+      "size": [
+        512,
+        512
+      ],
+      "layout": "U 0..1 = inner terminator to outer sunlit limb; V 0..1 = bottom horn to top horn"
+    }
+  },
+  "meshes": {
+    "SilverMothForewing": {
+      "file": "SilverMothForewing.fbx",
+      "triangles": 4784,
+      "native_size_roblox_xyz": [
+        8.7015,
+        5.3865,
+        0.3821
+      ],
+      "native_size_blender_xyz": [
+        8.7015,
+        0.3821,
+        5.3865
+      ],
+      "bbox_center_roblox_xyz": [
+        4.3188,
+        1.9581,
+        -0.0
+      ],
+      "role": "skin",
+      "orientation_roblox": {
+        "length_axis": "+X (right wing)",
+        "up_axis": "+Y",
+        "thickness_axis": "+/-Z (symmetric)"
+      },
+      "origin": "wing root shoulder joint (0, 0, 0)",
+      "mirror_for_left_roblox": "Rotate 180 deg around Roblox Y axis (RotY(pi)); relief is symmetric on both faces"
+    },
+    "SilverMothForewingInlay": {
+      "file": "SilverMothForewingInlay.fbx",
+      "triangles": 7824,
+      "native_size_roblox_xyz": [
+        9.2813,
+        5.4801,
+        1.064
+      ],
+      "native_size_blender_xyz": [
+        9.2813,
+        1.064,
+        5.4801
+      ],
+      "bbox_center_roblox_xyz": [
+        4.4486,
+        1.9692,
+        -0.0
+      ],
+      "role": "inlay",
+      "orientation_roblox": {
+        "length_axis": "+X (right wing)",
+        "up_axis": "+Y",
+        "thickness_axis": "+/-Z"
+      },
+      "origin": "same as SilverMothForewing (0, 0, 0)",
+      "mirror_for_left_roblox": "same transform as SilverMothForewing"
+    },
+    "SilverMothHindwing": {
+      "file": "SilverMothHindwing.fbx",
+      "triangles": 3728,
+      "native_size_roblox_xyz": [
+        6.0196,
+        2.4554,
+        0.3231
+      ],
+      "native_size_blender_xyz": [
+        6.0196,
+        0.3231,
+        2.4554
+      ],
+      "bbox_center_roblox_xyz": [
+        2.9778,
+        -0.2162,
+        -0.0
+      ],
+      "role": "skin",
+      "orientation_roblox": {
+        "length_axis": "+X (right wing)",
+        "up_axis": "+Y",
+        "thickness_axis": "+/-Z (symmetric)"
+      },
+      "origin": "hindwing root joint (0, 0, 0)",
+      "mirror_for_left_roblox": "Rotate 180 deg around Roblox Y axis (RotY(pi))"
+    },
+    "SilverMothHindwingInlay": {
+      "file": "SilverMothHindwingInlay.fbx",
+      "triangles": 6132,
+      "native_size_roblox_xyz": [
+        6.2331,
+        2.564,
+        0.5826
+      ],
+      "native_size_blender_xyz": [
+        6.2331,
+        0.5826,
+        2.564
+      ],
+      "bbox_center_roblox_xyz": [
+        2.9093,
+        -0.2428,
+        -0.0
+      ],
+      "role": "inlay",
+      "orientation_roblox": {
+        "length_axis": "+X (right wing)",
+        "up_axis": "+Y",
+        "thickness_axis": "+/-Z"
+      },
+      "origin": "same as SilverMothHindwing (0, 0, 0)",
+      "mirror_for_left_roblox": "same transform as SilverMothHindwing"
+    },
+    "SilverMothTailRibbon": {
+      "file": "SilverMothTailRibbon.fbx",
+      "triangles": 1272,
+      "native_size_roblox_xyz": [
+        4.0045,
+        1.5243,
+        0.2239
+      ],
+      "native_size_blender_xyz": [
+        4.0045,
+        0.2239,
+        1.5243
+      ],
+      "bbox_center_roblox_xyz": [
+        1.9688,
+        -0.5751,
+        -0.0
+      ],
+      "role": "skin",
+      "orientation_roblox": {
+        "length_axis": "+X and -Y (sweeps outward and gently down)",
+        "up_axis": "+Y",
+        "thickness_axis": "+/-Z"
+      },
+      "origin": "tail socket exit on hindwing (0, 0, 0)",
+      "mirror_for_left_roblox": "child of left hindwing (inherits RotY(pi))"
+    },
+    "SilverMothTailRibbonInlay": {
+      "file": "SilverMothTailRibbonInlay.fbx",
+      "triangles": 1484,
+      "native_size_roblox_xyz": [
+        4.9686,
+        1.6195,
+        0.4333
+      ],
+      "native_size_blender_xyz": [
+        4.9686,
+        0.4333,
+        1.6195
+      ],
+      "bbox_center_roblox_xyz": [
+        2.3957,
+        -0.5725,
+        -0.0
+      ],
+      "role": "inlay",
+      "orientation_roblox": {
+        "length_axis": "+X and -Y",
+        "up_axis": "+Y",
+        "thickness_axis": "+/-Z"
+      },
+      "origin": "same as SilverMothTailRibbon (0, 0, 0)",
+      "mirror_for_left_roblox": "same transform as SilverMothTailRibbon"
+    },
+    "SilverMothLanternBody": {
+      "file": "SilverMothLanternBody.fbx",
+      "triangles": 2252,
+      "native_size_roblox_xyz": [
+        0.7208,
+        0.6579,
+        1.1969
+      ],
+      "native_size_blender_xyz": [
+        0.7208,
+        1.1969,
+        0.6579
+      ],
+      "bbox_center_roblox_xyz": [
+        0.0,
+        0.0475,
+        0.0694
+      ],
+      "role": "emissive_body",
+      "orientation_roblox": {
+        "length_axis": "-Z (forward flight)",
+        "up_axis": "+Y",
+        "width_axis": "+/-X"
+      },
+      "origin": "thorax center (0, 0, 0)"
+    },
+    "SilverMothLanternWing": {
+      "file": "SilverMothLanternWing.fbx",
+      "triangles": 1440,
+      "native_size_roblox_xyz": [
+        0.77,
+        0.0457,
+        0.9392
+      ],
+      "native_size_blender_xyz": [
+        0.77,
+        0.9392,
+        0.0457
+      ],
+      "bbox_center_roblox_xyz": [
+        0.385,
+        0.0,
+        0.0504
+      ],
+      "role": "skin",
+      "orientation_roblox": {
+        "length_axis": "+X (right span)",
+        "forward_axis": "-Z (forewing leading edge)",
+        "up_axis": "+/-Y (symmetric)"
+      },
+      "origin": "wing root hinge on thorax (0, 0, 0)",
+      "mirror_for_left_roblox": "Rotate 180 deg around Roblox Z axis (RotZ(pi)); relief is symmetric on both faces"
+    },
+    "SilverMothLanternWingInlay": {
+      "file": "SilverMothLanternWingInlay.fbx",
+      "triangles": 1560,
+      "native_size_roblox_xyz": [
+        0.7962,
+        0.0885,
+        1.0619
+      ],
+      "native_size_blender_xyz": [
+        0.7962,
+        1.0619,
+        0.0885
+      ],
+      "bbox_center_roblox_xyz": [
+        0.3853,
+        0.0,
+        0.097
+      ],
+      "role": "inlay",
+      "orientation_roblox": {
+        "length_axis": "+X (right span)",
+        "forward_axis": "-Z",
+        "up_axis": "+/-Y"
+      },
+      "origin": "same as SilverMothLanternWing (0, 0, 0)",
+      "mirror_for_left_roblox": "same transform as SilverMothLanternWing"
+    },
+    "SilverMothCrescent": {
+      "file": "SilverMothCrescent.fbx",
+      "triangles": 3976,
+      "native_size_roblox_xyz": [
+        5.531,
+        6.9983,
+        1.3846
+      ],
+      "native_size_blender_xyz": [
+        5.531,
+        1.3846,
+        6.9983
+      ],
+      "bbox_center_roblox_xyz": [
+        -0.7341,
+        -0.0003,
+        -0.0
+      ],
+      "role": "skin",
+      "orientation_roblox": {
+        "height_axis": "+Y (7 studs tall)",
+        "width_axis": "X (crescent belly on -X, horns opening +X)",
+        "depth_axis": "+/-Z"
+      },
+      "origin": "crescent orbital center (0, 0, 0)"
+    },
+    "SilverMothCrescentInlay": {
+      "file": "SilverMothCrescentInlay.fbx",
+      "triangles": 7684,
+      "native_size_roblox_xyz": [
+        7.9722,
+        7.2264,
+        7.6287
+      ],
+      "native_size_blender_xyz": [
+        7.9722,
+        7.6287,
+        7.2264
+      ],
+      "bbox_center_roblox_xyz": [
+        0.0,
+        0.0051,
+        -0.0
+      ],
+      "role": "inlay",
+      "orientation_roblox": {
+        "height_axis": "+Y",
+        "width_axis": "X",
+        "depth_axis": "+/-Z"
+      },
+      "origin": "same as SilverMothCrescent (0, 0, 0)"
+    }
+  },
+  "joints_roblox_space": {
+    "forewing_right": {
+      "parent": "Character (feet at Y=0, facing -Z, back at +Z)",
+      "position": [
+        1.0,
+        3.64,
+        0.62
+      ],
+      "flap_axis": "Y (yaw sweep forward/back)",
+      "rest_angle_deg": -15.0,
+      "angle_range_deg": [
+        -35.0,
+        25.0
+      ],
+      "note": "Left forewing at X=-1.00 with base RotY(180 deg) and mirrored yaw sign"
+    },
+    "hindwing_right": {
+      "parent": "Character",
+      "position": [
+        1.0,
+        2.66,
+        0.78
+      ],
+      "flap_axis": "Y (lags forewing by ~15-20 deg phase)",
+      "rest_angle_deg": -20.0,
+      "angle_range_deg": [
+        -42.0,
+        18.0
+      ],
+      "note": "Left hindwing at X=-1.00 with base RotY(180 deg) and mirrored yaw sign"
+    },
+    "tail_ribbon_right": {
+      "parent": "SilverMothHindwing (local space)",
+      "position": [
+        4.74,
+        -1.29,
+        -0.0
+      ],
+      "sway_axes": {
+        "primary_trail_yaw_Y_deg": [
+          -30.0,
+          20.0
+        ],
+        "gentle_wave_Z_deg": [
+          -12.0,
+          12.0
+        ]
+      }
+    },
+    "lantern_wing_right": {
+      "parent": "SilverMothLanternBody (local space)",
+      "position": [
+        0.12,
+        0.04,
+        -0.06
+      ],
+      "flap_axis": "Z (roll flap up/down around flight axis)",
+      "angle_range_deg": [
+        -32.0,
+        42.0
+      ],
+      "note": "Left lantern wing at X=-0.12 with base RotZ(180 deg) and mirrored flap sign"
+    },
+    "crescent_moon": {
+      "parent": "Character",
+      "position": [
+        0.0,
+        17.0,
+        8.0
+      ],
+      "motion": "Slow gentle bob (+/-0.5 stud Y) and subtle sway/rotation around Y (+/-12 deg)"
+    },
+    "lantern_moth_orbit": {
+      "parent": "Character",
+      "count": 6,
+      "radius_studs": 6.0,
+      "height_y_studs": 3.9,
+      "facing": "Tangent to orbit circle (-Z forward)"
+    }
+  }
+}
