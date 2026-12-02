@@ -115,18 +115,33 @@ local PROFILES: { [string]: Profile } = {
 		lighting = {
 			ClockTime = 23.5,
 			Brightness = 1.5,
-			Ambient = Color3.fromRGB(50, 24, 38),
-			OutdoorAmbient = Color3.fromRGB(78, 44, 62),
+			-- Less saturated than the sky: the rocks are blue-violet, pure red light leaves them black.
+			Ambient = Color3.fromRGB(96, 62, 84),
+			OutdoorAmbient = Color3.fromRGB(132, 92, 116),
 			ColorShift_Top = Color3.fromRGB(168, 74, 92),
 			ColorShift_Bottom = Color3.fromRGB(68, 26, 54),
 			EnvironmentSpecularScale = 0.75,
 			ExposureCompensation = 0.05,
 		},
 		atmosphere = { Density = 0.36, Offset = 0.22, Color = Color3.fromRGB(118, 48, 66), Decay = Color3.fromRGB(58, 20, 34), Glare = 0.35, Haze = 1.9 },
-		grade = { Brightness = -0.02, Contrast = 0.12, Saturation = 0.04, TintColor = Color3.fromRGB(218, 174, 184) },
+		grade = { Brightness = 0.02, Contrast = 0.08, Saturation = 0.04, TintColor = Color3.fromRGB(228, 186, 196) },
 		bloom = { Intensity = 0.30, Size = 22, Threshold = 1.38 },
 	},
 }
+
+-- Readability lift, the same for every weather so each keeps its own hue. The sun is set in all four looks, so
+-- the world is lit by the ambient terms alone: at the values above, rocks and ground were black silhouettes.
+local AMBIENT_LIFT, OUTDOOR_LIFT, EXPOSURE_LIFT = 1.85, 1.57, 0.35
+local function lift(color: Color3, gain: number): Color3
+	return Color3.new(math.min(color.R * gain, 1), math.min(color.G * gain, 1), math.min(color.B * gain, 1))
+end
+for _, profile in PROFILES do
+	local lighting = profile.lighting
+	lighting.Ambient = lift(lighting.Ambient, AMBIENT_LIFT)
+	lighting.OutdoorAmbient = lift(lighting.OutdoorAmbient, OUTDOOR_LIFT)
+	lighting.ExposureCompensation += EXPOSURE_LIFT
+	lighting.EnvironmentDiffuseScale = 1
+end
 
 local function findOrCreate(className: string, name: string): Instance
 	local existing = Lighting:FindFirstChild(name)
