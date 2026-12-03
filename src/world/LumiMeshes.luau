@@ -18,14 +18,19 @@ return {
 		LumiOrbit = "rbxassetid://70783025452427",
 		LumiStarFour = "rbxassetid://128025848410068",
 		LumiStarFive = "rbxassetid://96180282618775",
+		-- Optional (an empty id keeps the older piece): the fine orbit wire and true left ears.
+		LumiOrbitFine = "rbxassetid://110935113061070",
+		LumiEarLeft = "rbxassetid://87696185504925",
+		LumiEarInlayLeft = "rbxassetid://83558896130441",
 	} :: { [string]: string },
 	Paints = {
 		LumiBodyPaint = "rbxassetid://79243316001195",
 		LumiEarPaint = "rbxassetid://84604588275125",
 	},
-	-- Particle sprites already uploaded for the auras (AuraTextures.StarPoint and .Sparkle).
+	-- Particle sprites already uploaded for the auras (AuraTextures.StarPoint, .Sparkle and .LibGalaxy).
 	Specks = {
 		Dust = "rbxassetid://106874164796409",
 		Glint = "rbxassetid://117030931093084",
+		Cloud = "rbxassetid://126203834853784",
 	},
 }

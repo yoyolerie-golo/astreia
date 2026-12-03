@@ -7,8 +7,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 -- A fresh copy: the command bar keeps the result of an earlier require.
 local textures = require(game.StarterPlayer.StarterPlayerScripts.Client.Modules.AuraTextures:Clone()) :: { [string]: string }
--- Light maps on a pale translucent skin: as a colour map they would paint it dark, so they only light it.
-local GLOW_ONLY: { [string]: boolean } = { LumiBodyPaint = true, LumiEarPaint = true }
+-- A light map on a pale translucent skin: as a colour map it would paint it dark, so it only lights it.
+local GLOW_ONLY: { [string]: boolean } = { LumiBodyPaint = true }
 
 local old = ReplicatedStorage:FindFirstChild("AstreiaAuraPaints")
 if old then

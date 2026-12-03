@@ -51,6 +51,9 @@ local CENTRE: { [string]: Vector3 } = {
 	LumiCheeks = V(0, -0.7118, 0.2942),
 	LumiEar = V(0.0407, 0.0368, 0.75),
 	LumiEarInlay = V(0.0308, -0.0082, 0.9254),
+	LumiEarLeft = V(-0.0407, 0.0368, 0.75),
+	LumiEarInlayLeft = V(-0.0308, -0.0082, 0.9254),
+	LumiOrbitFine = V(0, 0, 0),
 	LumiArm = V(0.2515, -0.1184, -0.2442),
 	LumiJewels = V(-0.062, -0.4353, 1.1657),
 	LumiEarRing = V(-0.0535, 0, -0.1953),
@@ -60,10 +63,11 @@ local CENTRE: { [string]: Vector3 } = {
 }
 
 local EYES_AT = V(0, -0.7768, 0.576)
+local BROW_STAR_AT = V(0, -0.95, 1.0) -- just in front of the inlay's forehead star
 local HEART_AT = V(0, 0.14, -0.58)
--- Right, left. The left ear is a mirror image in Blender; MeshParts cannot mirror, and the ear is not
--- symmetric about a plane (its front is cupped, its spine bows outward by 0.04), so the left one is the
--- same mesh turned outward: its bow points in and its inlay stars swap sides, unseen at play distance.
+-- Right, left. MeshParts cannot mirror and the ear is not symmetric about a plane, so the left ear has its
+-- own mirrored meshes (LumiEarLeft, LumiEarInlayLeft) at the same placement; without them the right mesh is
+-- turned outward instead (its bow then points in, its inlay stars swap sides).
 local EAR_AT = { V(0.2114, -0.2769, 1.457), V(-0.2114, -0.2769, 1.457) }
 local EAR_TURN = { V(-0.0873, 0.2356, 0), V(-0.0873, -0.2356, 0) }
 local EAR_RING_AT = V(-0.3277, -0.2334, 1.9413) -- on the left ear, a third of the way up
@@ -71,23 +75,23 @@ local ARM_AT = { V(0.9516, -0.1838, 0.0143), V(-0.9516, -0.1838, 0.0143) }
 local ORBIT_AT = V(0, 0, 0.05)
 local ORBIT_RADIUS = 2.1
 local ORBIT_TILT = { V(0.4538, 0.5585, 0.2094), V(0.5934, -0.5236, -0.2793) } -- gold, turquoise
--- The sculpted band reads as a rope at 2.1x: the owner's rings are fine wires.
-local ORBIT_THICKNESS = 0.27
+-- LumiOrbitFine is a hair-thin wire; the older sculpted band reads as a rope at 2.1x, so it is flattened.
+local ORBIT_THICKNESS = { fine = 1, band = 0.15 }
 local FEET_Z = -1.5
 
 -- Stars riding the rings: ring (1 gold, 2 turquoise), angle on the ring, mesh, colour role, size.
 local RING_STARS = {
-	{ ring = 1, angle = -0.22, mesh = "LumiStarFive", role = "gold", size = 0.38 },
-	{ ring = 1, angle = math.pi - 0.18, mesh = "LumiStarFive", role = "gold", size = 0.34 },
-	{ ring = 2, angle = math.pi + 0.25, mesh = "LumiStarFour", role = "turquoise", size = 0.38 },
-	{ ring = 2, angle = 0.32, mesh = "LumiStarFour", role = "ivory", size = 0.34 },
+	{ ring = 1, angle = -0.22, mesh = "LumiStarFive", role = "gold", size = 0.3 },
+	{ ring = 1, angle = math.pi - 0.18, mesh = "LumiStarFive", role = "gold", size = 0.27 },
+	{ ring = 2, angle = math.pi + 0.25, mesh = "LumiStarFour", role = "turquoise", size = 0.3 },
+	{ ring = 2, angle = 0.32, mesh = "LumiStarFour", role = "ivory", size = 0.27 },
 }
 -- Loose stars floating around the body (the first ones are kept at lower quality).
 local LOOSE_STARS = {
-	{ at = V(-1.85, -0.35, 1.55), mesh = "LumiStarFour", role = "ivory", size = 0.44 },
-	{ at = V(1.88, -0.2, 1.15), mesh = "LumiStarFive", role = "gold", size = 0.36 },
-	{ at = V(-2.05, 0.1, 0.25), mesh = "LumiStarFive", role = "gold", size = 0.34 },
-	{ at = V(1.92, -0.3, -0.45), mesh = "LumiStarFour", role = "turquoise", size = 0.38 },
+	{ at = V(-1.85, -0.35, 1.55), mesh = "LumiStarFour", role = "ivory", size = 0.35 },
+	{ at = V(1.88, -0.2, 1.15), mesh = "LumiStarFive", role = "gold", size = 0.29 },
+	{ at = V(-2.05, 0.1, 0.25), mesh = "LumiStarFive", role = "gold", size = 0.27 },
+	{ at = V(1.92, -0.3, -0.45), mesh = "LumiStarFour", role = "turquoise", size = 0.3 },
 }
 
 -- Blender -> mesh axes (FBX export), then the half turn that faces the model's -Z.
@@ -122,27 +126,36 @@ local ARM_MIRROR = CFrame.fromMatrix(Vector3.zero, mirrorArm(Vector3.xAxis), mir
 
 local DEFAULT_MAIN = Color3.fromRGB(150, 240, 230)
 local DEFAULT_ACCENT = Color3.fromRGB(255, 220, 160)
-local IVORY = Color3.fromRGB(255, 246, 224)
-local PALE = Color3.fromRGB(226, 250, 255)
+-- Warm ivory: on the pale chest a cold white line disappears, a warm one reads.
+local IVORY = Color3.fromRGB(255, 238, 196)
+local SKIN = Color3.fromRGB(119, 194, 239)
+local CORE_IVORY = Color3.fromRGB(210, 242, 252)
+local EAR_SKY = Color3.fromRGB(120, 220, 230)
+local EAR_RIM = Color3.fromRGB(220, 250, 255)
+local RIM = Color3.fromRGB(150, 235, 240)
 local ROSE = Color3.fromRGB(255, 150, 182)
 local EYE_SHADE = Color3.fromRGB(10, 50, 64)
-local CORE_TINT = Color3.fromRGB(70, 185, 220)
 
--- Roblox has no glass with bloom: the jelly is three layers, tried side by side in game.
---   skin: the light map as emissive only (as a colour map it reads as dark plastic), translucent;
---   core: a smaller Neon copy of the body inside it, the light "from inside";
---   rim: a faint outline (Highlight) for the bright edge of the reference's jelly.
+-- A glass figurine lit from inside, from layers tried side by side in game (the scene's bloom,
+-- AstreiaBloom, only catches near-white Neon: the core and the lines bloom, the aqua skin does not).
+--   skin: the body light map as emissive only (as a colour map it reads as dark plastic), pale aqua, translucent;
+--   core: a smaller pale Neon copy of the body inside it: near white at the chest, aqua at the silhouette;
+--   rim: a faint aqua outline (Highlight) for the bright edge of the jelly;
+--   lines: an ivory outline around the constellations, which are too fine to read on their own at 14 studs.
 local LOOK = {
 	bodyTransparency = 0.45,
 	bodyGlow = 2.2,
-	coreTransparency = 0.35,
-	coreScale = 0.82,
-	rimTransparency = 0.45,
+	coreTransparency = 0.5,
+	coreScale = 0.72,
+	inlayScale = 1.015, -- proud of the skin, so the skin never tints it
+	rimTransparency = 0.4,
+	linesTransparency = 0.15,
 	eyeTransparency = 0.35,
-	earTransparency = 0.3,
-	earGlow = 3,
+	-- The ear map is a night sky: shown as colour and light (unlike the body), tinted teal.
+	earTransparency = 0.15,
+	earGlow = 2.2,
 	armTransparency = 0.4,
-	ringTransparency = 0.2,
+	ringTransparency = 0.1,
 	lightBrightness = 0.7,
 	lightRange = 8,
 }
@@ -151,6 +164,7 @@ type Palette = {
 	skin: Color3,
 	core: Color3,
 	gold: Color3,
+	jewel: Color3,
 	turquoise: Color3,
 	ivory: Color3,
 	eyes: Color3,
@@ -162,14 +176,16 @@ local function paletteFor(main: Color3, accent: Color3): Palette
 	local h = main:ToHSV()
 	local ah = accent:ToHSV()
 	return {
-		skin = main:Lerp(PALE, 0.25),
-		core = main:Lerp(CORE_TINT, 0.65),
-		earSkin = main:Lerp(Color3.fromRGB(60, 190, 205), 0.7),
-		-- Neon adds its own light: these read as turquoise and gold, paler values as white and lemon.
-		turquoise = Color3.fromHSV((h + 0.03) % 1, 0.62, 0.92),
-		gold = Color3.fromHSV((ah - 0.03) % 1, 0.8, 0.86),
-		ivory = IVORY:Lerp(accent, 0.45),
-		eyes = main:Lerp(Color3.fromRGB(50, 150, 190), 0.8),
+		skin = main:Lerp(SKIN, 0.7),
+		core = CORE_IVORY:Lerp(main, 0.1),
+		earSkin = main:Lerp(EAR_SKY, 0.8),
+		-- Pale enough to read as fine light, saturated enough to stay gold and turquoise (paler blooms to white).
+		turquoise = Color3.fromHSV((h + 0.045) % 1, 0.57, 0.92),
+		-- Neon pushes gold toward lemon: an orange gold reads as gold.
+		gold = Color3.fromHSV((ah - 0.05) % 1, 0.8, 1),
+		jewel = Color3.fromHSV((ah - 0.04) % 1, 0.72, 1),
+		ivory = IVORY:Lerp(accent, 0.15),
+		eyes = main:Lerp(Color3.fromRGB(55, 160, 210), 0.85),
 	}
 end
 
@@ -178,6 +194,7 @@ end
 -- ============================================================================
 
 local templates: { [string]: MeshPart } = {}
+local OPTIONAL: { [string]: boolean } = { LumiOrbitFine = true, LumiEarLeft = true, LumiEarInlayLeft = true }
 local state: "idle" | "loading" | "ready" | "failed" = "idle"
 local retryAt = 0
 local waiting: { (boolean) -> () } = {}
@@ -223,7 +240,7 @@ function LumiSpirit.load(callback: (boolean) -> ())
 	task.spawn(function()
 		local pending, failed = 0, false
 		for key, id in LumiMeshes.Meshes do
-			if not templates[key] then
+			if id ~= "" and not templates[key] then
 				pending += 1
 				task.spawn(function()
 					local ok, made = pcall(function()
@@ -234,7 +251,8 @@ function LumiSpirit.load(callback: (boolean) -> ())
 						made.CastShadow, made.Massless = false, true
 						templates[key] = made
 					else
-						failed = true
+						-- An optional piece that fails only falls back to the older one.
+						failed = failed or not OPTIONAL[key]
 						warn("[ASTREIA.Lumi] mesh did not load", key, made)
 					end
 					pending -= 1
@@ -245,7 +263,13 @@ function LumiSpirit.load(callback: (boolean) -> ())
 		while pending > 0 and os.clock() < deadline do
 			task.wait(0.1)
 		end
-		local ok = pending == 0 and not failed
+		local missing = 0
+		for key in LumiMeshes.Meshes do
+			if not templates[key] and not OPTIONAL[key] then
+				missing += 1
+			end
+		end
+		local ok = missing == 0 and not failed
 		if ok then
 			-- A surface whose texture is not cached yet may miss its one fetch and stay unlit.
 			local paints = {}
@@ -327,9 +351,18 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 		Parent = model,
 	})
 
-	local parts: { BasePart } = { core, feet }
-	local cframes: { CFrame } = { CFrame.identity, CFrame.new(0, FEET_Z, 0) }
+	-- An invisible box around the figure: the twinkling specks are born on its surface.
+	local halo: Part = plain("Part", {
+		Name = "Halo",
+		Size = Vector3.new(4.4, 4.6, 4.4),
+		Transparency = 1,
+		Parent = model,
+	})
+
+	local parts: { BasePart } = { core, feet, halo }
+	local cframes: { CFrame } = { CFrame.identity, CFrame.new(0, FEET_Z, 0), CFrame.new(0, 0.3, 0) }
 	local FEET_REST = CFrame.new(0, FEET_Z, 0)
+	local HALO_REST = CFrame.new(0, 0.3, 0)
 
 	local function piece(name: string, key: string, rest: CFrame, scale: Vector3?): Piece
 		local part = templates[key]:Clone()
@@ -347,7 +380,7 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 	-- Body and what lies on it (breathes with it).
 	local body = piece("Body", "LumiBody", at(Vector3.zero))
 	local glowCore = piece("GlowCore", "LumiBody", at(V(0, 0, -0.1)), Vector3.one * LOOK.coreScale)
-	local inlay = piece("BodyInlay", "LumiBodyInlay", at(Vector3.zero))
+	local inlay = piece("BodyInlay", "LumiBodyInlay", at(Vector3.zero), Vector3.one * LOOK.inlayScale)
 	local jewels = piece("Jewels", "LumiJewels", at(Vector3.zero))
 	local cheeks = piece("Cheeks", "LumiCheeks", at(Vector3.zero))
 	local eyes = piece("Eyes", "LumiEyes", at(EYES_AT))
@@ -363,8 +396,9 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 	local ears: { Limb } = {}
 	for i = 1, 2 do
 		local hinge = at(EAR_AT[i], EAR_TURN[i])
-		local ear = piece(if i == 1 then "EarRight" else "EarLeft", "LumiEar", hinge)
-		local earInlay = piece(if i == 1 then "EarInlayRight" else "EarInlayLeft", "LumiEarInlay", hinge)
+		local left = i == 2 and templates.LumiEarLeft ~= nil and templates.LumiEarInlayLeft ~= nil
+		local ear = piece(if i == 1 then "EarRight" else "EarLeft", if left then "LumiEarLeft" else "LumiEar", hinge)
+		local earInlay = piece(if i == 1 then "EarInlayRight" else "EarInlayLeft", if left then "LumiEarInlayLeft" else "LumiEarInlay", hinge)
 		table.insert(ears, { pieces = { ear, earInlay }, hinge = hinge, side = if i == 1 then 1 else -1 })
 	end
 	local earRing = piece("EarRing", "LumiEarRing", at(EAR_RING_AT, EAR_TURN[2]))
@@ -377,12 +411,14 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 	end
 
 	-- Two thin orbit rings, each carrying two stars.
-	local ringScale = Vector3.new(ORBIT_RADIUS, ORBIT_RADIUS * ORBIT_THICKNESS, ORBIT_RADIUS)
+	local fine = templates.LumiOrbitFine ~= nil
+	local ringKey = if fine then "LumiOrbitFine" else "LumiOrbit"
+	local ringScale = Vector3.new(ORBIT_RADIUS, ORBIT_RADIUS * (if fine then ORBIT_THICKNESS.fine else ORBIT_THICKNESS.band), ORBIT_RADIUS)
 	type Ring = { piece: Piece, base: CFrame, speed: number }
 	local rings: { Ring } = {}
 	for i = 1, 2 do
 		local base = at(ORBIT_AT, ORBIT_TILT[i])
-		local ring = piece(if i == 1 then "OrbitGold" else "OrbitTurquoise", "LumiOrbit", base, ringScale)
+		local ring = piece(if i == 1 then "OrbitGold" else "OrbitTurquoise", ringKey, base, ringScale)
 		table.insert(rings, { piece = ring, base = base, speed = if i == 1 then 0.21 else -0.14 })
 	end
 	type Star = { piece: Piece, role: string, ring: number?, angle: number, home: Vector3, phase: number, rate: number }
@@ -456,41 +492,73 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 		OutlineTransparency = LOOK.rimTransparency,
 		Parent = model,
 	})
+	local lines: Highlight = plain("Highlight", {
+		Name = "Lines",
+		Adornee = inlay.part,
+		DepthMode = Enum.HighlightDepthMode.Occluded,
+		FillTransparency = 1,
+		OutlineTransparency = LOOK.linesTransparency,
+		Parent = model,
+	})
+	-- Roblox draws at most 31 Highlights per client: two per companion, given up when far or on low quality.
+	local function outlines(on: boolean)
+		rim.Enabled = on
+		lines.Enabled = on
+	end
 	cheeks.part.Color = ROSE
 	eyeShine.part.Color = Color3.new(1, 1, 1)
 
-	-- Gold dust at the feet, a few specks drifting up around the body, a soft light.
+	-- Gold dust at the feet and slow twinkling specks around the whole figure: about 25 + 15 alive.
 	local dust: ParticleEmitter = plain("ParticleEmitter", {
 		Name = "GoldDust",
+		Texture = LumiMeshes.Specks.Dust,
 		LightEmission = 1,
 		LightInfluence = 0,
-		Lifetime = NumberRange.new(1.5, 3),
-		Rate = 60,
-		Texture = LumiMeshes.Specks.Dust,
-		Speed = NumberRange.new(0.05, 0.25),
+		Lifetime = NumberRange.new(1.6, 2.6),
+		Rate = 12,
+		Speed = NumberRange.new(0.05, 0.3),
 		SpreadAngle = Vector2.new(180, 180),
-		Acceleration = Vector3.new(0, -0.35, 0),
-		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(0.6, 0.14), NumberSequenceKeypoint.new(1, 0) }),
-		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(0.7, 0.4), NumberSequenceKeypoint.new(1, 1) }),
+		Acceleration = Vector3.new(0, -0.3, 0),
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(0.6, 0.15), NumberSequenceKeypoint.new(1, 0) }),
+		Brightness = 1.6,
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.05), NumberSequenceKeypoint.new(0.7, 0.35), NumberSequenceKeypoint.new(1, 1) }),
 		Shape = Enum.ParticleEmitterShape.Box,
 		ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
 		Parent = feet,
 	})
+	local twinkle = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.2, 0.2),
+		NumberSequenceKeypoint.new(0.35, 0.06),
+		NumberSequenceKeypoint.new(0.55, 0.22),
+		NumberSequenceKeypoint.new(0.75, 0.08),
+		NumberSequenceKeypoint.new(1, 0),
+	})
 	local drift: ParticleEmitter = plain("ParticleEmitter", {
 		Name = "Drift",
+		Texture = LumiMeshes.Specks.Glint,
 		LightEmission = 1,
 		LightInfluence = 0,
-		Lifetime = NumberRange.new(2, 3.2),
-		Rate = 12,
-		Texture = LumiMeshes.Specks.Glint,
-		Speed = NumberRange.new(0, 0.1),
+		Lifetime = NumberRange.new(2.5, 3.5),
+		Rate = 5,
+		Speed = NumberRange.new(0, 0.08),
 		SpreadAngle = Vector2.new(180, 180),
-		Acceleration = Vector3.new(0, 0.22, 0),
-		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.3, 0.22), NumberSequenceKeypoint.new(1, 0) }),
-		Transparency = NumberSequence.new(0.2, 1),
+		Acceleration = Vector3.new(0, 0.12, 0),
+		Size = twinkle,
+		Brightness = 2,
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(0.8, 0.3), NumberSequenceKeypoint.new(1, 1) }),
 		Shape = Enum.ParticleEmitterShape.Box,
-		ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
-		Parent = core,
+		ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
+		Parent = halo,
+	})
+	-- The eyes are a light source in the reference: a small aqua light just in front of them.
+	local eyeLightAt = plain("Attachment", { Name = "EyeGlow", Position = eyeOrigin + Vector3.new(0, 0, -0.35), Parent = core })
+	local eyeLight: PointLight = plain("PointLight", {
+		Name = "EyeLight",
+		Range = 1.6,
+		Brightness = 1.2,
+		Shadows = false,
+		Parent = eyeLightAt,
 	})
 	local glowAt = plain("Attachment", { Name = "SpiritGlow", Position = Vector3.new(0, -0.9, -1.3), Parent = core })
 	local light: PointLight = plain("PointLight", {
@@ -500,7 +568,65 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 		Shadows = false,
 		Parent = glowAt,
 	})
-	local dustRate, driftRate = dust.Rate, drift.Rate
+	-- A faint cloud of fine gold dust under the feet (one sprite holds hundreds of specks).
+	local cloud: ParticleEmitter = plain("ParticleEmitter", {
+		Name = "DustCloud",
+		Texture = LumiMeshes.Specks.Cloud,
+		LightEmission = 1,
+		LightInfluence = 0,
+		Lifetime = NumberRange.new(4, 5),
+		Speed = NumberRange.new(0, 0.05),
+		Rotation = NumberRange.new(0, 360),
+		RotSpeed = NumberRange.new(-8, 8),
+		Size = NumberSequence.new(2.4),
+		-- Drawn behind the body: in front, its haze washed out the belly and its constellation.
+		ZOffset = -3,
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.35, 0.45),
+			NumberSequenceKeypoint.new(0.65, 0.45),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Parent = feet,
+	})
+	-- A camera-facing glint on the forehead star: the sculpted star is too small to bloom on its own,
+	-- and this one sprite still reads when the figure is a few pixels wide.
+	local browAt = plain("Attachment", { Name = "BrowStar", Position = FACE * toMesh(BROW_STAR_AT), Parent = core })
+	local brow: ParticleEmitter = plain("ParticleEmitter", {
+		Name = "BrowGlint",
+		Texture = LumiMeshes.Specks.Glint,
+		LightEmission = 1,
+		LightInfluence = 0,
+		LockedToPart = true,
+		Lifetime = NumberRange.new(1.6, 1.6),
+		Speed = NumberRange.new(0, 0),
+		Rotation = NumberRange.new(0, 0),
+		Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.3),
+			NumberSequenceKeypoint.new(0.5, 0.6),
+			NumberSequenceKeypoint.new(1, 0.3),
+		}),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.6),
+			NumberSequenceKeypoint.new(0.5, 0.1),
+			NumberSequenceKeypoint.new(1, 0.6),
+		}),
+		ZOffset = 0.5,
+		Parent = browAt,
+	})
+	-- Roblox thins out Rate-driven particles on lower graphics settings (in Studio almost none show), so the
+	-- emitters stay at Rate 0 and Update emits by hand, at the rates of Lumi's own quality tier.
+	type Emission = { emitter: ParticleEmitter, rates: { number }, carry: number }
+	local emissions: { Emission } = {
+		{ emitter = dust, rates = { 12, 7, 4 }, carry = 0 },
+		{ emitter = drift, rates = { 5, 3, 0 }, carry = 0 },
+		{ emitter = cloud, rates = { 0.5, 0.5, 0.3 }, carry = 0 },
+		{ emitter = brow, rates = { 1 / 1.6, 1 / 1.6, 1 / 1.6 }, carry = 1 },
+	}
+	for _, e in emissions do
+		e.emitter.Rate = 0
+	end
+	local tier = 1
 
 	local function applyColors(newMain: Color3, newAccent: Color3)
 		local pal = paletteFor(newMain, newAccent)
@@ -509,7 +635,8 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 		end
 		body.part.Color = pal.skin
 		glowCore.part.Color = pal.core
-		rim.OutlineColor = pal.skin:Lerp(Color3.new(1, 1, 1), 0.3)
+		rim.OutlineColor = RIM:Lerp(newMain, 0.2)
+		lines.OutlineColor = pal.ivory
 		local bodyPaint = body.part:FindFirstChildOfClass("SurfaceAppearance")
 		if bodyPaint then
 			bodyPaint.Color = pal.skin
@@ -525,7 +652,7 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 				paint.EmissiveTint = pal.earSkin
 				paint.EmissiveStrength = LOOK.earGlow
 			end
-			ear.pieces[2].part.Color = pal.ivory:Lerp(pal.turquoise, 0.25)
+			ear.pieces[2].part.Color = EAR_RIM
 		end
 		for _, arm in arms do
 			local part = arm.pieces[1].part
@@ -539,9 +666,9 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 		end
 		inlay.part.Color = pal.ivory
 		eyes.part.Color = pal.eyes
-		jewels.part.Color = pal.gold
-		earRing.part.Color = pal.gold
-		heart.part.Color = pal.gold
+		jewels.part.Color = pal.jewel
+		earRing.part.Color = pal.jewel
+		heart.part.Color = pal.jewel
 		rings[1].piece.part.Color = pal.gold
 		rings[2].piece.part.Color = pal.turquoise
 		for _, s in stars do
@@ -551,8 +678,11 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 			s.piece.part.Color = roleColor(s.role)
 		end
 		dust.Color = ColorSequence.new(pal.gold, pal.ivory)
+		cloud.Color = ColorSequence.new(pal.jewel:Lerp(pal.ivory, 0.3))
+		brow.Color = ColorSequence.new(pal.ivory)
 		drift.Color = ColorSequence.new(pal.ivory, pal.gold)
 		light.Color = pal.skin
+		eyeLight.Color = pal.eyes:Lerp(Color3.new(1, 1, 1), 0.5)
 	end
 	applyColors(mainColor, accentColor)
 
@@ -566,10 +696,8 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 		for i, s in loose do
 			s.piece.part.Transparency = if i <= keep then 0 else 1
 		end
-		local scale = if quality == "high" then 1 elseif quality == "medium" then 0.6 else 0.35
-		dust.Rate = dustRate * scale
-		drift.Rate = if quality == "low" then 0 else driftRate * scale
-		rim.Enabled = sized and quality ~= "low"
+		tier = if quality == "high" then 1 elseif quality == "medium" then 2 else 3
+		outlines(sized and quality ~= "low")
 	end
 
 	model.Parent = parent or Workspace
@@ -640,6 +768,7 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 			local cf = CFrame.lookAt(newPos, newPos + look) * CFrame.new(shiver, extraY - droop * 0.4, 0) * tilt
 			cframes[1] = cf
 			cframes[2] = cf * FEET_REST
+			cframes[3] = cf * HALO_REST
 
 			local camera = Workspace.CurrentCamera
 			local camPos = if camera then camera.CFrame.Position else nil
@@ -649,8 +778,7 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 				if sized then
 					sized = false
 					resetSizes()
-					-- Roblox draws at most 31 Highlights: far companions give theirs up.
-					rim.Enabled = false
+					outlines(false)
 				end
 				for _, list in { onBody, eyePieces } do
 					for _, p in list do
@@ -682,7 +810,7 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 			end
 			if not sized then
 				sized = true
-				rim.Enabled = quality ~= "low"
+				outlines(quality ~= "low")
 			end
 			local sizes = quality ~= "low"
 
@@ -770,6 +898,15 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 				end
 			end
 
+			for _, e in emissions do
+				e.carry += e.rates[tier] * safeDt
+				if e.carry >= 1 then
+					local n = math.floor(e.carry)
+					e.carry -= n
+					e.emitter:Emit(n)
+				end
+			end
+
 			Workspace:BulkMoveTo(parts, cframes, Enum.BulkMoveMode.FireCFrameChanged)
 		end,
 		React = function(kind: string)
@@ -803,7 +940,7 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 		end,
 	}
 	-- Place every piece at rest before the first frame.
-	for i = 3, #parts do
+	for i = 4, #parts do
 		parts[i].CFrame = cframes[i]
 	end
 	return companion
