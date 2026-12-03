@@ -30,6 +30,30 @@ local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Co
 
 local AssetModels = {}
 
+-- Approved Roblox texture IDs (kept local so src/world stays independent of src/client).
+local TEX_FOUR_POINT = "rbxassetid://102648375149008"
+local TEX_SPARKLE = "rbxassetid://117030931093084"
+local TEX_STAR_POINT = "rbxassetid://106874164796409"
+local TEX_CRESCENT = "rbxassetid://83405020581040"
+local TEX_SIGIL_STAR = "rbxassetid://115158914291198"
+local TEX_GALAXY = "rbxassetid://126203834853784"
+local TEX_STARRY_CLOTH = "rbxassetid://135027074036558"
+local TEX_RIBBON = "rbxassetid://104224046703361"
+
+-- Celestial Spirit aesthetic palette
+local SPIRIT_TEAL = Color3.fromRGB(160, 232, 250)
+local SPIRIT_DEEP_TEAL = Color3.fromRGB(36, 138, 162)
+local SPIRIT_TURQUOISE = Color3.fromRGB(140, 244, 255)
+local SPIRIT_INNER_WHITE = Color3.fromRGB(220, 248, 255)
+local SPIRIT_HEAD_WHITE = Color3.fromRGB(232, 250, 255)
+local SPIRIT_HIGHLIGHT_FILL = Color3.fromRGB(185, 242, 255)
+local SPIRIT_HIGHLIGHT_OUTLINE = Color3.fromRGB(225, 250, 255)
+local SPIRIT_GOLD = Color3.fromRGB(242, 207, 126)
+local SPIRIT_GOLD_BRIGHT = Color3.fromRGB(255, 228, 150)
+local SPIRIT_STAR_WHITE = Color3.fromRGB(255, 247, 220)
+local SPIRIT_EYE_GLOW = Color3.fromRGB(232, 252, 255)
+local SPIRIT_CHEEK_GLOW = Color3.fromRGB(235, 250, 255)
+
 type Props = { [string]: any }
 
 -- ============================================================================
@@ -454,28 +478,32 @@ type StarBuilder = (model: Model, core: Part, star: any) -> ()
 local O = CFrame.identity
 
 local STAR_BUILDERS: { [string]: StarBuilder } = {
-	-- Common: golden solar orb with two thin crossed orbital rings + four diamond rays
+	-- Common: golden solar orb with crossed orbital rings, filigree & four diamond rays
 	DawnSpark = function(model, core, star)
 		local warmGold = star.AuraColor:Lerp(Color3.fromRGB(255, 186, 98), 0.45)
 		local brightDawn = star.SecondaryColor
-		ball(model, "SolarOrb", 1.05, warmGold, O)
-		ball(model, "SolarShell", 1.32, brightDawn, O, Enum.Material.Glass, 0.56)
-		gem(model, O, 0.72, 1.38, brightDawn, star.AuraColor)
+		ball(model, "SolarOrb", 1.02, warmGold, O)
+		gem(model, O, 0.78, 1.44, brightDawn, star.AuraColor)
 
-		-- Four golden diamond rays arranged around the solar core
+		-- Four golden diamond rays + four orbiting star pips arranged around the solar core
 		for i = 0, 3 do
 			local a = i * math.pi / 2 + math.pi / 4
 			local rayCf = CFrame.Angles(0, a, 0)
 				* CFrame.new(0, 0, 1.48)
 				* CFrame.Angles(math.rad(90), 0, 0)
 			gem(model, rayCf, 0.36, 0.78, brightDawn, warmGold)
+
+			local pipAngle = i * math.pi / 2
+			local pipCf = CFrame.new(math.cos(pipAngle) * 1.42, (if i % 2 == 0 then 0.34 else -0.34), math.sin(pipAngle) * 1.42)
+			gem(model, pipCf, 0.18, 0.3, SPIRIT_GOLD_BRIGHT, warmGold)
 		end
 
-		-- Two thin crossed orbital rings
+		-- Three thin crossed orbital & filigree rings
 		ring(model, CFrame.Angles(math.rad(32), math.rad(18), 0), 1.68, 20, Vector3.new(0.08, 0.08, 0.34), warmGold, "OrbitRing")
 		ring(model, CFrame.Angles(math.rad(-38), math.rad(-32), math.rad(16)), 1.88, 22, Vector3.new(0.07, 0.07, 0.34), star.AuraColor, "OrbitRing")
+		ring(model, CFrame.Angles(math.rad(68), math.rad(-14), math.rad(25)), 1.36, 16, Vector3.new(0.055, 0.055, 0.28), SPIRIT_GOLD, "FiligreeRing")
 
-		emitter(core, { Color = ColorSequence.new(star.SecondaryColor), Rate = 6, Size = NumberSequence.new(0.18, 0) })
+		emitter(core, { Texture = TEX_SPARKLE, Color = ColorSequence.new(star.SecondaryColor), Rate = 6, Size = NumberSequence.new(0.18, 0) })
 		light(core, star.AuraColor, 8, 1)
 	end,
 
@@ -501,9 +529,9 @@ local STAR_BUILDERS: { [string]: StarBuilder } = {
 			ball(model, "AntennaTip", 0.11, amberCore, antBase * CFrame.new(0, 0.42, 0))
 		end
 
-		-- Luminous golden-amber lantern abdomen
+		-- Luminous golden-amber lantern abdomen with delicate filigree band (no outer glass bubble)
 		ball(model, "LanternCore", Vector3.new(0.74, 0.66, 0.96), amberCore, CFrame.new(0, -0.06, 0.56))
-		ball(model, "LanternGlow", Vector3.new(0.94, 0.86, 1.16), amberGlow, CFrame.new(0, -0.06, 0.56), Enum.Material.Glass, 0.52)
+		ring(model, CFrame.new(0, -0.06, 0.56) * CFrame.Angles(math.rad(90), 0, 0), 0.54, 14, Vector3.new(0.045, 0.045, 0.18), SPIRIT_GOLD, "LanternBand")
 		ball(model, "LanternTip", 0.34, Color3.fromRGB(255, 178, 82), CFrame.new(0, -0.12, 1.04))
 
 		-- Two pairs of angled translucent wings (upper lavender-gold + lower warm mist)
@@ -518,11 +546,13 @@ local STAR_BUILDERS: { [string]: StarBuilder } = {
 			ball(model, "LowerWing", Vector3.new(0.84, 0.07, 0.4), wingLower, lowerCf, Enum.Material.Glass, 0.44)
 		end
 
-		-- Two orbiting stardust motes
+		-- Orbiting stardust motes & tiny crystal spark
 		ball(model, "DustMote", 0.2, star.AuraColor, CFrame.new(0.98, -0.36, 0.72))
 		ball(model, "DustMote", 0.16, amberGlow, CFrame.new(-0.92, 0.52, -0.36))
+		gem(model, CFrame.new(0.22, 0.72, 0.62), 0.16, 0.26, amberGlow, star.AuraColor)
 
 		emitter(core, {
+			Texture = TEX_SPARKLE,
 			Color = ColorSequence.new(star.SecondaryColor),
 			Rate = 5,
 			Acceleration = Vector3.new(0, 0.8, 0),
@@ -533,11 +563,11 @@ local STAR_BUILDERS: { [string]: StarBuilder } = {
 		light(core, amberCore, 8, 0.95)
 	end,
 
-	-- Uncommon: faceted lunar teardrop in glass/neon with orbiting droplet halo
+	-- Uncommon: faceted lunar teardrop with twin filigree ripple rings & orbiting crystal droplets
 	VesperaTear = function(model, core, star)
 		local deepTeal = star.AuraColor:Lerp(Color3.fromRGB(64, 184, 178), 0.35)
-		ball(model, "DropCore", Vector3.new(1.12, 1.32, 1.12), star.AuraColor, CFrame.new(0, -0.24, 0))
-		gem(model, CFrame.new(0, -0.22, 0), 1.05, 1.75, star.SecondaryColor, deepTeal)
+		ball(model, "DropCore", Vector3.new(1.08, 1.28, 1.08), star.AuraColor, CFrame.new(0, -0.24, 0))
+		gem(model, CFrame.new(0, -0.22, 0), 1.08, 1.82, star.SecondaryColor, deepTeal)
 
 		-- Faceted crystal apex forming the tapered teardrop point
 		for i = 0, 3 do
@@ -545,29 +575,32 @@ local STAR_BUILDERS: { [string]: StarBuilder } = {
 			block(model, "CornerWedgePart", "DropApex", Vector3.new(0.54, 1.18, 0.54), star.SecondaryColor,
 				CFrame.new(0, 0.72, 0) * CFrame.Angles(0, yaw, 0) * CFrame.new(-0.27, 0, 0.27))
 			block(model, "CornerWedgePart", "DropApexGlass", Vector3.new(0.68, 1.38, 0.68), star.SecondaryColor,
-				CFrame.new(0, 0.78, 0) * CFrame.Angles(0, yaw, 0) * CFrame.new(-0.34, 0, 0.34), Enum.Material.Glass, 0.5)
+				CFrame.new(0, 0.78, 0) * CFrame.Angles(0, yaw, 0) * CFrame.new(-0.34, 0, 0.34), Enum.Material.Glass, 0.45)
 		end
 
-		-- Outer translucent glass droplet shell
-		ball(model, "Shell", Vector3.new(1.52, 1.76, 1.52), star.SecondaryColor, CFrame.new(0, -0.2, 0), Enum.Material.Glass, 0.52)
-
-		-- Delicate lunar ripple ring + 5 orbiting satellite droplets
-		ring(model, CFrame.new(0, -0.18, 0) * CFrame.Angles(math.rad(16), 0, math.rad(-10)), 1.58, 18, Vector3.new(0.08, 0.08, 0.34), star.AuraColor, "Ripple")
+		-- Delicate lunar ripple rings + orbiting satellite droplets & crystal glints
+		ring(model, CFrame.new(0, -0.18, 0) * CFrame.Angles(math.rad(16), 0, math.rad(-10)), 1.58, 18, Vector3.new(0.075, 0.075, 0.32), star.AuraColor, "Ripple")
+		ring(model, CFrame.new(0, 0.16, 0) * CFrame.Angles(math.rad(-26), math.rad(28), math.rad(18)), 1.36, 16, Vector3.new(0.055, 0.055, 0.28), SPIRIT_GOLD_BRIGHT, "LunarFiligree")
 		for i = 1, 5 do
 			local a = (i / 5) * math.pi * 2
 			local r = 1.72 + (i % 2) * 0.2
 			local y = -0.35 + ((i % 3) - 1) * 0.38
 			local dPos = CFrame.new(math.cos(a) * r, y, math.sin(a) * r)
-			ball(model, "MiniDrop", Vector3.new(0.24, 0.34, 0.24), if i % 2 == 0 then star.SecondaryColor else star.AuraColor, dPos)
+			if i % 2 == 0 then
+				gem(model, dPos, 0.24, 0.42, star.SecondaryColor, deepTeal)
+			else
+				ball(model, "MiniDrop", Vector3.new(0.22, 0.32, 0.22), star.AuraColor, dPos)
+			end
 		end
 
 		emitter(core, {
+			Texture = TEX_SPARKLE,
 			Color = ColorSequence.new(star.SecondaryColor),
-			Rate = 4,
+			Rate = 5,
 			EmissionDirection = Enum.NormalId.Bottom,
-			SpreadAngle = Vector2.new(10, 10),
-			Acceleration = Vector3.new(0, -4, 0),
-			Size = NumberSequence.new(0.2, 0.05),
+			SpreadAngle = Vector2.new(14, 14),
+			Acceleration = Vector3.new(0, -3.2, 0),
+			Size = NumberSequence.new(0.18, 0.04),
 		})
 		light(core, star.AuraColor, 10, 1.1)
 	end,
@@ -582,12 +615,12 @@ local STAR_BUILDERS: { [string]: StarBuilder } = {
 		ball(model, "CelestialCore", 0.94, skyCore, CFrame.new(0, 0.06, 0))
 
 		-- Six pearlescent cloud spheres clustered softly around the heart
-		ball(model, "CloudCrown", 1.12, pearlBright, CFrame.new(0, 0.54, -0.06), Enum.Material.SmoothPlastic, 0.16)
-		ball(model, "CloudLeft", 0.96, pearlSoft, CFrame.new(-0.78, 0.1, 0.14), Enum.Material.SmoothPlastic, 0.18)
-		ball(model, "CloudRight", 1.02, pearlSoft, CFrame.new(0.82, 0.16, -0.12), Enum.Material.SmoothPlastic, 0.18)
-		ball(model, "CloudFront", 0.84, pearlBright, CFrame.new(-0.36, -0.2, 0.52), Enum.Material.Glass, 0.32)
-		ball(model, "CloudBack", 0.88, pearlSoft, CFrame.new(0.42, -0.16, -0.48), Enum.Material.Glass, 0.32)
-		ball(model, "CloudBase", Vector3.new(1.62, 0.68, 1.18), pearlSoft, CFrame.new(0, -0.34, 0.02), Enum.Material.SmoothPlastic, 0.14)
+		ball(model, "CloudCrown", 1.12, pearlBright, CFrame.new(0, 0.54, -0.06), Enum.Material.SmoothPlastic, 0.14)
+		ball(model, "CloudLeft", 0.96, pearlSoft, CFrame.new(-0.78, 0.1, 0.14), Enum.Material.SmoothPlastic, 0.16)
+		ball(model, "CloudRight", 1.02, pearlSoft, CFrame.new(0.82, 0.16, -0.12), Enum.Material.SmoothPlastic, 0.16)
+		ball(model, "CloudFront", 0.84, pearlBright, CFrame.new(-0.36, -0.2, 0.52), Enum.Material.SmoothPlastic, 0.18)
+		ball(model, "CloudBack", 0.88, pearlSoft, CFrame.new(0.42, -0.16, -0.48), Enum.Material.SmoothPlastic, 0.18)
+		ball(model, "CloudBase", Vector3.new(1.62, 0.68, 1.18), pearlSoft, CFrame.new(0, -0.34, 0.02), Enum.Material.SmoothPlastic, 0.12)
 
 		-- Two graceful tilted wind arcs sweeping around the cloud
 		for k = 0, 1 do
@@ -601,26 +634,27 @@ local STAR_BUILDERS: { [string]: StarBuilder } = {
 					tilt * CFrame.new(math.cos(a) * arcRadius, 0, math.sin(a) * arcRadius) * CFrame.Angles(0, -a, 0))
 			end
 			local tipAngle = (9.5 / 13) * math.pi * 2
-			ball(model, "WindTip", 0.2, star.SecondaryColor, tilt * CFrame.new(math.cos(tipAngle) * arcRadius, 0, math.sin(tipAngle) * arcRadius))
+			gem(model, tilt * CFrame.new(math.cos(tipAngle) * arcRadius, 0, math.sin(tipAngle) * arcRadius), 0.22, 0.34, star.SecondaryColor, arcColor)
 		end
 
 		emitter(core, {
+			Texture = TEX_SPARKLE,
 			Color = ColorSequence.new(star.SecondaryColor),
-			Rate = 4,
-			Size = NumberSequence.new(0.9, 1.6),
-			Transparency = NumberSequence.new(0.75, 1),
+			Rate = 5,
+			Size = NumberSequence.new(0.22, 0),
+			Transparency = NumberSequence.new(0.35, 1),
 			Speed = NumberRange.new(0.2, 0.6),
-			Lifetime = NumberRange.new(2, 3),
+			Lifetime = NumberRange.new(1.8, 2.8),
 		})
 		light(core, star.AuraColor, 10, 1)
 	end,
 
-	-- Rare: faceted boreal aurora crystal + glass shell + 2 satellite crystals + tilted aurora ribbon
+	-- Rare: faceted boreal aurora crystal + glass facets + 2 satellite crystals + tilted aurora ribbon
 	BorealShard = function(model, core, star)
 		local tilt = CFrame.Angles(0, math.rad(45), math.rad(12))
 		local auroraViolet = Color3.fromRGB(168, 132, 255)
 
-		-- Main faceted crystal + translucent glass shell
+		-- Main faceted crystal + translucent glass prism facets
 		block(model, "Part", "Shard", Vector3.new(0.78, 2.15, 0.78), star.AuraColor, tilt)
 		block(model, "Part", "ShardGlass", Vector3.new(1.06, 2.38, 1.06), star.SecondaryColor, tilt, Enum.Material.Glass, 0.48)
 		gem(model, tilt * CFrame.new(0, 1.58, 0), 0.78, 1.18, star.SecondaryColor, star.AuraColor)
@@ -656,19 +690,18 @@ local STAR_BUILDERS: { [string]: StarBuilder } = {
 				Enum.Material.Neon, 0.24)
 		end
 
-		emitter(core, { Color = ColorSequence.new(star.AuraColor, star.SecondaryColor), Rate = 10, Size = NumberSequence.new(0.22, 0) })
+		emitter(core, { Texture = TEX_SPARKLE, Color = ColorSequence.new(star.AuraColor, star.SecondaryColor), Rate = 9, Size = NumberSequence.new(0.2, 0) })
 		light(core, star.AuraColor, 12, 1.3)
 	end,
 
-	-- Rare: sculpted 3D solar flame with ember core, spiral crown of 6 flame tongues & thin solar ring
+	-- Rare: sculpted 3D solar flame with ember core, spiral crown of 6 flame tongues & crossed solar rings
 	SolsticeFlame = function(model, core, star)
 		local deepEmber = Color3.fromRGB(238, 92, 62)
 		local hotGold = star.SecondaryColor
 
-		-- Ember core + bright solar heart + warm glass aura
-		ball(model, "Ember", 1.06, star.AuraColor, CFrame.new(0, -0.26, 0))
+		-- Ember core + bright solar heart (no outer glass bubble)
+		ball(model, "Ember", 1.02, star.AuraColor, CFrame.new(0, -0.26, 0))
 		ball(model, "Heart", 0.72, hotGold, CFrame.new(0, -0.16, 0))
-		ball(model, "EmberShell", 1.3, star.AuraColor, CFrame.new(0, -0.24, 0), Enum.Material.Glass, 0.54)
 
 		-- Central rising flame spire
 		gem(model, CFrame.new(0, 0.74, 0), 0.74, 2.05, hotGold, star.AuraColor)
@@ -687,82 +720,101 @@ local STAR_BUILDERS: { [string]: StarBuilder } = {
 			gem(model, baseCf, 0.44, tongueHeight, topCol, botCol)
 		end
 
-		-- Thin golden solar ring + 3 floating ember sparks
-		ring(model, CFrame.new(0, -0.12, 0) * CFrame.Angles(math.rad(22), 0, math.rad(-14)), 1.68, 22, Vector3.new(0.08, 0.08, 0.36), hotGold, "SolarRing")
-		for i = 1, 3 do
-			local a = (i / 3) * math.pi * 2 + 0.4
-			ball(model, "EmberSpark", 0.2, hotGold, CFrame.new(math.cos(a) * 1.35, 0.85 + i * 0.18, math.sin(a) * 1.35))
+		-- Twin crossed golden solar rings + floating crystalline ember diamonds
+		ring(model, CFrame.new(0, -0.12, 0) * CFrame.Angles(math.rad(22), 0, math.rad(-14)), 1.68, 22, Vector3.new(0.075, 0.075, 0.34), hotGold, "SolarRing")
+		ring(model, CFrame.new(0, 0.24, 0) * CFrame.Angles(math.rad(-28), math.rad(20), math.rad(18)), 1.44, 18, Vector3.new(0.055, 0.055, 0.28), SPIRIT_GOLD, "EmberFiligree")
+		for i = 1, 4 do
+			local a = (i / 4) * math.pi * 2 + 0.4
+			gem(model, CFrame.new(math.cos(a) * 1.38, 0.72 + (i % 2) * 0.36, math.sin(a) * 1.38), 0.2, 0.36, hotGold, deepEmber)
 		end
 
 		emitter(core, {
 			Name = "Flame",
+			Texture = TEX_SPARKLE,
 			Color = ColorSequence.new({
 				ColorSequenceKeypoint.new(0, star.SecondaryColor),
 				ColorSequenceKeypoint.new(0.5, star.AuraColor),
 				ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 70, 60)),
 			}),
-			Rate = 28,
+			Rate = 18,
 			EmissionDirection = Enum.NormalId.Top,
-			SpreadAngle = Vector2.new(18, 18),
-			Speed = NumberRange.new(1.5, 3),
+			SpreadAngle = Vector2.new(20, 20),
+			Speed = NumberRange.new(1.2, 2.4),
 			Lifetime = NumberRange.new(0.5, 0.9),
 			Size = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0.6),
-				NumberSequenceKeypoint.new(0.4, 0.9),
+				NumberSequenceKeypoint.new(0, 0.35),
+				NumberSequenceKeypoint.new(0.4, 0.52),
 				NumberSequenceKeypoint.new(1, 0),
 			}),
 			Transparency = NumberSequence.new(0.2, 1),
 		})
-		emitter(core, { Name = "Embers", Color = ColorSequence.new(star.SecondaryColor), Rate = 6, Acceleration = Vector3.new(0, 2, 0) })
-		light(core, star.AuraColor, 14, 1.6)
+		emitter(core, { Name = "Embers", Texture = TEX_STAR_POINT, Color = ColorSequence.new(star.SecondaryColor), Rate = 6, Acceleration = Vector3.new(0, 1.8, 0), Size = NumberSequence.new(0.16, 0) })
+		light(core, star.AuraColor, 14, 1.5)
 	end,
 
-	-- Epic: cosmic orb inside translucent glass + forcefield nebula veils, dust rings & mini-stars
+	-- Epic: cosmic astrolabe orb with triple celestial rings, swirling dust arcs & orbiting crystal starlets (zero bubble veils)
 	NebulaVeil = function(model, core, star)
 		local starCyan = Color3.fromRGB(162, 218, 255)
 
-		ball(model, "Orb", 1.12, star.AuraColor, O)
-		gem(model, O, 0.86, 1.5, star.SecondaryColor, star.AuraColor)
+		ball(model, "Orb", 1.06, star.AuraColor, O)
+		gem(model, O, 0.92, 1.62, star.SecondaryColor, star.AuraColor)
 
-		-- Translucent Glass veils so the nebula envelope shines cleanly inside ViewportFrames
-		ball(model, "GlassVeilInner", Vector3.new(2.25, 1.65, 2.25), star.SecondaryColor, CFrame.Angles(0.32, 0.2, 0.18), Enum.Material.Glass, 0.55)
-		ball(model, "GlassVeilOuter", Vector3.new(2.85, 2.05, 2.65), star.AuraColor, CFrame.Angles(-0.24, 0.85, -0.15), Enum.Material.Glass, 0.62)
+		-- Triple fine crossed celestial rings
+		ring(model, CFrame.Angles(math.rad(28), math.rad(15), math.rad(-12)), 1.88, 22, Vector3.new(0.085, 0.075, 0.38), star.SecondaryColor, "NebulaRing")
+		ring(model, CFrame.Angles(math.rad(-34), math.rad(-25), math.rad(22)), 2.18, 24, Vector3.new(0.075, 0.075, 0.36), starCyan, "NebulaRing")
+		ring(model, CFrame.Angles(math.rad(64), math.rad(40), math.rad(-18)), 1.56, 20, Vector3.new(0.055, 0.055, 0.30), SPIRIT_GOLD, "NebulaFiligree")
 
-		-- Shimmering ForceField shells for the 3D world
-		ball(model, "Veil", Vector3.new(2.6, 2.0, 2.6), star.SecondaryColor, CFrame.Angles(0.3, 0, 0.2), Enum.Material.ForceField, 0.25)
-		ball(model, "VeilOuter", Vector3.new(3.25, 2.35, 2.95), star.AuraColor, CFrame.Angles(-0.2, 0.8, 0), Enum.Material.ForceField, 0.48)
+		-- Two graceful sweeping nebula stardust arcs
+		for k = 0, 1 do
+			local arcTilt = CFrame.Angles(math.rad(16 + k * 42), k * 2.2, math.rad(if k == 0 then -22 else 28))
+			local arcR = 1.72 + k * 0.32
+			for i = 1, 10 do
+				local a = (i / 14) * math.pi * 2
+				local taper = 0.07 + 0.06 * math.sin((i / 10) * math.pi)
+				local segCol = if k == 0 then star.SecondaryColor:Lerp(starCyan, i / 10) else star.AuraColor:Lerp(SPIRIT_GOLD_BRIGHT, i / 10)
+				block(model, "Part", "NebulaArc", Vector3.new(taper, taper, 0.38), segCol,
+					arcTilt * CFrame.new(math.cos(a) * arcR, math.sin(a * 2) * 0.16, math.sin(a) * arcR) * CFrame.Angles(0, -a, 0),
+					Enum.Material.Neon, 0.22)
+			end
+		end
 
-		-- Crossed cosmic dust rings
-		ring(model, CFrame.Angles(math.rad(28), math.rad(15), math.rad(-12)), 1.95, 22, Vector3.new(0.1, 0.08, 0.42), star.SecondaryColor, "NebulaRing")
-		ring(model, CFrame.Angles(math.rad(-34), math.rad(-25), math.rad(22)), 2.22, 24, Vector3.new(0.08, 0.08, 0.4), starCyan, "NebulaRing")
-
-		-- Six orbiting mini-stars nestled in the nebula
-		for i = 1, 6 do
-			local a = (i / 6) * math.pi * 2
-			local r = 1.65 + (i % 2) * 0.48
-			local y = ((i % 3) - 1) * 0.55
-			local col = if i % 3 == 0 then starCyan elseif i % 2 == 0 then star.SecondaryColor else Color3.fromRGB(255, 232, 186)
-			gem(model, CFrame.new(math.cos(a) * r, y, math.sin(a) * r), 0.24, 0.36, col, star.AuraColor)
+		-- Eight orbiting crystalline starlets nestled in the nebula rings
+		for i = 1, 8 do
+			local a = (i / 8) * math.pi * 2
+			local r = 1.58 + (i % 2) * 0.52
+			local y = ((i % 3) - 1) * 0.52
+			local col = if i % 3 == 0 then starCyan elseif i % 2 == 0 then star.SecondaryColor else SPIRIT_GOLD_BRIGHT
+			gem(model, CFrame.new(math.cos(a) * r, y, math.sin(a) * r), 0.24, 0.38, col, star.AuraColor)
 		end
 
 		emitter(core, {
+			Texture = TEX_GALAXY,
 			Color = ColorSequence.new(star.AuraColor, star.SecondaryColor),
-			Rate = 6,
-			Size = NumberSequence.new(1.2, 2.2),
-			Transparency = NumberSequence.new(0.7, 1),
-			Speed = NumberRange.new(0.1, 0.4),
-			Lifetime = NumberRange.new(2.5, 4),
-			RotSpeed = NumberRange.new(-20, 20),
+			Rate = 5,
+			Size = NumberSequence.new(0.7, 1.35),
+			Transparency = NumberSequence.new(0.65, 1),
+			Speed = NumberRange.new(0.1, 0.35),
+			Lifetime = NumberRange.new(2.0, 3.2),
+			RotSpeed = NumberRange.new(-22, 22),
 		})
-		emitter(core, { Color = ColorSequence.new(Color3.new(1, 1, 1)), Rate = 8, Size = NumberSequence.new(0.12, 0) })
-		light(core, star.AuraColor, 16, 1.6)
+		emitter(core, { Texture = TEX_SPARKLE, Color = ColorSequence.new(SPIRIT_GOLD_BRIGHT, starCyan), Rate = 8, Size = NumberSequence.new(0.14, 0) })
+		light(core, star.AuraColor, 14, 1.5)
 	end,
 
-	-- Epic: dark eclipse sun with crisp crimson corona rim & golden spiked crown
+	-- Epic: dark eclipse sun with crisp radial crimson-gold corona spikes & golden spiked crown (zero corona bubble)
 	EclipseCrown = function(model, core, star)
-		ball(model, "Corona", 2.22, star.AuraColor, O, Enum.Material.Neon, 0.52)
-		ball(model, "CoronaGlass", 1.92, star.AuraColor, O, Enum.Material.Glass, 0.54)
-		ball(model, "Eclipse", 1.56, Color3.fromRGB(24, 14, 38), O, Enum.Material.SmoothPlastic)
+		ball(model, "Eclipse", 1.54, Color3.fromRGB(24, 14, 38), O, Enum.Material.SmoothPlastic)
+
+		-- Crisp radial corona halo ring + 12 radiant flare diamonds around the dark sun
+		ring(model, CFrame.Angles(math.rad(10), 0, 0), 1.72, 24, Vector3.new(0.08, 0.08, 0.34), star.AuraColor, "CoronaHalo")
+		for i = 1, 12 do
+			local a = (i / 12) * math.pi * 2
+			local flareLen = if i % 2 == 0 then 0.68 else 0.44
+			local flareCf = CFrame.Angles(math.rad(10), a, 0)
+				* CFrame.new(0, 0, 1.82)
+				* CFrame.Angles(math.rad(90), 0, 0)
+			gem(model, flareCf, 0.22, flareLen, if i % 2 == 0 then star.SecondaryColor else star.AuraColor, star.AuraColor)
+		end
 
 		local crown = CFrame.Angles(math.rad(10), 0, 0)
 		for i = 1, 10 do
@@ -776,13 +828,13 @@ local STAR_BUILDERS: { [string]: StarBuilder } = {
 			end
 		end
 		ring(model, crown * CFrame.new(0, 0.2, 0), 1.15, 20, Vector3.new(0.14, 0.14, 0.42), star.SecondaryColor, "CrownBand")
-		ring(model, CFrame.Angles(math.rad(-24), 0, math.rad(12)), 1.88, 24, Vector3.new(0.09, 0.09, 0.42), star.AuraColor, "EclipseRim")
+		ring(model, CFrame.Angles(math.rad(-24), 0, math.rad(12)), 1.98, 24, Vector3.new(0.085, 0.085, 0.4), star.AuraColor, "EclipseRim")
 
-		emitter(core, { Color = ColorSequence.new(star.AuraColor, star.SecondaryColor), Rate = 12, Speed = NumberRange.new(1, 2) })
-		light(core, star.AuraColor, 16, 1.8)
+		emitter(core, { Texture = TEX_SPARKLE, Color = ColorSequence.new(star.AuraColor, star.SecondaryColor), Rate = 10, Speed = NumberRange.new(0.8, 1.8), Size = NumberSequence.new(0.2, 0) })
+		light(core, star.AuraColor, 15, 1.6)
 	end,
 
-	-- Legendary: royal five-point 3D star with dual halos and faceted attendant gems
+	-- Legendary: royal five-point 3D star with inner crystal prism, triple golden halos & attendant gems
 	AstralSovereign = function(model, core, star)
 		local richGold = star.AuraColor:Lerp(Color3.fromRGB(255, 184, 68), 0.35)
 		for i = 0, 4 do
@@ -793,45 +845,50 @@ local STAR_BUILDERS: { [string]: StarBuilder } = {
 					CFrame.Angles(0, 0, a) * CFrame.new(0, 1.02, 0) * CFrame.Angles(0, math.pi / 2 + side * math.pi, 0) * CFrame.new(0, 0, 0.29))
 			end
 		end
-		ball(model, "Heart", 1.06, star.AuraColor, O)
-		ball(model, "HeartShell", 1.32, star.SecondaryColor, O, Enum.Material.Glass, 0.5)
-		ring(model, CFrame.Angles(math.rad(90), 0, 0) * CFrame.new(0, 0.25, 0), 2.08, 24, Vector3.new(0.12, 0.12, 0.4), star.SecondaryColor, "Halo")
-		ring(model, CFrame.Angles(math.rad(28), math.rad(12), math.rad(-16)), 2.28, 24, Vector3.new(0.09, 0.09, 0.38), richGold, "RoyalOrbit")
-		for i = 1, 3 do
-			local a = i * math.pi * 2 / 3
-			local pos = CFrame.new(math.cos(a) * 2.48, math.sin(a * 2) * 0.42, math.sin(a) * 2.48)
-			gem(model, pos, 0.42, 0.62, star.SecondaryColor, richGold)
+		ball(model, "Heart", 1.02, star.AuraColor, O)
+		gem(model, O, 0.82, 1.38, star.SecondaryColor, richGold)
+		ring(model, CFrame.Angles(math.rad(90), 0, 0) * CFrame.new(0, 0.25, 0), 2.08, 24, Vector3.new(0.11, 0.11, 0.4), star.SecondaryColor, "Halo")
+		ring(model, CFrame.Angles(math.rad(28), math.rad(12), math.rad(-16)), 2.28, 24, Vector3.new(0.085, 0.085, 0.38), richGold, "RoyalOrbit")
+		ring(model, CFrame.Angles(math.rad(-42), math.rad(24), math.rad(18)), 1.72, 20, Vector3.new(0.065, 0.065, 0.32), SPIRIT_GOLD_BRIGHT, "CrownFiligree")
+		for i = 1, 5 do
+			local a = i * math.pi * 2 / 5
+			local r = if i % 2 == 0 then 2.48 else 2.15
+			local pos = CFrame.new(math.cos(a) * r, math.sin(a * 2) * 0.42, math.sin(a) * r)
+			gem(model, pos, if i % 2 == 0 then 0.42 else 0.28, if i % 2 == 0 then 0.62 else 0.42, star.SecondaryColor, richGold)
 		end
-		emitter(core, { Color = ColorSequence.new(star.AuraColor, star.SecondaryColor), Rate = 16, Speed = NumberRange.new(1, 2.5) })
-		light(core, star.AuraColor, 20, 2.2)
+		emitter(core, { Texture = TEX_FOUR_POINT, Color = ColorSequence.new(star.AuraColor, star.SecondaryColor), Rate = 12, Speed = NumberRange.new(0.8, 2.0), Size = NumberSequence.new(0.22, 0) })
+		light(core, star.AuraColor, 18, 1.8)
 	end,
 
-	-- Mythic: crystal heart with inner cyan prism, glass shell, crossed celestial orbits & satellites
+	-- Mythic: crystal heart with inner cyan prism, golden filigree halo, crossed celestial orbits & satellites
 	AstreiaHeart = function(model, core, star)
 		ball(model, "LobeL", 1.24, star.AuraColor, CFrame.new(-0.48, 0.3, 0))
 		ball(model, "LobeR", 1.24, star.AuraColor, CFrame.new(0.48, 0.3, 0))
 		block(model, "Part", "Point", Vector3.new(1.24, 1.24, 1.02), star.AuraColor, CFrame.new(0, -0.32, 0) * CFrame.Angles(0, 0, math.rad(45)))
-		gem(model, CFrame.new(0, 0.04, 0), 0.72, 1.12, star.SecondaryColor, star.AuraColor)
-		ball(model, "Shell", Vector3.new(2.75, 2.55, 1.9), star.SecondaryColor, CFrame.new(0, 0.05, 0), Enum.Material.Glass, 0.56)
-		ring(model, CFrame.Angles(math.rad(72), 0, 0), 2.02, 22, Vector3.new(0.11, 0.11, 0.44), star.SecondaryColor, "Orbit")
-		ring(model, CFrame.Angles(math.rad(-58), math.rad(40), 0), 2.3, 22, Vector3.new(0.1, 0.1, 0.4), star.AuraColor, "Orbit")
-		for i = 1, 4 do
-			local a = (i / 4) * math.pi * 2 + math.pi / 4
-			local satCf = CFrame.Angles(math.rad(72), 0, 0) * CFrame.new(math.cos(a) * 2.02, 0, math.sin(a) * 2.02)
-			gem(model, satCf, 0.28, 0.42, if i % 2 == 0 then star.SecondaryColor else Color3.fromRGB(255, 232, 246), star.AuraColor)
+		gem(model, CFrame.new(0, 0.04, 0), 0.78, 1.22, star.SecondaryColor, star.AuraColor)
+		ring(model, CFrame.Angles(math.rad(14), math.rad(-20), math.rad(8)), 1.78, 22, Vector3.new(0.065, 0.065, 0.32), SPIRIT_GOLD_BRIGHT, "HeartFiligree")
+		ring(model, CFrame.Angles(math.rad(72), 0, 0), 2.02, 22, Vector3.new(0.1, 0.1, 0.42), star.SecondaryColor, "Orbit")
+		ring(model, CFrame.Angles(math.rad(-58), math.rad(40), 0), 2.3, 22, Vector3.new(0.095, 0.095, 0.4), star.AuraColor, "Orbit")
+		for i = 1, 6 do
+			local a = (i / 6) * math.pi * 2 + math.pi / 6
+			local ringTilt = if i % 2 == 0 then CFrame.Angles(math.rad(72), 0, 0) else CFrame.Angles(math.rad(-58), math.rad(40), 0)
+			local r = if i % 2 == 0 then 2.02 else 2.3
+			local satCf = ringTilt * CFrame.new(math.cos(a) * r, 0, math.sin(a) * r)
+			gem(model, satCf, 0.28, 0.44, if i % 2 == 0 then star.SecondaryColor else SPIRIT_GOLD_BRIGHT, star.AuraColor)
 		end
 		emitter(core, {
 			Name = "Pulse",
-			Color = ColorSequence.new(star.AuraColor),
-			Rate = 1.5,
+			Texture = TEX_SIGIL_STAR,
+			Color = ColorSequence.new(star.AuraColor, SPIRIT_GOLD_BRIGHT),
+			Rate = 1.4,
 			Speed = NumberRange.new(0),
-			Size = NumberSequence.new(1.5, 6),
-			Transparency = NumberSequence.new(0.6, 1),
+			Size = NumberSequence.new(1.4, 4.8),
+			Transparency = NumberSequence.new(0.55, 1),
 			Lifetime = NumberRange.new(1.2),
 			LockedToPart = true,
 		})
-		emitter(core, { Color = ColorSequence.new(star.AuraColor, star.SecondaryColor), Rate = 22, Speed = NumberRange.new(1.5, 3) })
-		light(core, star.AuraColor, 24, 2.6)
+		emitter(core, { Texture = TEX_SPARKLE, Color = ColorSequence.new(star.AuraColor, star.SecondaryColor), Rate = 14, Speed = NumberRange.new(1.0, 2.2), Size = NumberSequence.new(0.22, 0) })
+		light(core, star.AuraColor, 20, 2.0)
 	end,
 }
 
@@ -1193,35 +1250,1056 @@ function AssetModels.DetachAura(character: Model)
 end
 
 -- ============================================================================
--- 4. Companion spirit
+-- 4. Companion spirit ("Esprit Celeste & Constellations")
 -- ============================================================================
 
 export type Companion = {
 	Model: Model,
-	Update: (rootCFrame: CFrame, dt: number, t: number) -> (),
+	Update: (rootCFrame: CFrame, dt: number, t: number, lowDetail: boolean?) -> (),
 	React: (kind: string) -> (),
 	SetColors: (main: Color3, accent: Color3) -> (),
 	Destroy: () -> (),
+}
+
+export type CelestialSpiritFX = {
+	Update: (t: number, lowDetail: boolean?) -> (),
+	SetColors: (main: Color3, accent: Color3) -> (),
+	Burst: (count: number?) -> (),
+	SetEffectsEnabled: (enabled: boolean) -> (),
 }
 
 -- Blender "Lumi" (assets/blender/companion_spirit.py), ~1.7 studs tall, face
 -- toward -Z like the procedural one; scaled to the procedural on-screen size.
 local COMPANION_MESH = "AstreiaCompanion"
 local COMPANION_MESH_SCALE = 2.4
--- Bloom turns large Neon surfaces pure white: only these small accents glow.
-local COMPANION_NEON: { [string]: boolean } = { Bud = true, Shine = true, Tail = true, EyeShine = true }
--- Parts tinted with the companion's main colour (procedural and imported names).
-local COMPANION_SKIN: { [string]: boolean } = { Body = true, Base = true, Ear = true, Arm = true, Ears = true, Antenna = true, Tail = true }
 
--- Light aura colours would read as white at night: keep the hue, deepen it.
--- Tuned in game: paler values bloom to near-white at twilight.
-local function bodyTint(c: Color3): Color3
-	local h, s, v = c:ToHSV()
-	return Color3.fromHSV(h, math.max(s, 0.68), math.min(v, 0.72))
+-- Celestial spirit & cosmic gradient color helpers
+local function crystalTint(c: Color3): Color3
+	return c:Lerp(SPIRIT_TEAL, 0.55)
 end
 
-local function spiritLight(c: Color3): Color3
-	return c:Lerp(Color3.fromRGB(255, 244, 228), 0.5)
+local function innerGlowTint(c: Color3): Color3
+	return c:Lerp(SPIRIT_INNER_WHITE, 0.72)
+end
+
+local function headGlowTint(c: Color3): Color3
+	return c:Lerp(SPIRIT_HEAD_WHITE, 0.80)
+end
+
+local function earBaseTint(c: Color3): Color3
+	return c:Lerp(SPIRIT_DEEP_TEAL, 0.55)
+end
+
+local function earMidTint(c: Color3): Color3
+	return c:Lerp(SPIRIT_TURQUOISE, 0.55)
+end
+
+local function earTipTint(accent: Color3): Color3
+	return accent:Lerp(Color3.fromRGB(255, 240, 194), 0.65)
+end
+
+local function bellyTint(c: Color3): Color3
+	return c:Lerp(Color3.fromRGB(28, 72, 108), 0.68)
+end
+
+local function goldTint(accent: Color3): Color3
+	return SPIRIT_GOLD:Lerp(accent, 0.22)
+end
+
+local function spiritLight(main: Color3, accent: Color3): Color3
+	return main:Lerp(SPIRIT_TURQUOISE, 0.4):Lerp(accent, 0.22)
+end
+
+local function isBubblePart(part: BasePart): boolean
+	if part.Material == Enum.Material.ForceField then
+		return true
+	end
+	local lower = string.lower(part.Name)
+	local matchesName = string.find(lower, "aura", 1, true) ~= nil
+		or string.find(lower, "bubble", 1, true) ~= nil
+		or string.find(lower, "shell", 1, true) ~= nil
+	if matchesName and part.Transparency >= 0.4 then
+		return true
+	end
+	return false
+end
+
+local function tagPart(part: BasePart, role: string, earSide: number?): BasePart
+	part:SetAttribute("CelestialRole", role)
+	if earSide ~= nil then
+		part:SetAttribute("EarSide", earSide)
+	end
+	return part
+end
+
+-- Sculpted 3D 4-point star (crossed tapered blades + bright core pip).
+local function buildFourPointStar3D(
+	parent: Instance,
+	name: string,
+	centerCf: CFrame,
+	scale: number,
+	bladeColor: Color3,
+	material: Enum.Material,
+	role: string,
+	earSide: number?
+)
+	local vBlade = ball(parent, name, Vector3.new(scale * 0.2, scale * 1.0, scale * 0.12), bladeColor, centerCf, material, 0.04)
+	local hBlade = ball(parent, name, Vector3.new(scale * 0.88, scale * 0.2, scale * 0.12), bladeColor, centerCf, material, 0.04)
+	local pip = ball(parent, name, scale * 0.22, SPIRIT_STAR_WHITE, centerCf * CFrame.new(0, 0, -scale * 0.03), Enum.Material.Neon, 0)
+	if material == Enum.Material.Metal then
+		vBlade.Reflectance = 0.28
+		hBlade.Reflectance = 0.28
+	end
+	tagPart(vBlade, role, earSide)
+	tagPart(hBlade, role, earSide)
+	tagPart(pip, "ConstellationAccent", earSide)
+end
+
+-- Sculpted 3D golden crescent moon (5 tapered arc segments + tiny inner star pip).
+local function buildCrescent3D(
+	parent: Instance,
+	name: string,
+	centerCf: CFrame,
+	radius: number,
+	thickness: number,
+	goldColor: Color3,
+	role: string,
+	earSide: number?
+)
+	local segments = 5
+	for i = 1, segments do
+		local u = (i - 1) / (segments - 1) -- 0..1
+		local angle = math.rad(-102 + u * 204)
+		local taper = 0.34 + 0.66 * math.sin(u * math.pi)
+		local segThick = thickness * taper
+		local segLen = radius * 0.62 * (0.55 + 0.45 * taper)
+		local segCf = centerCf
+			* CFrame.new(math.cos(angle) * radius, math.sin(angle) * radius, 0)
+			* CFrame.Angles(0, 0, angle)
+		local seg = ball(parent, name, Vector3.new(segThick, segLen, segThick * 0.85), goldColor, segCf, Enum.Material.Metal, 0)
+		seg.Reflectance = 0.28
+		tagPart(seg, role, earSide)
+	end
+	local starPip = ball(parent, name .. "Pip", thickness * 0.65, SPIRIT_STAR_WHITE, centerCf * CFrame.new(-radius * 0.22, 0, -thickness * 0.2), Enum.Material.Neon, 0)
+	tagPart(starPip, "ConstellationAccent", earSide)
+end
+
+-- Delicate 3D golden metal ring around an ear or crown (supports elliptical ear cross-sections).
+local function buildGoldRing3D(
+	parent: Instance,
+	name: string,
+	centerCf: CFrame,
+	radiusX: number,
+	tubeThickness: number,
+	goldColor: Color3,
+	role: string,
+	earSide: number?,
+	radiusZ: number?
+)
+	local rz = radiusZ or radiusX
+	local count = 10
+	for i = 1, count do
+		local a0 = ((i - 1) / count) * math.pi * 2
+		local a1 = (i / count) * math.pi * 2
+		local p0 = Vector3.new(math.cos(a0) * radiusX, 0, math.sin(a0) * rz)
+		local p1 = Vector3.new(math.cos(a1) * radiusX, 0, math.sin(a1) * rz)
+		local mid = (p0 + p1) * 0.5
+		local segLen = (p1 - p0).Magnitude + tubeThickness * 0.45
+		local cf = centerCf * CFrame.lookAt(mid, p1)
+		local seg = block(parent, "Part", name, Vector3.new(tubeThickness, tubeThickness, segLen), goldColor, cf, Enum.Material.Metal, 0)
+		seg.Reflectance = 0.28
+		tagPart(seg, role, earSide)
+	end
+end
+
+-- Crisp luminous surface constellation node (Attachment + BillboardGui star icon).
+local function makeSurfaceStarNode(
+	parent: Instance,
+	name: string,
+	pos: Vector3,
+	sizeScale: number,
+	texture: string,
+	color: Color3
+): Attachment
+	local att = make("Attachment", {
+		Name = name,
+		Position = pos,
+		Parent = parent,
+	}) :: Attachment
+	att:SetAttribute("BodyConstellationFX", true)
+
+	local bb = make("BillboardGui", {
+		Name = name .. "Icon",
+		Adornee = att,
+		Size = UDim2.fromScale(sizeScale, sizeScale),
+		LightInfluence = 0,
+		AlwaysOnTop = false,
+		MaxDistance = 120,
+		Parent = att,
+	}) :: BillboardGui
+	bb:SetAttribute("BodyConstellationFX", true)
+
+	make("ImageLabel", {
+		Name = "Star",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Image = texture,
+		ImageColor3 = color,
+		Parent = bb,
+	})
+	return att
+end
+
+-- Ultra-thin glowing Beam connecting two surface constellation attachments.
+local function makeSurfaceConstellationBeam(
+	parent: Instance,
+	name: string,
+	att0: Attachment,
+	att1: Attachment,
+	width: number,
+	transparency: number,
+	colorSeq: ColorSequence,
+	curve0: number?,
+	curve1: number?
+): Beam
+	local beam = make("Beam", {
+		Name = name,
+		Attachment0 = att0,
+		Attachment1 = att1,
+		Width0 = width,
+		Width1 = width,
+		CurveSize0 = curve0 or 0,
+		CurveSize1 = curve1 or 0,
+		Segments = if curve0 or curve1 then 12 else 4,
+		Transparency = NumberSequence.new(transparency),
+		Color = colorSeq,
+		LightEmission = 1,
+		LightInfluence = 0,
+		FaceCamera = true,
+		Parent = parent,
+	}) :: Beam
+	beam:SetAttribute("BodyConstellationFX", true)
+	return beam
+end
+
+-- Measures non-Core BasePart bounds in the Core's local space.
+local function computeLocalBodyBounds(model: Model, core: BasePart): (Vector3, Vector3)
+	local minV = Vector3.new(math.huge, math.huge, math.huge)
+	local maxV = Vector3.new(-math.huge, -math.huge, -math.huge)
+	local count = 0
+	local coreInv = core.CFrame:Inverse()
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") and d ~= core and d.Transparency < 0.98 then
+			local localPos = coreInv:PointToObjectSpace(d.Position)
+			local half = d.Size * 0.5
+			minV = Vector3.new(
+				math.min(minV.X, localPos.X - half.X),
+				math.min(minV.Y, localPos.Y - half.Y),
+				math.min(minV.Z, localPos.Z - half.Z)
+			)
+			maxV = Vector3.new(
+				math.max(maxV.X, localPos.X + half.X),
+				math.max(maxV.Y, localPos.Y + half.Y),
+				math.max(maxV.Z, localPos.Z + half.Z)
+			)
+			count += 1
+		end
+	end
+	if count == 0 then
+		return Vector3.new(0, 0.25, 0), Vector3.new(2.4, 4.6, 2.1)
+	end
+	local size = maxV - minV
+	if not isValidExtentsSize(size) then
+		return Vector3.new(0, 0.25, 0), Vector3.new(2.4, 4.6, 2.1)
+	end
+	return (minV + maxV) * 0.5, size
+end
+
+-- Applies the full "Esprit Celeste & Constellations" aesthetic:
+-- translucent SmoothPlastic silhouette (never Glass, so inner Neon cores,
+-- constellations, particles & beams stay 100% visible), Fresnel Highlight rim,
+-- 3 closed elliptical orbital Beam rings, 10 living orbiting luminous stars,
+-- 3 layered stardust ParticleEmitters (foot swirl, body star aura & in-ear
+-- sparkles), ribbon motion trail & soft internal PointLight.
+function AssetModels.ApplyCelestialSpirit(
+	model: Model,
+	core: BasePart,
+	mainColor: Color3,
+	accentColor: Color3,
+	isImported: boolean
+): CelestialSpiritFX
+	-- 1. Purge any soap-bubble spheres, ForceField shells, or legacy FX/lights.
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") and d ~= core and isBubblePart(d) then
+			d:Destroy()
+		elseif d:IsA("PointLight") then
+			d:Destroy()
+		elseif d:IsA("Highlight") and d.Name == "CelestialHighlight" then
+			d:Destroy()
+		elseif d:IsA("Trail") and (d.Name == "Tail" or d.Name == "CelestialTrail") then
+			d:Destroy()
+		elseif d:IsA("ParticleEmitter") and (d.Name == "Sparkle" or d.Name == "EarTipSparkle") then
+			d:Destroy()
+		elseif d:GetAttribute("CelestialSpiritFX") == true then
+			d:Destroy()
+		end
+	end
+
+	local localCenter, boxSize = computeLocalBodyBounds(model, core)
+	local bodyCenter = if isImported then localCenter else Vector3.new(0, 0.25, 0)
+	local feetPos = if isImported
+		then Vector3.new(localCenter.X, localCenter.Y - boxSize.Y * 0.46, localCenter.Z)
+		else Vector3.new(0, -1.35, 0)
+	local orbitRadius = math.clamp(math.max(boxSize.X, boxSize.Z) * 0.80, 1.75, 2.45)
+
+	local crystalParts: { BasePart } = {}
+	local innerGlowParts: { BasePart } = {}
+	local headGlowParts: { BasePart } = {}
+	local earBaseParts: { BasePart } = {}
+	local earMidParts: { BasePart } = {}
+	local earTipParts: { BasePart } = {}
+	local bellyParts: { BasePart } = {}
+	local goldMetalParts: { BasePart } = {}
+	local starEmitters: { ParticleEmitter } = {}
+	local constellationBeams: { Beam } = {}
+	local bodyConstellationBeams: { Beam } = {}
+	local starBillboards: { BillboardGui } = {}
+	local ringBeams: { { beam: Beam, isGold: boolean } } = {}
+	local orbitLabels: { { label: ImageLabel, palette: string } } = {}
+
+	-- 2. Classify & restyle existing parts into luminous translucent SmoothPlastic.
+	local largestCrystalPart: BasePart? = nil
+	local largestCrystalVol = 0
+
+	for _, d in model:GetDescendants() do
+		if d:IsA("Beam") and d:GetAttribute("BodyConstellationFX") == true then
+			table.insert(bodyConstellationBeams, d)
+		elseif d:IsA("BillboardGui") and d:GetAttribute("BodyConstellationFX") == true then
+			table.insert(starBillboards, d)
+		elseif d:IsA("ParticleEmitter") and d.Name == "EarSparkle" then
+			table.insert(starEmitters, d)
+		elseif d:IsA("BasePart") and d ~= core then
+			local roleAttr = d:GetAttribute("CelestialRole")
+			if type(roleAttr) == "string" then
+				if roleAttr == "Crystal" then
+					table.insert(crystalParts, d)
+				elseif roleAttr == "InnerGlow" then
+					table.insert(innerGlowParts, d)
+				elseif roleAttr == "HeadGlow" then
+					table.insert(headGlowParts, d)
+				elseif roleAttr == "EarBase" then
+					table.insert(earBaseParts, d)
+				elseif roleAttr == "EarMid" then
+					table.insert(earMidParts, d)
+				elseif roleAttr == "EarTip" then
+					table.insert(earTipParts, d)
+				elseif roleAttr == "Belly" then
+					table.insert(bellyParts, d)
+				elseif roleAttr == "GoldOrnament" then
+					table.insert(goldMetalParts, d)
+				end
+			else
+				local prefix = string.match(d.Name, "^(%a+)_") or d.Name
+				if prefix == "Eyes" or prefix == "Eye" then
+					d.Material = Enum.Material.Neon
+					d.Color = SPIRIT_EYE_GLOW
+					d.Transparency = 0.04
+					tagPart(d, "Eye")
+				elseif prefix == "Shine" or prefix == "EyeShine" or prefix == "Nose" then
+					d.Material = Enum.Material.Neon
+					d.Color = Color3.fromRGB(240, 252, 255)
+					d.Transparency = 0
+					tagPart(d, "ConstellationAccent")
+				elseif prefix == "Blush" or prefix == "Cheek" then
+					d.Material = Enum.Material.Neon
+					d.Color = SPIRIT_CHEEK_GLOW
+					d.Transparency = 0.25
+					tagPart(d, "Cheek")
+				elseif prefix == "Bud" then
+					d.Material = Enum.Material.Neon
+					d.Transparency = 0.32
+					tagPart(d, "EarTip")
+					table.insert(earTipParts, d)
+				elseif prefix == "Ears" or prefix == "Ear" then
+					d.Material = Enum.Material.SmoothPlastic
+					d.Transparency = 0.28
+					d.Reflectance = 0
+					tagPart(d, "EarBase")
+					table.insert(earBaseParts, d)
+				elseif prefix == "Belly" then
+					d.Material = Enum.Material.SmoothPlastic
+					d.Transparency = 0.45
+					d.Reflectance = 0
+					tagPart(d, "Belly")
+					table.insert(bellyParts, d)
+				else
+					d.Material = Enum.Material.SmoothPlastic
+					d.Transparency = 0.26
+					d.Reflectance = 0
+					tagPart(d, "Crystal")
+					table.insert(crystalParts, d)
+				end
+			end
+
+			if d:GetAttribute("CelestialRole") == "Crystal" then
+				local vol = d.Size.X * d.Size.Y * d.Size.Z
+				if vol > largestCrystalVol then
+					largestCrystalVol = vol
+					largestCrystalPart = d
+				end
+			end
+		end
+	end
+
+	-- 2b. Luminous Fresnel Highlight rim around the whole silhouette (zero bubble!)
+	local celestialHighlight = make("Highlight", {
+		Name = "CelestialHighlight",
+		Adornee = model,
+		DepthMode = Enum.HighlightDepthMode.Occluded,
+		FillColor = mainColor:Lerp(SPIRIT_HIGHLIGHT_FILL, 0.55),
+		FillTransparency = 0.66,
+		OutlineColor = SPIRIT_HIGHLIGHT_OUTLINE,
+		OutlineTransparency = 0.16,
+		Enabled = true,
+		Parent = model,
+	}) :: Highlight
+	celestialHighlight:SetAttribute("CelestialSpiritFX", true)
+
+	-- 3. Internal ethereal luminous core fallback for imported meshes.
+	if #innerGlowParts == 0 then
+		local glowSize = Vector3.new(
+			math.clamp(boxSize.X * 0.52, 0.65, 1.55),
+			math.clamp(boxSize.Y * 0.45, 0.75, 1.85),
+			math.clamp(boxSize.Z * 0.52, 0.65, 1.38)
+		)
+		local bodyGlow = ball(
+			model,
+			"BodyGlow",
+			glowSize,
+			innerGlowTint(mainColor),
+			core.CFrame * CFrame.new(bodyCenter),
+			Enum.Material.Neon,
+			0.62
+		)
+		tagPart(bodyGlow, "InnerGlow")
+		table.insert(innerGlowParts, bodyGlow)
+	end
+
+	-- 4. Imported-mesh constellation accents, in-ear sparkles & 3D gold ornaments.
+	local currentGold = goldTint(accentColor)
+	if isImported then
+		if largestCrystalPart then
+			local frontSigil = make("Decal", {
+				Name = "BellyConstellationFront",
+				Texture = TEX_SIGIL_STAR,
+				Face = Enum.NormalId.Front,
+				Color3 = SPIRIT_STAR_WHITE,
+				Transparency = 0.22,
+				Parent = largestCrystalPart,
+			})
+			frontSigil:SetAttribute("CelestialSpiritFX", true)
+
+			local backSigil = make("Decal", {
+				Name = "BellyConstellationBack",
+				Texture = TEX_SIGIL_STAR,
+				Face = Enum.NormalId.Back,
+				Color3 = SPIRIT_STAR_WHITE,
+				Transparency = 0.4,
+				Parent = largestCrystalPart,
+			})
+			backSigil:SetAttribute("CelestialSpiritFX", true)
+		end
+
+		-- Sparkle stardust inside imported ears (or summit attachments if none)
+		if #earBaseParts > 0 then
+			for _, earPart in earBaseParts do
+				local earEmit = emitter(earPart, {
+					Name = "EarSparkle",
+					Texture = TEX_SPARKLE,
+					Color = ColorSequence.new(SPIRIT_GOLD_BRIGHT, SPIRIT_STAR_WHITE),
+					LockedToPart = true,
+					Rate = 18,
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0),
+						NumberSequenceKeypoint.new(0.45, 0.09),
+						NumberSequenceKeypoint.new(1, 0),
+					}),
+					Lifetime = NumberRange.new(0.7, 1.3),
+					Speed = NumberRange.new(0.05, 0.15),
+					SpreadAngle = Vector2.new(180, 180),
+					LightEmission = 1,
+					LightInfluence = 0,
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.2),
+						NumberSequenceKeypoint.new(0.5, 0.05),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+				})
+				earEmit:SetAttribute("CelestialSpiritFX", true)
+				table.insert(starEmitters, earEmit)
+			end
+		else
+			for side = -1, 1, 2 do
+				local tipAtt = make("Attachment", {
+					Name = if side > 0 then "SummitSparkleR" else "SummitSparkleL",
+					Position = localCenter + Vector3.new(side * boxSize.X * 0.22, boxSize.Y * 0.36, 0),
+					Parent = core,
+				})
+				tipAtt:SetAttribute("CelestialSpiritFX", true)
+				local tipEmit = emitter(tipAtt, {
+					Name = "EarSparkle",
+					Texture = TEX_SPARKLE,
+					Color = ColorSequence.new(SPIRIT_GOLD_BRIGHT, SPIRIT_STAR_WHITE),
+					LockedToPart = true,
+					Rate = 16,
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0),
+						NumberSequenceKeypoint.new(0.45, 0.09),
+						NumberSequenceKeypoint.new(1, 0),
+					}),
+					Lifetime = NumberRange.new(0.7, 1.3),
+					Speed = NumberRange.new(0.05, 0.15),
+					LightEmission = 1,
+					LightInfluence = 0,
+				})
+				table.insert(starEmitters, tipEmit)
+			end
+		end
+
+		local ornamentScale = math.clamp(boxSize.Y / 3.8, 0.65, 1.3)
+		local crownCrescentCf = core.CFrame
+			* CFrame.new(localCenter + Vector3.new(-boxSize.X * 0.30, boxSize.Y * 0.22, -boxSize.Z * 0.30))
+			* CFrame.Angles(math.rad(-10), math.rad(-26), math.rad(20))
+		buildCrescent3D(model, "TempleCrescent", crownCrescentCf, 0.2 * ornamentScale, 0.062 * ornamentScale, currentGold, "GoldOrnament")
+
+		local crownStarCf = core.CFrame
+			* CFrame.new(localCenter + Vector3.new(boxSize.X * 0.26, boxSize.Y * 0.28, -boxSize.Z * 0.24))
+			* CFrame.Angles(math.rad(-12), math.rad(22), math.rad(-16))
+		buildFourPointStar3D(model, "CrownStar", crownStarCf, 0.32 * ornamentScale, currentGold, Enum.Material.Metal, "GoldOrnament")
+
+		local foreheadStarCf = core.CFrame
+			* CFrame.new(localCenter + Vector3.new(0, boxSize.Y * 0.20, -boxSize.Z * 0.44))
+		buildFourPointStar3D(model, "ForeheadStar", foreheadStarCf, 0.22 * ornamentScale, SPIRIT_STAR_WHITE, Enum.Material.Neon, "ConstellationAccent")
+
+		for _, d in model:GetDescendants() do
+			if d:IsA("BasePart") and d:GetAttribute("CelestialRole") == "GoldOrnament" then
+				table.insert(goldMetalParts, d)
+			end
+		end
+	end
+
+	-- Ensure every part in the companion stays non-colliding, non-queryable and shadowless.
+	AssetModels.ApplyDecorPerf(model)
+
+	-- 5. Three Closed Elliptical Orbital Rings in Beam (2 gold + 1 turquoise)
+	-- Each closed ellipse uses 4 Attachments at 0/90/180/270 deg with exact cubic
+	-- Bezier control lengths (KAPPA = 0.55228475) for buttery-smooth unbroken rings.
+	local KAPPA = 0.55228475
+	type OrbitalRing = {
+		atts: { Attachment },
+		rx: number,
+		rz: number,
+		center: Vector3,
+		tilt: CFrame,
+		spinSpeed: number,
+		phase: number,
+	}
+	local ringSpecs = {
+		{
+			rx = orbitRadius * 1.12,
+			rz = orbitRadius * 0.92,
+			yOff = 0.18,
+			tilt = CFrame.Angles(math.rad(28), math.rad(14), math.rad(-22)),
+			spinSpeed = 0.26,
+			phase = 0.0,
+			width = 0.026,
+			transparency = 0.28,
+			isGold = true,
+		},
+		{
+			rx = orbitRadius * 1.02,
+			rz = orbitRadius * 1.18,
+			yOff = 0.02,
+			tilt = CFrame.Angles(math.rad(-32), math.rad(-20), math.rad(26)),
+			spinSpeed = -0.22,
+			phase = 1.1,
+			width = 0.026,
+			transparency = 0.28,
+			isGold = true,
+		},
+		{
+			rx = orbitRadius * 0.96,
+			rz = orbitRadius * 1.08,
+			yOff = 0.36,
+			tilt = CFrame.Angles(math.rad(42), math.rad(34), math.rad(18)),
+			spinSpeed = 0.31,
+			phase = 2.3,
+			width = 0.024,
+			transparency = 0.32,
+			isGold = false,
+		},
+	}
+
+	local orbitalRings: { OrbitalRing } = {}
+	local goldRingSeq = ColorSequence.new(SPIRIT_GOLD_BRIGHT, SPIRIT_GOLD)
+	local cyanRingSeq = ColorSequence.new(SPIRIT_TURQUOISE, mainColor)
+
+	for rIdx, spec in ringSpecs do
+		local ringAtts: { Attachment } = {}
+		for q = 1, 4 do
+			local att = make("Attachment", {
+				Name = "OrbitRing" .. rIdx .. "_Q" .. q,
+				Position = bodyCenter,
+				Parent = core,
+			}) :: Attachment
+			att:SetAttribute("CelestialSpiritFX", true)
+			table.insert(ringAtts, att)
+		end
+
+		local ringCenter = bodyCenter + Vector3.new(0, spec.yOff, 0)
+		for q = 1, 4 do
+			local nextQ = (q % 4) + 1
+			local c0 = if (q % 2 == 1) then (KAPPA * spec.rz) else (KAPPA * spec.rx)
+			local c1 = if (q % 2 == 1) then (KAPPA * spec.rx) else (KAPPA * spec.rz)
+			local beam = make("Beam", {
+				Name = "OrbitalRingBeam" .. rIdx .. "_" .. q,
+				Attachment0 = ringAtts[q],
+				Attachment1 = ringAtts[nextQ],
+				CurveSize0 = c0,
+				CurveSize1 = c1,
+				Segments = 16,
+				Width0 = spec.width,
+				Width1 = spec.width,
+				Transparency = NumberSequence.new(spec.transparency),
+				Color = if spec.isGold then goldRingSeq else cyanRingSeq,
+				LightEmission = 1,
+				LightInfluence = 0,
+				FaceCamera = true,
+				Parent = core,
+			}) :: Beam
+			beam:SetAttribute("CelestialSpiritFX", true)
+			table.insert(ringBeams, { beam = beam, isGold = spec.isGold })
+		end
+
+		table.insert(orbitalRings, {
+			atts = ringAtts,
+			rx = spec.rx,
+			rz = spec.rz,
+			center = ringCenter,
+			tilt = spec.tilt,
+			spinSpeed = spec.spinSpeed,
+			phase = spec.phase,
+		})
+	end
+
+	-- 6. Ten Living Orbiting Luminous Stars (gold, white-gold & celestial cyan):
+	-- 2 dancing near the long ears, 5 around the body/rings, 3 near the cute feet.
+	type OrbitSpec = {
+		att: Attachment,
+		radiusX: number,
+		radiusZ: number,
+		yAmp: number,
+		yBase: number,
+		speed: number,
+		phase: number,
+		tiltZ: number,
+	}
+	local earHighOffset = if isImported then boxSize.Y * 0.34 else 1.75
+	local earTopOffset = if isImported then boxSize.Y * 0.44 else 2.25
+	local footLowOffset = if isImported then -boxSize.Y * 0.36 else -1.20
+
+	local rawSpecs = {
+		-- 5 body/ring orbiting stars (indices 1..4 linked by fine constellation beams)
+		{ rx = 1.12, rz = 0.94, yAmp = 0.42, yOff = 0.42, speed = 0.56, phase = 0.00, tiltZ = 0.24, size = 0.42, palette = "gold", fourPt = true },
+		{ rx = 0.96, rz = 1.14, yAmp = 0.38, yOff = -0.18, speed = 0.48, phase = 1.62, tiltZ = -0.22, size = 0.30, palette = "cyan", fourPt = false },
+		{ rx = 1.16, rz = 0.92, yAmp = 0.46, yOff = 0.20, speed = 0.52, phase = 3.18, tiltZ = 0.20, size = 0.36, palette = "white", fourPt = true },
+		{ rx = 0.94, rz = 1.06, yAmp = 0.36, yOff = -0.34, speed = 0.60, phase = 4.76, tiltZ = -0.26, size = 0.28, palette = "gold", fourPt = false },
+		{ rx = 1.06, rz = 1.04, yAmp = 0.32, yOff = 0.78, speed = -0.44, phase = 2.40, tiltZ = 0.16, size = 0.24, palette = "cyan", fourPt = true },
+		-- 2 stars dancing gracefully near the two very long ears
+		{ rx = 0.78, rz = 0.72, yAmp = 0.22, yOff = earHighOffset, speed = 0.68, phase = 0.85, tiltZ = 0.14, size = 0.34, palette = "gold", fourPt = true },
+		{ rx = 0.68, rz = 0.76, yAmp = 0.20, yOff = earTopOffset, speed = -0.62, phase = 3.95, tiltZ = -0.14, size = 0.22, palette = "white", fourPt = false },
+		-- 3 delicate stars twinkling low near the cute little feet
+		{ rx = 0.88, rz = 0.82, yAmp = 0.16, yOff = footLowOffset, speed = 0.72, phase = 0.55, tiltZ = 0.10, size = 0.24, palette = "gold", fourPt = true },
+		{ rx = 0.76, rz = 0.92, yAmp = 0.14, yOff = footLowOffset - 0.12, speed = -0.66, phase = 2.65, tiltZ = -0.08, size = 0.18, palette = "cyan", fourPt = false },
+		{ rx = 0.98, rz = 0.78, yAmp = 0.18, yOff = footLowOffset + 0.16, speed = 0.58, phase = 4.45, tiltZ = 0.12, size = 0.16, palette = "white", fourPt = false },
+	}
+	local orbitNodes: { OrbitSpec } = {}
+
+	for i, s in rawSpecs do
+		local att = make("Attachment", {
+			Name = "OrbitStar" .. i,
+			Position = bodyCenter,
+			Parent = core,
+		}) :: Attachment
+		att:SetAttribute("CelestialSpiritFX", true)
+
+		local bb = make("BillboardGui", {
+			Name = "OrbitStarIcon",
+			Adornee = att,
+			Size = UDim2.fromScale(s.size, s.size),
+			LightInfluence = 0,
+			AlwaysOnTop = false,
+			MaxDistance = 120,
+			Parent = att,
+		}) :: BillboardGui
+		local initCol = if s.palette == "gold"
+			then SPIRIT_GOLD_BRIGHT
+			elseif s.palette == "white" then SPIRIT_STAR_WHITE
+			else mainColor:Lerp(SPIRIT_TURQUOISE, 0.55)
+		local img = make("ImageLabel", {
+			Name = "Star",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 1),
+			Image = if s.fourPt then TEX_FOUR_POINT else TEX_STAR_POINT,
+			ImageColor3 = initCol,
+			Parent = bb,
+		}) :: ImageLabel
+
+		table.insert(starBillboards, bb)
+		table.insert(orbitLabels, { label = img, palette = s.palette })
+		table.insert(orbitNodes, {
+			att = att,
+			radiusX = orbitRadius * s.rx,
+			radiusZ = orbitRadius * s.rz,
+			yAmp = s.yAmp,
+			yBase = bodyCenter.Y + s.yOff,
+			speed = s.speed,
+			phase = s.phase,
+			tiltZ = s.tiltZ,
+		})
+	end
+
+	-- Connect 4 main orbiting stars with ultra-thin constellation Beam segments
+	local beamEdges = { { 1, 2 }, { 2, 3 }, { 3, 4 }, { 4, 1 } }
+	local beamTransparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.42),
+		NumberSequenceKeypoint.new(0.5, 0.35),
+		NumberSequenceKeypoint.new(1, 0.42),
+	})
+	for idx, edge in beamEdges do
+		local beam = make("Beam", {
+			Name = "ConstellationEdge" .. idx,
+			Attachment0 = orbitNodes[edge[1]].att,
+			Attachment1 = orbitNodes[edge[2]].att,
+			Width0 = 0.025,
+			Width1 = 0.025,
+			Transparency = beamTransparency,
+			Color = ColorSequence.new(SPIRIT_GOLD_BRIGHT, SPIRIT_TURQUOISE),
+			LightEmission = 1,
+			LightInfluence = 0,
+			FaceCamera = true,
+			Parent = core,
+		}) :: Beam
+		beam:SetAttribute("CelestialSpiritFX", true)
+		table.insert(constellationBeams, beam)
+	end
+
+	-- 7. Rich Multi-Layer Stardust Cloud:
+	-- Layer 1: Golden stardust swirl carpet beneath the cute little feet
+	local footDustAtt = make("Attachment", {
+		Name = "FootStardust",
+		Position = feetPos,
+		Parent = core,
+	}) :: Attachment
+	footDustAtt:SetAttribute("CelestialSpiritFX", true)
+	local footStardust = emitter(footDustAtt, {
+		Name = "FootStardustEmitter",
+		Texture = TEX_SPARKLE,
+		Color = ColorSequence.new(SPIRIT_GOLD_BRIGHT, SPIRIT_STAR_WHITE),
+		Rate = 26,
+		Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.32, 0.11),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		Lifetime = NumberRange.new(1.0, 1.8),
+		Speed = NumberRange.new(0.35, 0.9),
+		SpreadAngle = Vector2.new(75, 75),
+		Acceleration = Vector3.new(0, 0.35, 0),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.18),
+			NumberSequenceKeypoint.new(0.45, 0.06),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	})
+	table.insert(starEmitters, footStardust)
+
+	-- Layer 2: Floating 4-point micro-star halo around the body
+	local auraDustAtt = make("Attachment", {
+		Name = "StarAuraOrigin",
+		Position = bodyCenter,
+		Parent = core,
+	}) :: Attachment
+	auraDustAtt:SetAttribute("CelestialSpiritFX", true)
+	local starAuraEmitter = emitter(auraDustAtt, {
+		Name = "StarAuraEmitter",
+		Texture = TEX_FOUR_POINT,
+		Color = ColorSequence.new(SPIRIT_GOLD_BRIGHT, SPIRIT_TURQUOISE),
+		Rate = 12,
+		Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.35, 0.22),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		Lifetime = NumberRange.new(0.9, 1.6),
+		Speed = NumberRange.new(0.2, 0.55),
+		SpreadAngle = Vector2.new(180, 180),
+		Drag = 2,
+		RotSpeed = NumberRange.new(-25, 25),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.15),
+			NumberSequenceKeypoint.new(0.5, 0.05),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	})
+	table.insert(starEmitters, starAuraEmitter)
+
+	-- 8. Fine poetic motion Trail (gold -> turquoise)
+	local trailTop = make("Attachment", {
+		Name = "TailTop",
+		Position = bodyCenter + Vector3.new(0, 0.16, 0.55),
+		Parent = core,
+	}) :: Attachment
+	local trailBottom = make("Attachment", {
+		Name = "TailBottom",
+		Position = bodyCenter + Vector3.new(0, -0.16, 0.55),
+		Parent = core,
+	}) :: Attachment
+	trailTop:SetAttribute("CelestialSpiritFX", true)
+	trailBottom:SetAttribute("CelestialSpiritFX", true)
+	local celestialTrail = make("Trail", {
+		Name = "CelestialTrail",
+		Attachment0 = trailTop,
+		Attachment1 = trailBottom,
+		Lifetime = 0.65,
+		MinLength = 0.06,
+		WidthScale = NumberSequence.new(1, 0),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.42),
+			NumberSequenceKeypoint.new(0.5, 0.72),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Color = ColorSequence.new(SPIRIT_GOLD_BRIGHT, SPIRIT_TURQUOISE),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Texture = TEX_RIBBON,
+		FaceCamera = true,
+		Parent = core,
+	}) :: Trail
+	celestialTrail:SetAttribute("CelestialSpiritFX", true)
+
+	-- 9. Single soft internal PointLight (cozy range 5.5, brightness 0.8, no shadows)
+	local glowPoint = make("Attachment", {
+		Name = "SpiritGlow",
+		Position = bodyCenter + Vector3.new(0, 0.2, -0.2),
+		Parent = core,
+	}) :: Attachment
+	glowPoint:SetAttribute("CelestialSpiritFX", true)
+	local spiritPointLight = make("PointLight", {
+		Name = "SpiritLight",
+		Color = spiritLight(mainColor, accentColor),
+		Range = 5.5,
+		Brightness = 0.8,
+		Shadows = false,
+		Parent = glowPoint,
+	}) :: PointLight
+
+	local function updateOrbits(t: number)
+		for _, node in orbitNodes do
+			if node.att.Parent then
+				local a = t * node.speed + node.phase
+				local x = math.cos(a) * node.radiusX
+				local z = math.sin(a) * node.radiusZ
+				local y = node.yBase + math.sin(a * 1.15) * node.yAmp + x * node.tiltZ
+				node.att.Position = Vector3.new(bodyCenter.X + x, y, bodyCenter.Z + z)
+			end
+		end
+
+		for _, ringData in orbitalRings do
+			local ringCf = CFrame.new(ringData.center)
+				* ringData.tilt
+				* CFrame.Angles(0, t * ringData.spinSpeed + ringData.phase, 0)
+			for q = 1, 4 do
+				local att = ringData.atts[q]
+				if att.Parent then
+					local angle = (q - 1) * (math.pi * 0.5)
+					local cosA = math.cos(angle)
+					local sinA = math.sin(angle)
+					local localPos = Vector3.new(cosA * ringData.rx, 0, sinA * ringData.rz)
+					local localTan = Vector3.new(-sinA, 0, cosA)
+					att.CFrame = ringCf * CFrame.fromMatrix(localPos, localTan, Vector3.yAxis)
+				end
+			end
+		end
+	end
+
+	local function applyColors(newMain: Color3, newAccent: Color3)
+		local cTint = crystalTint(newMain)
+		local gTint = innerGlowTint(newMain)
+		local hTint = headGlowTint(newMain)
+		local eBase = earBaseTint(newMain)
+		local eMid = earMidTint(newMain)
+		local eTip = earTipTint(newAccent)
+		local gMetal = goldTint(newAccent)
+		local bCol = bellyTint(newMain)
+		local orbGold = gMetal:Lerp(SPIRIT_GOLD_BRIGHT, 0.55)
+		local orbCyan = newMain:Lerp(SPIRIT_TURQUOISE, 0.55)
+		local goldRingColor = ColorSequence.new(orbGold, gMetal)
+		local cyanRingColor = ColorSequence.new(orbCyan, newMain:Lerp(SPIRIT_TEAL, 0.4))
+		local edgeBeamSeq = ColorSequence.new(orbGold, orbCyan)
+		local auraDustSeq = ColorSequence.new(orbGold, orbCyan)
+		local footDustSeq = ColorSequence.new(orbGold, SPIRIT_STAR_WHITE)
+
+		for _, part in crystalParts do
+			if part.Parent then
+				part.Color = cTint
+			end
+		end
+		for _, part in innerGlowParts do
+			if part.Parent then
+				part.Color = gTint
+			end
+		end
+		for _, part in headGlowParts do
+			if part.Parent then
+				part.Color = hTint
+			end
+		end
+		for _, part in earBaseParts do
+			if part.Parent then
+				part.Color = eBase
+			end
+		end
+		for _, part in earMidParts do
+			if part.Parent then
+				part.Color = eMid
+			end
+		end
+		for _, part in earTipParts do
+			if part.Parent then
+				part.Color = eTip
+			end
+		end
+		for _, part in bellyParts do
+			if part.Parent then
+				part.Color = bCol
+			end
+		end
+		for _, part in goldMetalParts do
+			if part.Parent then
+				part.Color = gMetal
+			end
+		end
+		if celestialHighlight.Parent then
+			celestialHighlight.FillColor = newMain:Lerp(SPIRIT_HIGHLIGHT_FILL, 0.55)
+			celestialHighlight.OutlineColor = SPIRIT_HIGHLIGHT_OUTLINE:Lerp(newMain, 0.12)
+		end
+		for _, item in ringBeams do
+			if item.beam.Parent then
+				item.beam.Color = if item.isGold then goldRingColor else cyanRingColor
+			end
+		end
+		for _, beam in constellationBeams do
+			if beam.Parent then
+				beam.Color = edgeBeamSeq
+			end
+		end
+		for _, item in orbitLabels do
+			if item.label.Parent then
+				if item.palette == "gold" then
+					item.label.ImageColor3 = orbGold
+				elseif item.palette == "white" then
+					item.label.ImageColor3 = SPIRIT_STAR_WHITE
+				else
+					item.label.ImageColor3 = orbCyan
+				end
+			end
+		end
+		if celestialTrail.Parent then
+			celestialTrail.Color = edgeBeamSeq
+		end
+		if footStardust.Parent then
+			footStardust.Color = footDustSeq
+		end
+		if starAuraEmitter.Parent then
+			starAuraEmitter.Color = auraDustSeq
+		end
+		if spiritPointLight.Parent then
+			spiritPointLight.Color = spiritLight(newMain, newAccent)
+		end
+	end
+
+	local effectsEnabled = true
+	local function setEffectsEnabled(enabled: boolean)
+		if effectsEnabled == enabled then
+			return
+		end
+		effectsEnabled = enabled
+		if celestialHighlight.Parent then
+			celestialHighlight.Enabled = enabled
+		end
+		for _, emit in starEmitters do
+			if emit.Parent then
+				emit.Enabled = enabled
+			end
+		end
+		for _, item in ringBeams do
+			if item.beam.Parent then
+				item.beam.Enabled = enabled
+			end
+		end
+		for _, beam in constellationBeams do
+			if beam.Parent then
+				beam.Enabled = enabled
+			end
+		end
+		for _, beam in bodyConstellationBeams do
+			if beam.Parent then
+				beam.Enabled = enabled
+			end
+		end
+		for _, bb in starBillboards do
+			if bb.Parent then
+				bb.Enabled = enabled
+			end
+		end
+		if celestialTrail.Parent then
+			celestialTrail.Enabled = enabled
+		end
+		if spiritPointLight.Parent then
+			spiritPointLight.Enabled = enabled
+		end
+	end
+
+	applyColors(mainColor, accentColor)
+	updateOrbits(0)
+
+	local fx: CelestialSpiritFX = {
+		Update = function(t: number, lowDetail: boolean?)
+			if lowDetail then
+				setEffectsEnabled(false)
+				return
+			end
+			setEffectsEnabled(true)
+			updateOrbits(t)
+		end,
+		SetColors = applyColors,
+		Burst = function(count: number?)
+			local total = count or 20
+			if starAuraEmitter.Parent then
+				starAuraEmitter:Emit(math.max(6, math.floor(total * 0.55)))
+			end
+			if footStardust.Parent then
+				footStardust:Emit(math.max(8, math.floor(total * 0.75)))
+			end
+		end,
+		SetEffectsEnabled = setEffectsEnabled,
+	}
+	return fx
 end
 
 local function createImportedCompanion(
@@ -1269,73 +2347,8 @@ local function createImportedCompanion(
 		end
 	end
 
-	-- Only restyle Blender convention parts (<Part>_<Material>) so custom textured
-	-- per-star models (e.g. AstreiaCompanion_<StarId>) preserve their own artwork.
-	local matte = Enum.Material.SmoothPlastic
-	for _, d in imported:GetDescendants() do
-		if d:IsA("BasePart") then
-			local prefix, suffix = string.match(d.Name, "^([%a]+)_([%a]+)")
-			if prefix and suffix and IMPORT_MATERIALS[suffix] then
-				if not COMPANION_NEON[prefix] then
-					d.Material = matte
-				end
-				if prefix == "Tail" then
-					d.Material = matte
-					d.Transparency = 0.15
-				end
-			end
-		end
-	end
-
 	local destroyed = false
-
-	local function applyImportedTint(newMain: Color3, newAccent: Color3)
-		if destroyed then
-			return
-		end
-		local newSkin = bodyTint(newMain)
-		for _, d in imported:GetDescendants() do
-			if d:IsA("BasePart") then
-				local prefix, suffix = string.match(d.Name, "^([%a]+)_([%a]+)")
-				if prefix and suffix and IMPORT_MATERIALS[suffix] then
-					if COMPANION_SKIN[prefix] then
-						d.Color = newSkin
-					elseif prefix == "Bud" then
-						d.Color = newAccent
-					end
-				end
-			elseif d:IsA("Trail") then
-				d.Color = ColorSequence.new(newMain, newAccent)
-			elseif d:IsA("ParticleEmitter") and d.Name == "Sparkle" then
-				d.Color = ColorSequence.new(newAccent, newMain)
-			elseif d:IsA("PointLight") and d.Name == "SpiritLight" then
-				d.Color = spiritLight(newMain)
-			end
-		end
-	end
-
-	local t0 = make("Attachment", { Name = "TailTop", Position = Vector3.new(0, 0.25, 0.6), Parent = corePart })
-	local t1 = make("Attachment", { Name = "TailBottom", Position = Vector3.new(0, -0.45, 0.6), Parent = corePart })
-	make("Trail", {
-		Name = "Tail",
-		Attachment0 = t0,
-		Attachment1 = t1,
-		Color = ColorSequence.new(mainColor, accentColor),
-		LightEmission = 1,
-		LightInfluence = 0,
-		Lifetime = 0.8,
-		Transparency = NumberSequence.new(0.5, 1),
-		WidthScale = NumberSequence.new(1, 0),
-		Parent = corePart,
-	})
-	local sparkle = emitter(corePart, {
-		Name = "Sparkle",
-		Color = ColorSequence.new(accentColor, mainColor),
-		Rate = 6,
-		Size = NumberSequence.new(0.18, 0),
-	})
-	local glowPoint = make("Attachment", { Name = "SpiritGlow", Position = Vector3.new(0, 2.2, -1.9), Parent = corePart })
-	make("PointLight", { Name = "SpiritLight", Color = spiritLight(mainColor), Range = 9, Brightness = 0.55, Shadows = false, Parent = glowPoint })
+	local celestialFx = AssetModels.ApplyCelestialSpirit(imported, corePart, mainColor, accentColor, true)
 
 	local reaction: { kind: string, start: number }? = nil
 	local current: CFrame? = nil
@@ -1344,19 +2357,18 @@ local function createImportedCompanion(
 		then CFrame.Angles(0, math.rad(yawOffset), 0)
 		else CFrame.identity
 
-	applyImportedTint(mainColor, accentColor)
 	imported.Parent = parent or Workspace
 
 	local companion: Companion = {
 		Model = imported,
-		Update = function(rootCFrame: CFrame, dt: number, t: number)
+		Update = function(rootCFrame: CFrame, dt: number, t: number, lowDetail: boolean?)
 			if destroyed or not imported.Parent or not isValidCFrame(rootCFrame) then
 				return
 			end
 			local safeDt = if isFiniteNumber(dt) and dt >= 0 then dt else 0
 			local safeT = if isFiniteNumber(t) then t else os.clock()
 			local now = os.clock()
-			local target = rootCFrame * CFrame.new(3.4, -0.7 + math.sin(safeT * 2.4) * 0.22, 1.4)
+			local target = rootCFrame * CFrame.new(2.9, 0.15 + math.sin(safeT * 2.0) * 0.24, 0.85)
 			local pos = target.Position
 			if current == nil then
 				current = target
@@ -1366,7 +2378,7 @@ local function createImportedCompanion(
 			current = CFrame.new(newPos)
 
 			local extraY, spin, droop, shiver = 0, 0, 0, 0
-			if reaction then
+			if not lowDetail and reaction then
 				local p = (now - reaction.start) / (if reaction.kind == "Happy" then 1.0 else 1.3)
 				if p >= 1 then
 					reaction = nil
@@ -1381,24 +2393,27 @@ local function createImportedCompanion(
 
 			local rawLook = rootCFrame.LookVector
 			local look = if rawLook.Magnitude > 0.01 and math.abs(rawLook.Unit.Y) < 0.999 then rawLook.Unit else Vector3.new(0, 0, -1)
-			local tilt = CFrame.Angles(math.sin(safeT * 1.7) * 0.15 - droop, spin, math.sin(safeT * 2.1) * 0.12)
+			local tilt = if lowDetail
+				then CFrame.identity
+				else CFrame.Angles(math.sin(safeT * 1.4) * 0.05 - droop, spin, math.sin(safeT * 1.7) * 0.04)
 			local cf = CFrame.lookAt(newPos, newPos + look) * CFrame.new(shiver, extraY - droop * 0.4, 0) * tilt * baseRot
 			imported:PivotTo(cf)
+			celestialFx.Update(safeT, lowDetail)
 		end,
 		React = function(kind: string)
 			if destroyed or not imported.Parent then
 				return
 			end
 			reaction = { kind = kind, start = os.clock() }
-			if kind == "Happy" and sparkle and sparkle.Parent then
-				sparkle:Emit(20)
+			if kind == "Happy" then
+				celestialFx.Burst(20)
 			end
 		end,
 		SetColors = function(newMain: Color3, newAccent: Color3)
 			if destroyed or not imported.Parent then
 				return
 			end
-			applyImportedTint(newMain, newAccent)
+			celestialFx.SetColors(newMain, newAccent)
 		end,
 		Destroy = function()
 			destroyed = true
@@ -1415,7 +2430,7 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 	-- Auto-mount priority:
 	--   1. Per-star imported model (AstreiaCompanion_<StarId>)
 	--   2. Generic Blender Lumi (AstreiaCompanion)
-	--   3. Procedural Lumi fallback (always succeeds, 0 external dependency)
+	--   3. Procedural Celestial Spirit Lumi fallback (always succeeds, 0 external dependency)
 	if type(starId) == "string" and starId ~= "" then
 		local importedStar = AssetModels.TryCloneImported("AstreiaCompanion_" .. starId)
 		if importedStar then
@@ -1429,19 +2444,12 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 
 	local model, core = newModel("CompanionSpirit")
 
-	-- ~3.5 studs bunny spirit, floats beside the player near the ground. Large
-	-- surfaces are matte, tinted with the companion's colour; the glow comes
-	-- from a soft light in front of the face, a faint halo and Neon accents.
-	local skin = bodyTint(mainColor)
-	local matte = Enum.Material.SmoothPlastic
-
 	local mountedMesh: Model? = nil
-	local bud: BasePart? = nil
 	local antennaPivot = CFrame.new(0, 2.2, 0.05)
 
 	local rawMesh = AssetModels.TryCloneImported(COMPANION_MESH)
 	if rawMesh then
-		local meshOk, meshBud, meshAntennaPivot = pcall(function(): (BasePart?, CFrame)
+		local meshOk, meshAntennaPivot = pcall(function(): CFrame
 			rawMesh.Name = "Lumi"
 			rawMesh:PivotTo(CFrame.identity)
 			rawMesh:ScaleTo(COMPANION_MESH_SCALE)
@@ -1453,25 +2461,22 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 			local remainingParts = 0
 			for _, d in rawMesh:GetDescendants() do
 				if d:IsA("BasePart") then
-					remainingParts += 1
-					local name = string.match(d.Name, "^(%a+)_") or d.Name
-					d.Anchored = true
-					d.CanCollide = false
-					d.CanQuery = false
-					d.CanTouch = false
-					d.CastShadow = false
-					d.Massless = true
-					if not COMPANION_NEON[name] then
-						d.Material = matte
-					end
-					if name == "Tail" then
-						d.Material = matte
-						d.Transparency = 0.15
-					elseif name == "Antenna" then
-						-- Sway pivot at the antenna's base (top of the head).
-						local candidate = CFrame.new(d.Position - Vector3.new(0, d.Size.Y / 2, 0))
-						if isValidCFrame(candidate) then
-							foundPivot = candidate
+					if isBubblePart(d) then
+						d:Destroy()
+					else
+						remainingParts += 1
+						local name = string.match(d.Name, "^(%a+)_") or d.Name
+						d.Anchored = true
+						d.CanCollide = false
+						d.CanQuery = false
+						d.CanTouch = false
+						d.CastShadow = false
+						d.Massless = true
+						if name == "Antenna" then
+							local candidate = CFrame.new(d.Position - Vector3.new(0, d.Size.Y / 2, 0))
+							if isValidCFrame(candidate) then
+								foundPivot = candidate
+							end
 						end
 					end
 				end
@@ -1479,95 +2484,291 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 			if remainingParts == 0 then
 				error("empty companion mesh after core removal")
 			end
-			local foundBud = rawMesh:FindFirstChild("Bud_Neon", true)
-			local budPart: BasePart? = if foundBud and foundBud:IsA("BasePart") then foundBud else nil
-			return budPart, foundPivot
+			return foundPivot
 		end)
 		if meshOk then
 			mountedMesh = rawMesh
-			bud = meshBud
 			antennaPivot = meshAntennaPivot
 		else
 			destroySafe(rawMesh)
 		end
 	end
 
-	local glow: BasePart
 	if mountedMesh then
 		mountedMesh.Parent = model
-		glow = ball(model, "Aura", Vector3.new(3.6, 3.5, 3.4), mainColor, CFrame.new(0, 0.1, 0.1), Enum.Material.ForceField, 0.75)
 	else
-		-- Body: a tall egg (head + torso in one) on a wider soft base
-		ball(model, "Body", Vector3.new(2.2, 2.9, 2.0), skin, CFrame.new(0, 0.35, 0), matte)
-		ball(model, "Base", Vector3.new(2.45, 1.5, 2.25), skin, CFrame.new(0, -0.75, 0.02), matte)
-		glow = ball(model, "Aura", Vector3.new(3.3, 4.1, 3.1), mainColor, CFrame.new(0, 0.2, 0), Enum.Material.ForceField, 0.75)
-		-- Lighter belly
-		ball(model, "Belly", Vector3.new(1.1, 1.0, 0.3), Color3.fromRGB(255, 242, 224), CFrame.new(0, -0.35, -0.92), matte)
-		for side = -1, 1, 2 do
-			-- Small dark oval eyes, set wide, with a shine
-			ball(model, "Eye", Vector3.new(0.2, 0.32, 0.1), Color3.fromRGB(26, 22, 44), CFrame.new(side * 0.36, 0.85, -0.95), matte)
-			ball(model, "EyeShine", 0.07, Color3.new(1, 1, 1), CFrame.new(side * 0.36 + 0.04, 0.93, -1.0))
-			ball(model, "Cheek", Vector3.new(0.22, 0.1, 0.06), Color3.fromRGB(255, 150, 196), CFrame.new(side * 0.6, 0.62, -0.88), matte)
-			-- Long bunny ears (pivot at their base, see the "Ear" animation)
-			ball(model, "Ear", Vector3.new(0.5, 1.55, 0.36), skin,
-				CFrame.new(side * 0.42, 2.25, 0.08) * CFrame.Angles(math.rad(-8), 0, math.rad(-side * 14)), matte)
-			ball(model, "EarInner", Vector3.new(0.26, 1.1, 0.1), Color3.fromRGB(255, 196, 218),
-				CFrame.new(side * 0.44, 2.2, -0.08) * CFrame.Angles(math.rad(-8), 0, math.rad(-side * 14)), matte)
-			-- Stubby arms
-			ball(model, "Arm", Vector3.new(0.42, 0.75, 0.42), skin,
-				CFrame.new(side * 1.08, -0.05, -0.25) * CFrame.Angles(0, 0, math.rad(side * 22)), matte)
-		end
-		-- Star bud floating above the head (keeps the old "antenna" sway)
-		bud = ball(model, "Bud", 0.32, accentColor, CFrame.new(0, 3.25, 0.05))
-		-- Wispy tail trail
-		local t0 = make("Attachment", { Name = "TailTop", Position = Vector3.new(0, -0.6, 0.9), Parent = core })
-		local t1 = make("Attachment", { Name = "TailBottom", Position = Vector3.new(0, -1.3, 0.9), Parent = core })
-		make("Trail", {
-			Name = "Tail",
-			Attachment0 = t0,
-			Attachment1 = t1,
-			Color = ColorSequence.new(mainColor, accentColor),
-			LightEmission = 1,
-			LightInfluence = 0,
-			Lifetime = 0.8,
-			Transparency = NumberSequence.new(0.5, 1),
-			WidthScale = NumberSequence.new(1, 0),
-			Parent = core,
-		})
-	end
-	if bud then
-		light(bud, accentColor, 6, 0.8)
-	end
-	emitter(core, { Name = "Sparkle", Color = ColorSequence.new(accentColor, mainColor), Rate = 6, Size = NumberSequence.new(0.18, 0) })
-	-- Spirit glow: a soft light above and in front of the face (a light inside
-	-- the body would not reach its surface).
-	local glowPoint = make("Attachment", { Name = "SpiritGlow", Position = Vector3.new(0, 2.2, -1.9), Parent = core })
-	make("PointLight", { Name = "SpiritLight", Color = spiritLight(mainColor), Range = 9, Brightness = 0.55, Shadows = false, Parent = glowPoint })
+		local bodyCol = crystalTint(mainColor)
+		local glowCol = innerGlowTint(mainColor)
+		local headGlowCol = headGlowTint(mainColor)
+		local earBaseCol = earBaseTint(mainColor)
+		local earMidCol = earMidTint(mainColor)
+		local earTipCol = earTipTint(accentColor)
+		local goldCol = goldTint(accentColor)
+		local bellyCol = bellyTint(mainColor)
 
+		-- Smooth teardrop/egg translucent spirit silhouette (SmoothPlastic, never Glass!)
+		local bodyPart = ball(model, "Body", Vector3.new(2.20, 2.75, 1.95), bodyCol, CFrame.new(0, 0.25, 0), Enum.Material.SmoothPlastic, 0.26)
+		tagPart(bodyPart, "Crystal")
+
+		local lowerBodyPart = ball(model, "LowerBody", Vector3.new(2.10, 1.35, 1.88), bodyCol, CFrame.new(0, -0.55, 0), Enum.Material.SmoothPlastic, 0.30)
+		tagPart(lowerBodyPart, "Crystal")
+
+		-- Soft internal radiance inside torso and head (glows clearly through SmoothPlastic!)
+		local bodyGlow = ball(model, "BodyGlow", Vector3.new(1.52, 1.82, 1.34), glowCol, CFrame.new(0, -0.05, 0.02), Enum.Material.Neon, 0.62)
+		tagPart(bodyGlow, "InnerGlow")
+		local headGlow = ball(model, "HeadGlow", Vector3.new(1.36, 1.12, 1.18), headGlowCol, CFrame.new(0, 0.72, -0.04), Enum.Material.Neon, 0.68)
+		tagPart(headGlow, "HeadGlow")
+
+		-- Subtle cosmic nebula & starry cloth texture on back/sides of body
+		make("Decal", {
+			Name = "CosmicBack",
+			Texture = TEX_GALAXY,
+			Face = Enum.NormalId.Back,
+			Color3 = SPIRIT_TURQUOISE,
+			Transparency = 0.62,
+			Parent = bodyPart,
+		})
+		for _, face in { Enum.NormalId.Left, Enum.NormalId.Right } do
+			make("Decal", {
+				Name = "CosmicFlank",
+				Texture = TEX_STARRY_CLOTH,
+				Face = face,
+				Color3 = SPIRIT_TURQUOISE,
+				Transparency = 0.64,
+				Parent = bodyPart,
+			})
+		end
+
+		-- Soft deep-blue belly medallion + razor-sharp constellation Beams + luminous crescent moon
+		local bellyPart = ball(model, "Belly", Vector3.new(1.06, 0.96, 0.20), bellyCol, CFrame.new(0, -0.34, -0.86), Enum.Material.SmoothPlastic, 0.45)
+		tagPart(bellyPart, "Belly")
+
+		local surfaceBeamCol = ColorSequence.new(SPIRIT_STAR_WHITE, SPIRIT_GOLD_BRIGHT)
+		local bellyStarSpecs = {
+			{ pos = Vector3.new(-0.32, -0.14, -0.94), size = 0.16, tex = TEX_STAR_POINT },
+			{ pos = Vector3.new(-0.14, -0.26, -0.98), size = 0.20, tex = TEX_FOUR_POINT },
+			{ pos = Vector3.new(0.06, -0.18, -0.99), size = 0.18, tex = TEX_FOUR_POINT },
+			{ pos = Vector3.new(0.24, -0.34, -0.96), size = 0.16, tex = TEX_STAR_POINT },
+			{ pos = Vector3.new(0.02, -0.48, -0.98), size = 0.15, tex = TEX_STAR_POINT },
+			{ pos = Vector3.new(-0.22, -0.52, -0.95), size = 0.14, tex = TEX_STAR_POINT },
+		}
+		local bellyAtts: { Attachment } = {}
+		for idx, spec in bellyStarSpecs do
+			local att = makeSurfaceStarNode(core, "BellyStar" .. idx, spec.pos, spec.size, spec.tex, SPIRIT_STAR_WHITE)
+			table.insert(bellyAtts, att)
+		end
+		local bellyEdges = { { 1, 2 }, { 2, 3 }, { 3, 4 }, { 2, 5 }, { 5, 6 } }
+		for idx, edge in bellyEdges do
+			makeSurfaceConstellationBeam(core, "BellyConstellationBeam" .. idx, bellyAtts[edge[1]], bellyAtts[edge[2]], 0.022, 0.15, surfaceBeamCol)
+		end
+
+		-- Crisp luminous crescent moon on upper-right of the belly medallion
+		makeSurfaceStarNode(core, "BellyCrescentIcon", Vector3.new(0.26, -0.10, -0.96), 0.38, TEX_CRESCENT, Color3.fromRGB(255, 246, 214))
+
+		-- Delicate golden curved arc cradling the bottom of the belly medallion
+		local arcL = make("Attachment", {
+			Name = "BellyArcL",
+			CFrame = CFrame.fromMatrix(Vector3.new(-0.34, -0.62, -0.92), Vector3.new(0.55, -0.835, 0).Unit, Vector3.zAxis),
+			Parent = core,
+		}) :: Attachment
+		local arcR = make("Attachment", {
+			Name = "BellyArcR",
+			CFrame = CFrame.fromMatrix(Vector3.new(0.34, -0.62, -0.92), Vector3.new(0.55, 0.835, 0).Unit, Vector3.zAxis),
+			Parent = core,
+		}) :: Attachment
+		arcL:SetAttribute("BodyConstellationFX", true)
+		arcR:SetAttribute("BodyConstellationFX", true)
+		makeSurfaceConstellationBeam(core, "BellyGoldArc", arcL, arcR, 0.024, 0.18, ColorSequence.new(SPIRIT_GOLD, SPIRIT_GOLD_BRIGHT), 0.24, 0.24)
+
+		-- Bright forehead 4-point star + 5-node constellation tiara across the brow
+		buildFourPointStar3D(model, "ForeheadStar", CFrame.new(0, 1.02, -0.84), 0.20, SPIRIT_STAR_WHITE, Enum.Material.Neon, "ConstellationAccent")
+		local tiaraSpecs = {
+			{ pos = Vector3.new(-0.56, 1.02, -0.66), size = 0.14, tex = TEX_STAR_POINT },
+			{ pos = Vector3.new(-0.30, 1.16, -0.73), size = 0.20, tex = TEX_FOUR_POINT },
+			{ pos = Vector3.new(0.00, 1.02, -0.86), size = 0.55, tex = TEX_FOUR_POINT },
+			{ pos = Vector3.new(0.30, 1.16, -0.73), size = 0.20, tex = TEX_FOUR_POINT },
+			{ pos = Vector3.new(0.56, 1.02, -0.66), size = 0.14, tex = TEX_STAR_POINT },
+		}
+		local tiaraAtts: { Attachment } = {}
+		for idx, spec in tiaraSpecs do
+			local att = makeSurfaceStarNode(core, "ForeheadNode" .. idx, spec.pos, spec.size, spec.tex, SPIRIT_STAR_WHITE)
+			table.insert(tiaraAtts, att)
+		end
+		for idx = 1, 4 do
+			makeSurfaceConstellationBeam(core, "ForeheadTiaraBeam" .. idx, tiaraAtts[idx], tiaraAtts[idx + 1], 0.022, 0.18, surfaceBeamCol)
+		end
+
+		-- Kawaii luminous nose / little mouth between the eyes
+		local nosePart = ball(model, "Nose", Vector3.new(0.14, 0.08, 0.06), Color3.fromRGB(240, 252, 255), CFrame.new(0, 0.36, -0.97), Enum.Material.Neon, 0.04)
+		tagPart(nosePart, "ConstellationAccent")
+
+		-- Symmetric features: luminous eyes & cheeks, 2 cute feet, 2 soft arms, 2 VERY LONG slender ears + golden ear jewelry
+		for side = -1, 1, 2 do
+			-- Kawaii luminous oval eyes & soft glowing oval cheeks
+			local eyePart = ball(model, "Eye", Vector3.new(0.28, 0.36, 0.10), SPIRIT_EYE_GLOW, CFrame.new(side * 0.40, 0.52, -0.94), Enum.Material.Neon, 0.04)
+			tagPart(eyePart, "Eye")
+			local cheekPart = ball(
+				model,
+				"Cheek",
+				Vector3.new(0.24, 0.11, 0.06),
+				SPIRIT_CHEEK_GLOW,
+				CFrame.new(side * 0.62, 0.30, -0.84) * CFrame.Angles(0, math.rad(-side * 22), 0),
+				Enum.Material.Neon,
+				0.25
+			)
+			tagPart(cheekPart, "Cheek")
+
+			-- Two cute little round glowing feet at the bottom
+			local footPart = ball(
+				model,
+				"Foot",
+				Vector3.new(0.56, 0.62, 0.54),
+				bodyCol,
+				CFrame.new(side * 0.52, -1.22, -0.05) * CFrame.Angles(math.rad(8), 0, math.rad(side * 8)),
+				Enum.Material.SmoothPlastic,
+				0.24
+			)
+			tagPart(footPart, "Crystal")
+			footPart:SetAttribute("FootSide", side)
+
+			local footGlow = ball(model, "FootGlow", 0.30, glowCol, CFrame.new(side * 0.52, -1.22, -0.05), Enum.Material.Neon, 0.55)
+			tagPart(footGlow, "InnerGlow")
+			footGlow:SetAttribute("FootSide", side)
+
+			-- Two small soft arms tucked gently at the sides
+			local armPart = ball(
+				model,
+				"Arm",
+				Vector3.new(0.42, 0.72, 0.40),
+				bodyCol,
+				CFrame.new(side * 1.05, -0.15, -0.22) * CFrame.Angles(0, 0, math.rad(side * 24)),
+				Enum.Material.SmoothPlastic,
+				0.26
+			)
+			tagPart(armPart, "Crystal")
+
+			-- Two VERY LONG slender graceful ears (1.95 studs tall, smooth single silhouette!)
+			local earAxis = CFrame.new(side * 0.44, 1.48, 0.04) * CFrame.Angles(math.rad(-6), 0, math.rad(-side * 13))
+			local earMain = ball(model, "Ear", Vector3.new(0.48, 1.95, 0.30), earBaseCol, earAxis * CFrame.new(0, 0.92, 0), Enum.Material.SmoothPlastic, 0.28)
+			tagPart(earMain, "EarBase", side)
+
+			local earInner = ball(model, "EarInner", Vector3.new(0.26, 1.50, 0.12), earMidCol, earAxis * CFrame.new(0, 0.86, -0.09), Enum.Material.Neon, 0.52)
+			tagPart(earInner, "EarMid", side)
+
+			local earTipGlow = ball(model, "EarTipGlow", Vector3.new(0.24, 0.42, 0.14), earTipCol, earAxis * CFrame.new(0, 1.48, -0.02), Enum.Material.Neon, 0.45)
+			tagPart(earTipGlow, "EarTip", side)
+
+			-- Shimmering gold stardust sparkles embedded inside each long ear
+			emitter(earMain, {
+				Name = "EarSparkle",
+				Texture = TEX_SPARKLE,
+				Color = ColorSequence.new(SPIRIT_GOLD_BRIGHT, SPIRIT_STAR_WHITE),
+				LockedToPart = true,
+				Rate = 18,
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0),
+					NumberSequenceKeypoint.new(0.45, 0.09),
+					NumberSequenceKeypoint.new(1, 0),
+				}),
+				Lifetime = NumberRange.new(0.7, 1.3),
+				Speed = NumberRange.new(0.05, 0.15),
+				SpreadAngle = Vector2.new(180, 180),
+				LightEmission = 1,
+				LightInfluence = 0,
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.18),
+					NumberSequenceKeypoint.new(0.5, 0.05),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+			})
+
+			-- Fine golden 3D metal rings hugging the slender ears (+ dangling star charm on left ear)
+			if side == -1 then
+				buildGoldRing3D(model, "EarRing", earAxis * CFrame.new(0, 0.38, 0), 0.22, 0.036, goldCol, "GoldOrnament", side, 0.145)
+				buildGoldRing3D(model, "EarRing", earAxis * CFrame.new(0, 0.68, 0), 0.245, 0.036, goldCol, "GoldOrnament", side, 0.16)
+				buildFourPointStar3D(
+					model,
+					"EarCharm",
+					earAxis * CFrame.new(-0.27, 0.46, -0.05) * CFrame.Angles(0, math.rad(-14), 0),
+					0.24,
+					goldCol,
+					Enum.Material.Metal,
+					"GoldOrnament",
+					side
+				)
+			else
+				buildGoldRing3D(model, "EarRing", earAxis * CFrame.new(0, 0.56, 0), 0.24, 0.036, goldCol, "GoldOrnament", side, 0.155)
+			end
+		end
+
+		-- Sculpted 3D golden metal temple & ear-base ornaments (#F2CF7E)
+		buildCrescent3D(
+			model,
+			"TempleCrescent",
+			CFrame.new(-0.62, 1.14, -0.56) * CFrame.Angles(math.rad(-10), math.rad(-26), math.rad(18)),
+			0.21,
+			0.062,
+			goldCol,
+			"GoldOrnament"
+		)
+		buildFourPointStar3D(
+			model,
+			"EarBaseStarR",
+			CFrame.new(0.56, 1.50, -0.32) * CFrame.Angles(math.rad(-12), math.rad(22), math.rad(-14)),
+			0.32,
+			goldCol,
+			Enum.Material.Metal,
+			"GoldOrnament"
+		)
+		buildFourPointStar3D(
+			model,
+			"TempleStarL",
+			CFrame.new(-0.56, 1.42, -0.36) * CFrame.Angles(math.rad(-10), math.rad(-22), math.rad(14)),
+			0.20,
+			goldCol,
+			Enum.Material.Metal,
+			"GoldOrnament"
+		)
+	end
+
+	-- Apply the unified Celestial Spirit visual & VFX suite (SmoothPlastic + Highlight + rich star FX!)
+	local celestialFx = AssetModels.ApplyCelestialSpirit(model, core, mainColor, accentColor, mountedMesh ~= nil)
 	model.Parent = parent or Workspace
 
 	-- Parts animated relative to the body (built at the origin, so their
 	-- current CFrame is their local offset).
-	type AnimPart = { part: BasePart, offset: CFrame, size: Vector3, kind: string }
+	type AnimPart = { part: BasePart, offset: CFrame, size: Vector3, kind: string, side: number }
 	local anim: { AnimPart } = {}
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
 			local name = string.match(d.Name, "^(%a+)_") or d.Name
+			local earAttr = d:GetAttribute("EarSide")
+			local hasEarSide = type(earAttr) == "number"
+			local footAttr = d:GetAttribute("FootSide")
+			local hasFootSide = type(footAttr) == "number"
+			local side = if hasEarSide
+				then (earAttr :: number)
+				elseif hasFootSide then (footAttr :: number)
+				else (if d.Position.X >= 0 then 1 else -1)
 			-- Imported eyes/ears are single meshes (both sides, eyes + mouth):
 			-- they follow the body instead of blinking/wiggling per side.
 			local kind = if name == "Eye" then "Eye"
 				elseif name == "EyeShine" then "Shine"
-				elseif name == "Aura" or (not mountedMesh and (name == "Body" or name == "Base")) then "Breathe"
+				elseif not mountedMesh and (name == "Body" or name == "LowerBody" or name == "BodyGlow" or name == "HeadGlow") then "Breathe"
 				elseif name == "Bud" or name == "Antenna" then "Antenna"
-				elseif name == "Ear" or name == "EarInner" then "Ear"
+				elseif not mountedMesh and (hasEarSide or name == "Ear" or name == "EarInner" or name == "EarTipGlow") then "Ear"
+				elseif not mountedMesh and (hasFootSide or name == "Foot" or name == "FootGlow") then "Foot"
 				elseif name == "Arm" then "Arm"
 				else "Follow"
-			table.insert(anim, { part = d, offset = d.CFrame, size = d.Size, kind = kind })
+			table.insert(anim, { part = d, offset = d.CFrame, size = d.Size, kind = kind, side = side })
 		end
 	end
-	local sparkle = core:FindFirstChild("Sparkle") :: ParticleEmitter?
 
 	local ANTENNA_PIVOT = antennaPivot
+	local EAR_PIVOT_RIGHT = CFrame.new(0.44, 1.48, 0.04)
+	local EAR_PIVOT_LEFT = CFrame.new(-0.44, 1.48, 0.04)
+	local FOOT_PIVOT_RIGHT = CFrame.new(0.52, -0.96, -0.05)
+	local FOOT_PIVOT_LEFT = CFrame.new(-0.52, -0.96, -0.05)
 	local nextBlink = os.clock() + 2 + math.random() * 3
 	local blinkUntil = 0
 	local reaction: { kind: string, start: number }? = nil
@@ -1575,16 +2776,15 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 	local current: CFrame? = nil
 	local companion: Companion = {
 		Model = model,
-		Update = function(rootCFrame: CFrame, dt: number, t: number)
+		Update = function(rootCFrame: CFrame, dt: number, t: number, lowDetail: boolean?)
 			if not model.Parent or not isValidCFrame(rootCFrame) then
 				return
 			end
 			local safeDt = if isFiniteNumber(dt) and dt >= 0 then dt else 0
 			local safeT = if isFiniteNumber(t) then t else os.clock()
 			local now = os.clock()
-			-- Float beside the player near the ground (reference: walks at your side),
-			-- bobbing gently, lagging softly behind.
-			local target = rootCFrame * CFrame.new(3.4, -0.7 + math.sin(safeT * 2.4) * 0.22, 1.4)
+			-- Float proudly at waist/chest height beside the player, serene & gently bobbing.
+			local target = rootCFrame * CFrame.new(2.9, 0.15 + math.sin(safeT * 2.0) * 0.24, 0.85)
 			local pos = target.Position
 			if current == nil then
 				current = target
@@ -1596,7 +2796,7 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 			-- Reactions: happy = two hops + a spin, sad = droop + little shiver.
 			local extraY, spin, droop, shiver = 0, 0, 0, 0
 			local antennaBoost = 1
-			if reaction then
+			if not lowDetail and reaction then
 				local p = (now - reaction.start) / (if reaction.kind == "Happy" then 1.0 else 1.3)
 				if p >= 1 then
 					reaction = nil
@@ -1613,9 +2813,16 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 
 			local rawLook = rootCFrame.LookVector
 			local look = if rawLook.Magnitude > 0.01 and math.abs(rawLook.Unit.Y) < 0.999 then rawLook.Unit else Vector3.new(0, 0, -1)
-			local tilt = CFrame.Angles(math.sin(safeT * 1.7) * 0.15 - droop, spin, math.sin(safeT * 2.1) * 0.12)
+			local tilt = if lowDetail
+				then CFrame.identity
+				else CFrame.Angles(math.sin(safeT * 1.4) * 0.05 - droop, spin, math.sin(safeT * 1.7) * 0.04)
 			local cf = CFrame.lookAt(newPos, newPos + look) * CFrame.new(shiver, extraY - droop * 0.4, 0) * tilt
 			model:PivotTo(cf)
+			celestialFx.Update(safeT, lowDetail)
+
+			if lowDetail then
+				return
+			end
 
 			-- Blink every few seconds.
 			if now >= nextBlink then
@@ -1623,9 +2830,8 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 				nextBlink = now + 2.5 + math.random() * 3.5
 			end
 			local eyeScale = if now < blinkUntil then 0.12 elseif reaction and reaction.kind == "Happy" then 0.55 else 1
-			local breathe = 1 + math.sin(safeT * 2) * 0.04
+			local breathe = 1 + math.sin(safeT * 2.0) * 0.022
 			local sway = math.sin(safeT * 1.8) * 0.25 * antennaBoost
-			local earWiggle = math.sin(safeT * 3.1) * 0.12
 
 			for _, a in anim do
 				if a.part.Parent then
@@ -1641,15 +2847,23 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 					elseif a.kind == "Antenna" then
 						a.part.CFrame = cf * ANTENNA_PIVOT * CFrame.Angles(0, 0, sway) * ANTENNA_PIVOT:Inverse() * a.offset
 					elseif a.kind == "Ear" then
-						local side = if a.offset.Position.X > 0 then 1 else -1
-						-- Pivot at the ear base (just above the head).
-						local base = CFrame.new(Vector3.new(a.offset.Position.X, 1.6, a.offset.Position.Z))
+						local side = a.side
+						local base = if side > 0 then EAR_PIVOT_RIGHT else EAR_PIVOT_LEFT
+						local phaseOff = if side > 0 then 0 else 0.85
+						local earSwayZ = math.sin(safeT * 2.4 + phaseOff) * 0.08 + math.sin(safeT * 1.1 + phaseOff * 2) * 0.03
+						local earSwayX = math.sin(safeT * 1.9 + phaseOff) * 0.04
 						local flop = if reaction and reaction.kind ~= "Happy" then 0.35 else 0
-						a.part.CFrame = cf * base * CFrame.Angles(0, 0, (earWiggle + flop) * side) * base:Inverse() * a.offset
+						a.part.CFrame = cf * base * CFrame.Angles(earSwayX, 0, (earSwayZ + flop) * side) * base:Inverse() * a.offset
+					elseif a.kind == "Foot" then
+						local side = a.side
+						local base = if side > 0 then FOOT_PIVOT_RIGHT else FOOT_PIVOT_LEFT
+						local footPhase = if side > 0 then 0 else math.pi
+						local footKick = math.sin(safeT * 2.8 + footPhase) * 0.14
+						a.part.CFrame = cf * base * CFrame.Angles(footKick, 0, 0) * base:Inverse() * a.offset
 					elseif a.kind == "Arm" then
-						local side = if a.offset.Position.X > 0 then 1 else -1
-						local base = CFrame.new(Vector3.new(a.offset.Position.X * 0.8, 0.25, a.offset.Position.Z))
-						local wave = math.sin(safeT * 2.6 + side) * 0.12 + (if reaction and reaction.kind == "Happy" then 0.6 else 0)
+						local side = a.side
+						local base = CFrame.new(Vector3.new(side * 0.88, 0.12, -0.22))
+						local wave = math.sin(safeT * 2.2 + side) * 0.08 + (if reaction and reaction.kind == "Happy" then 0.55 else 0)
 						a.part.CFrame = cf * base * CFrame.Angles(0, 0, wave * side) * base:Inverse() * a.offset
 					else
 						a.part.CFrame = cf * a.offset
@@ -1663,36 +2877,20 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 				return
 			end
 			reaction = { kind = kind, start = os.clock() }
-			if kind == "Happy" and sparkle and sparkle.Parent then
-				sparkle:Emit(20)
+			if kind == "Happy" then
+				celestialFx.Burst(24)
 			end
 		end,
 		SetColors = function(newMain: Color3, newAccent: Color3)
 			if not model.Parent then
 				return
 			end
-			local newSkin = bodyTint(newMain)
-			if glow.Parent then
-				glow.Color = newMain
-			end
-			if bud and bud.Parent then
-				bud.Color = newAccent
-			end
-			for _, d in model:GetDescendants() do
-				if d:IsA("BasePart") and COMPANION_SKIN[string.match(d.Name, "^(%a+)_") or d.Name] then
-					d.Color = newSkin
-				elseif d:IsA("Trail") then
-					d.Color = ColorSequence.new(newMain, newAccent)
-				elseif d:IsA("PointLight") and d.Name == "SpiritLight" then
-					d.Color = spiritLight(newMain)
-				end
-			end
+			celestialFx.SetColors(newMain, newAccent)
 		end,
 		Destroy = function()
 			destroySafe(model)
 		end,
 	}
-	companion.SetColors(mainColor, accentColor)
 	return companion
 end
 

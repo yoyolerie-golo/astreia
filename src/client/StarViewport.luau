@@ -66,12 +66,29 @@ type ViewportEntry = {
 
 local StarViewport = {}
 
--- Visual constants
-local AMBIENT_NORMAL = Color3.fromRGB(122, 118, 162)
+-- Visual constants (Esprit Celeste crystalline lighting)
+local AMBIENT_NORMAL = Color3.fromRGB(132, 148, 188)
 local AMBIENT_SILHOUETTE = Color3.fromRGB(16, 14, 34)
 local LIGHT_SILHOUETTE = Color3.fromRGB(54, 48, 96)
-local LIGHT_WARM_TARGET = Color3.fromRGB(255, 248, 236)
-local LIGHT_DIRECTION = Vector3.new(-0.45, -0.75, -0.65)
+local LIGHT_WARM_TARGET = Color3.fromRGB(255, 246, 224)
+local LIGHT_WARM_LERP = 0.62
+local LIGHT_DIRECTION = Vector3.new(-0.42, -0.78, -0.58)
+
+local CELESTIAL_GOLD = Color3.fromRGB(242, 207, 126)
+local CELESTIAL_STAR_GOLD = Color3.fromRGB(255, 224, 132)
+local CELESTIAL_GLASS_TRANSPARENCY = 0.22
+local CELESTIAL_GLASS_REFLECTANCE = 0.12
+local CELESTIAL_ORNAMENT_ATTR = "AstreiaCelestialOrnament"
+
+local BUBBLE_PART_NAMES: { [string]: boolean } = {
+	aura = true,
+	bubble = true,
+	halo = true,
+	shell = true,
+	outershell = true,
+	coreshell = true,
+	veilglass = true,
+}
 
 local OBSIDIAN_CORE = Color3.fromRGB(14, 18, 38)
 local OBSIDIAN_SHELL = Color3.fromRGB(28, 34, 68)
@@ -222,6 +239,120 @@ local function sanitizePart(part: BasePart)
 	part.Massless = true
 end
 
+local function isUnsupportedViewportInstance(inst: Instance): boolean
+	return inst:IsA("BaseScript")
+		or inst:IsA("Beam")
+		or inst:IsA("Trail")
+		or inst:IsA("ParticleEmitter")
+		or inst:IsA("PointLight")
+		or inst:IsA("SpotLight")
+		or inst:IsA("SurfaceLight")
+		or inst:IsA("BillboardGui")
+		or inst:IsA("SurfaceGui")
+		or inst:IsA("Fire")
+		or inst:IsA("Smoke")
+		or inst:IsA("Sparkles")
+		or inst:IsA("Sound")
+end
+
+local function isSphericalPart(part: BasePart): boolean
+	if part:IsA("Part") then
+		if part.Shape == Enum.PartType.Ball then
+			return true
+		end
+		local mesh = part:FindFirstChildOfClass("SpecialMesh")
+		if mesh and mesh.MeshType == Enum.MeshType.Sphere then
+			return true
+		end
+		return false
+	elseif part:IsA("MeshPart") then
+		local s = part.Size
+		local maxDim = math.max(s.X, s.Y, s.Z)
+		local minDim = math.min(s.X, s.Y, s.Z)
+		return maxDim > MIN_EXTENT and (minDim / maxDim) > 0.3
+	end
+	return false
+end
+
+local function isBubbleShellPart(part: BasePart): boolean
+	if part:GetAttribute(CELESTIAL_ORNAMENT_ATTR) == true then
+		return false
+	end
+	if part.Material == Enum.Material.ForceField then
+		return true
+	end
+	if part.Transparency <= 0.05 then
+		return false
+	end
+	local lower = string.lower(part.Name)
+	local matchesName = BUBBLE_PART_NAMES[lower] == true
+		or string.find(lower, "bubble", 1, true) ~= nil
+		or string.find(lower, "outershell", 1, true) ~= nil
+		or string.find(lower, "coreshell", 1, true) ~= nil
+		or string.find(lower, "veilglass", 1, true) ~= nil
+	if not matchesName then
+		return false
+	end
+	return isSphericalPart(part)
+end
+
+local function isDarkEyePart(part: BasePart, modelMaxExtent: number): boolean
+	local lower = string.lower(part.Name)
+	if
+		string.find(lower, "eye", 1, true) ~= nil
+		or string.find(lower, "pupil", 1, true) ~= nil
+		or string.find(lower, "iris", 1, true) ~= nil
+		or string.find(lower, "oeil", 1, true) ~= nil
+		or string.find(lower, "yeux", 1, true) ~= nil
+	then
+		return true
+	end
+	local _, _, v = part.Color:ToHSV()
+	if v < 0.18 then
+		local partExtent = math.max(part.Size.X, part.Size.Y, part.Size.Z)
+		if modelMaxExtent <= 0 or partExtent <= modelMaxExtent * 0.28 then
+			return true
+		end
+	end
+	return false
+end
+
+local function isImportedCompanionModel(model: Model): boolean
+	if model:GetAttribute("AstreiaImportedCompanion") == true then
+		return true
+	end
+	return string.sub(model.Name, 1, 17) == "AstreiaCompanion_"
+end
+
+local function stripUnsupportedAndBubbles(model: Model)
+	local toDestroy: { Instance } = {}
+	for _, desc in model:GetDescendants() do
+		if isUnsupportedViewportInstance(desc) then
+			table.insert(toDestroy, desc)
+		elseif desc:IsA("BasePart") and isBubbleShellPart(desc) then
+			table.insert(toDestroy, desc)
+		end
+	end
+	for _, inst in toDestroy do
+		if not inst.Parent then
+			continue
+		end
+		if inst:IsA("BasePart") then
+			if model.PrimaryPart == inst then
+				model.PrimaryPart = nil
+			end
+			for _, child in inst:GetChildren() do
+				if child:IsA("BasePart") or child:IsA("Model") or child:IsA("Folder") then
+					if not (child:IsA("BasePart") and isBubbleShellPart(child)) then
+						child.Parent = model
+					end
+				end
+			end
+		end
+		inst:Destroy()
+	end
+end
+
 -- ============================================================================
 -- Priority 1: Imported companion asset in ReplicatedStorage.AstreiaAssets
 -- ============================================================================
@@ -263,13 +394,14 @@ local function tryCloneImportedCompanion(starId: string): Model?
 			model.WorldPivot = partClone.CFrame
 		end
 		built = model
+		model:SetAttribute("AstreiaImportedCompanion", true)
 
-		-- Strip any embedded scripts and optimize physics flags.
+		-- Strip scripts, non-viewport effects, and any soap-bubble / ForceField shells.
+		stripUnsupportedAndBubbles(model)
+
 		local partCount = 0
 		for _, desc in model:GetDescendants() do
-			if desc:IsA("BaseScript") then
-				desc:Destroy()
-			elseif desc:IsA("BasePart") then
+			if desc:IsA("BasePart") then
 				partCount += 1
 				sanitizePart(desc)
 			end
@@ -398,6 +530,99 @@ local function makeRing(parent: Instance, center: CFrame, radius: number, count:
 	end
 end
 
+local function makeGoldFilament(
+	parent: Instance,
+	center: CFrame,
+	radius: number,
+	segments: number,
+	thickness: number,
+	color: Color3?,
+	name: string?
+)
+	local count = math.max(segments, 12)
+	local arcLen = ((math.pi * 2 * radius) / count) * 1.12
+	local segSize = Vector3.new(thickness, thickness, arcLen)
+	local ringColor = color or CELESTIAL_GOLD
+	local segName = name or "CelestialFilament"
+	for i = 1, count do
+		local a = (i / count) * math.pi * 2
+		local seg = makePart(
+			parent,
+			"Part",
+			segName,
+			segSize,
+			ringColor,
+			center * CFrame.new(math.cos(a) * radius, 0, math.sin(a) * radius) * CFrame.Angles(0, -a, 0),
+			Enum.Material.Metal,
+			0
+		)
+		seg.Reflectance = 0.28
+		seg:SetAttribute(CELESTIAL_ORNAMENT_ATTR, true)
+	end
+end
+
+local function makeStar3D(parent: Instance, name: string, cf: CFrame, size: number, color: Color3)
+	local rays = {
+		Vector3.new(size * 0.24, size * 1.38, size * 0.24),
+		Vector3.new(size * 1.16, size * 0.24, size * 0.24),
+		Vector3.new(size * 0.22, size * 0.22, size * 0.68),
+	}
+	for i, raySize in rays do
+		local ray = makePart(parent, "Part", name .. "_R" .. tostring(i), raySize, color, cf, Enum.Material.Neon, 0)
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere
+		mesh.Parent = ray
+		ray:SetAttribute(CELESTIAL_ORNAMENT_ATTR, true)
+	end
+end
+
+local function addOrbitalStarTriad(
+	parent: Instance,
+	centerPos: Vector3,
+	orbitRadius: number,
+	starSize: number,
+	colorA: Color3,
+	colorB: Color3,
+	colorC: Color3
+)
+	local placements = {
+		{ angle = 0.62, radius = orbitRadius * 1.02, y = orbitRadius * 0.36, tilt = math.rad(14), color = colorA },
+		{ angle = 2.74, radius = orbitRadius * 1.06, y = -orbitRadius * 0.28, tilt = math.rad(-18), color = colorB },
+		{ angle = 4.68, radius = orbitRadius * 0.96, y = orbitRadius * 0.18, tilt = math.rad(22), color = colorC },
+	}
+	for i, p in placements do
+		local pos = centerPos + Vector3.new(math.cos(p.angle) * p.radius, p.y, math.sin(p.angle) * p.radius)
+		local cf = CFrame.new(pos) * CFrame.Angles(p.tilt, -p.angle, p.tilt * 0.5)
+		makeStar3D(parent, "CelestialStar3D_" .. tostring(i), cf, starSize, p.color)
+	end
+end
+
+local function addCelestialCompanionOrnaments(model: Model, star: ResolvedStar, rarityColor: Color3)
+	if model:FindFirstChild("CelestialOrnaments") then
+		return
+	end
+	local bbCf, bbSize = model:GetBoundingBox()
+	local centerPos = if isValidCFrame(bbCf) then bbCf.Position else Vector3.zero
+	local maxExtent = if isValidSize(bbSize) then math.max(bbSize.X, bbSize.Y, bbSize.Z) else 2.2
+	local baseRadius = math.max(maxExtent * 0.5, 0.6)
+
+	local folder = Instance.new("Folder")
+	folder.Name = "CelestialOrnaments"
+	folder.Parent = model
+
+	-- 1 fine tilted golden orbital filament
+	local filamentRadius = baseRadius * 1.18
+	local filamentThickness = math.max(baseRadius * 0.032, 0.025)
+	local filamentCf = CFrame.new(centerPos) * CFrame.Angles(math.rad(25), math.rad(16), math.rad(-15))
+	makeGoldFilament(folder, filamentCf, filamentRadius, 28, filamentThickness, CELESTIAL_GOLD, "CelestialFilament")
+
+	-- 3 tiny 3D 4-point Neon stars (gold / rarity / secondary-gold)
+	local starSize = math.max(baseRadius * 0.24, 0.16)
+	local rarityAccent = rarityColor:Lerp(CELESTIAL_STAR_GOLD, 0.38)
+	local secondaryAccent = star.SecondaryColor:Lerp(CELESTIAL_STAR_GOLD, 0.45)
+	addOrbitalStarTriad(folder, centerPos, baseRadius * 1.2, starSize, CELESTIAL_STAR_GOLD, rarityAccent, secondaryAccent)
+end
+
 local function applyFallbackMutation(model: Model, mutationId: string?)
 	if not mutationId then
 		return
@@ -415,7 +640,7 @@ local function applyFallbackMutation(model: Model, mutationId: string?)
 			if child:IsA("BasePart") and child.Material == Enum.Material.Glass and (child.Name == "GemTop" or child.Name == "GemBottom") then
 				child.Transparency = 0.72
 				child.Reflectance = 0.25
-				child.Name = "PrismShell"
+				child.Name = "PrismFacet"
 			end
 		end
 	elseif mutationId == "Celestial" then
@@ -477,16 +702,19 @@ local function buildFallback3DModel(star: ResolvedStar, mutationId: string?): Mo
 	elseif id == "VesperaTear" then
 		makeBall(model, "Drop", Vector3.new(1.12, 1.32, 1.12), aura, CFrame.new(0, -0.22, 0))
 		makeGem(model, CFrame.new(0, 0.42, 0), 0.92, 1.6, sec, aura)
-		makeBall(model, "Shell", Vector3.new(1.48, 1.72, 1.48), sec, CFrame.new(0, -0.18, 0), Enum.Material.Glass, 0.52)
-		makeRing(model, CFrame.Angles(math.rad(16), 0, math.rad(-10)), 1.56, 16, Vector3.new(0.08, 0.08, 0.34), aura, "Ripple")
+		makeRing(model, CFrame.Angles(math.rad(16), 0, math.rad(-10)), 1.56, 18, Vector3.new(0.07, 0.07, 0.32), aura, "Ripple")
+		makeGoldFilament(model, CFrame.Angles(math.rad(-26), math.rad(18), math.rad(14)), 1.48, 24, 0.045, CELESTIAL_GOLD, "GoldOrbit")
+		addOrbitalStarTriad(model, Vector3.zero, 1.55, 0.3, CELESTIAL_STAR_GOLD, sec, aura:Lerp(CELESTIAL_STAR_GOLD, 0.45))
 	elseif id == "EclipseCrown" then
-		makeBall(model, "Corona", 2.1, aura, CFrame.identity, Enum.Material.Neon, 0.52)
 		makeBall(model, "Eclipse", 1.5, Color3.fromRGB(24, 14, 38), CFrame.identity, Enum.Material.SmoothPlastic)
+		makeRing(model, CFrame.Angles(math.rad(76), 0, math.rad(12)), 1.12, 22, Vector3.new(0.08, 0.08, 0.32), aura, "CoronaRing")
 		makeRing(model, CFrame.new(0, 0.25, 0) * CFrame.Angles(math.rad(10), 0, 0), 1.15, 16, Vector3.new(0.14, 0.14, 0.4), sec, "CrownBand")
 		for i = 1, 8 do
 			local a = (i / 8) * math.pi * 2
 			makePart(model, "WedgePart", "Spike", Vector3.new(0.24, 0.72, 0.4), sec, CFrame.new(math.cos(a) * 1.15, 0.58, math.sin(a) * 1.15) * CFrame.Angles(0, -a + math.pi / 2, 0))
 		end
+		makeGoldFilament(model, CFrame.Angles(math.rad(-20), math.rad(16), math.rad(-14)), 1.55, 24, 0.045, CELESTIAL_GOLD, "GoldOrbit")
+		addOrbitalStarTriad(model, Vector3.zero, 1.62, 0.28, CELESTIAL_STAR_GOLD, sec, aura:Lerp(CELESTIAL_STAR_GOLD, 0.4))
 	elseif id == "AstralSovereign" then
 		for i = 0, 4 do
 			local a = i * math.pi * 2 / 5
@@ -502,19 +730,21 @@ local function buildFallback3DModel(star: ResolvedStar, mutationId: string?): Mo
 		makeRing(model, CFrame.Angles(math.rad(-58), math.rad(38), 0), 2.2, 20, Vector3.new(0.09, 0.09, 0.38), aura, "Orbit")
 	elseif id == "NebulaVeil" then
 		makeBall(model, "Orb", 1.1, aura, CFrame.identity)
-		makeBall(model, "VeilGlass", Vector3.new(2.25, 1.65, 2.25), sec, CFrame.Angles(0.3, 0.2, 0.18), Enum.Material.Glass, 0.55)
-		makeRing(model, CFrame.Angles(math.rad(30), 0, math.rad(-14)), 1.9, 20, Vector3.new(0.09, 0.08, 0.4), sec, "NebulaRing")
+		makeRing(model, CFrame.Angles(math.rad(30), 0, math.rad(-14)), 1.85, 22, Vector3.new(0.08, 0.08, 0.36), sec, "NebulaRing")
+		makeGoldFilament(model, CFrame.Angles(math.rad(-32), math.rad(24), math.rad(16)), 1.62, 26, 0.045, CELESTIAL_GOLD, "GoldOrbit")
+		makeGoldFilament(model, CFrame.Angles(math.rad(54), math.rad(-18), math.rad(8)), 1.92, 26, 0.038, CELESTIAL_GOLD, "GoldOrbitOuter")
+		addOrbitalStarTriad(model, Vector3.zero, 1.88, 0.32, CELESTIAL_STAR_GOLD, sec, aura:Lerp(CELESTIAL_STAR_GOLD, 0.45))
 	else
-		-- DawnSpark and any future star id: solar orb + crossed orbital rings + 4 diamond rays
+		-- DawnSpark and any future star id: solar orb + golden orbital filament + 3D orbital stars + 4 diamond rays
 		local warm = aura:Lerp(Color3.fromRGB(255, 186, 98), 0.35)
 		makeBall(model, "CoreOrb", 1.02, warm, CFrame.identity)
-		makeBall(model, "CoreShell", 1.28, sec, CFrame.identity, Enum.Material.Glass, 0.55)
 		for i = 0, 3 do
 			local a = i * math.pi / 2 + math.pi / 4
-			makeGem(model, CFrame.Angles(0, a, 0) * CFrame.new(0, 0, 1.42) * CFrame.Angles(math.rad(90), 0, 0), 0.34, 0.72, sec, warm)
+			makeGem(model, CFrame.Angles(0, a, 0) * CFrame.new(0, 0, 1.38) * CFrame.Angles(math.rad(90), 0, 0), 0.34, 0.72, sec, warm)
 		end
-		makeRing(model, CFrame.Angles(math.rad(32), math.rad(16), 0), 1.65, 18, Vector3.new(0.08, 0.08, 0.34), warm, "OrbitRing")
-		makeRing(model, CFrame.Angles(math.rad(-36), math.rad(-28), math.rad(16)), 1.82, 18, Vector3.new(0.07, 0.07, 0.34), aura, "OrbitRing")
+		makeGoldFilament(model, CFrame.Angles(math.rad(32), math.rad(16), 0), 1.62, 26, 0.045, CELESTIAL_GOLD, "GoldOrbitRing")
+		makeRing(model, CFrame.Angles(math.rad(-36), math.rad(-28), math.rad(16)), 1.8, 20, Vector3.new(0.06, 0.06, 0.32), aura, "OrbitRing")
+		addOrbitalStarTriad(model, Vector3.zero, 1.72, 0.3, CELESTIAL_STAR_GOLD, warm, sec:Lerp(CELESTIAL_STAR_GOLD, 0.45))
 	end
 
 	applyFallbackMutation(model, mutationId)
@@ -522,14 +752,23 @@ local function buildFallback3DModel(star: ResolvedStar, mutationId: string?): Mo
 end
 
 -- ============================================================================
--- Material & Silhouette Processing (clone-only)
+-- Material, Esprit Celeste & Silhouette Processing (clone-only)
 -- ============================================================================
 
-local function processModelForViewport(model: Model, silhouette: boolean)
+local function processModelForViewport(
+	model: Model,
+	star: ResolvedStar,
+	rarityColor: Color3,
+	silhouette: boolean,
+	isImportedCompanion: boolean
+)
+	stripUnsupportedAndBubbles(model)
+
+	local _, bbSize = model:GetBoundingBox()
+	local modelMaxExtent = if isValidSize(bbSize) then math.max(bbSize.X, bbSize.Y, bbSize.Z) else 0
+
 	for _, desc in model:GetDescendants() do
-		if desc:IsA("BaseScript") then
-			desc:Destroy()
-		elseif desc:IsA("BasePart") then
+		if desc:IsA("BasePart") then
 			sanitizePart(desc)
 			if desc.Transparency >= 0.99 then
 				continue
@@ -555,7 +794,20 @@ local function processModelForViewport(model: Model, silhouette: boolean)
 					desc.Transparency = 0
 				end
 			else
-				if desc.Material == Enum.Material.Neon then
+				if desc:GetAttribute(CELESTIAL_ORNAMENT_ATTR) == true then
+					continue
+				end
+
+				if
+					isImportedCompanion
+					and (desc.Material == Enum.Material.SmoothPlastic or desc.Material == Enum.Material.Plastic)
+					and desc.Transparency < 0.15
+					and not isDarkEyePart(desc, modelMaxExtent)
+				then
+					desc.Material = Enum.Material.Glass
+					desc.Transparency = CELESTIAL_GLASS_TRANSPARENCY
+					desc.Reflectance = CELESTIAL_GLASS_REFLECTANCE
+				elseif desc.Material == Enum.Material.Neon then
 					local h, s, v = desc.Color:ToHSV()
 					if s < 0.48 then
 						desc.Material = Enum.Material.SmoothPlastic
@@ -565,13 +817,17 @@ local function processModelForViewport(model: Model, silhouette: boolean)
 			end
 		end
 	end
+
+	if isImportedCompanion and not silhouette then
+		addCelestialCompanionOrnaments(model, star, rarityColor)
+	end
 end
 
 -- ============================================================================
 -- Model Construction & Framing
 -- ============================================================================
 
-local function acquireModel(star: ResolvedStar, mutationId: string?): (Model, boolean)
+local function acquireModel(star: ResolvedStar, mutationId: string?): (Model, boolean, boolean)
 	-- Priority 1: Per-star imported companion model in ReplicatedStorage.AstreiaAssets
 	local imported = tryCloneImportedCompanion(star.Id)
 	if imported then
@@ -583,7 +839,7 @@ local function acquireModel(star: ResolvedStar, mutationId: string?): (Model, bo
 				applyFallbackMutation(imported, mutationId)
 			end
 		end
-		return imported, false
+		return imported, false, true
 	end
 
 	-- Priority 2: Procedural AssetModels.BuildStar
@@ -594,12 +850,12 @@ local function acquireModel(star: ResolvedStar, mutationId: string?): (Model, bo
 			mutationId = mutationId,
 		})
 		if ok and built and typeof(built) == "Instance" and built:IsA("Model") then
-			return built, false
+			return built, false, isImportedCompanionModel(built)
 		end
 	end
 
 	-- Priority 3: Immediate stylized 3D procedural fallback (never 2D)
-	return buildFallback3DModel(star, mutationId), true
+	return buildFallback3DModel(star, mutationId), true, false
 end
 
 local function frameModelInViewport(
@@ -765,7 +1021,7 @@ function StarViewport.create(
 	viewport.Size = viewportSize
 	viewport.ZIndex = z
 	viewport.Ambient = if silhouette then AMBIENT_SILHOUETTE else AMBIENT_NORMAL
-	viewport.LightColor = if silhouette then LIGHT_SILHOUETTE else rarityColor:Lerp(LIGHT_WARM_TARGET, 0.55)
+	viewport.LightColor = if silhouette then LIGHT_SILHOUETTE else rarityColor:Lerp(LIGHT_WARM_TARGET, LIGHT_WARM_LERP)
 	viewport.LightDirection = LIGHT_DIRECTION
 	viewport:SetAttribute("StarId", star.Id)
 	if silhouette then
@@ -866,8 +1122,8 @@ function StarViewport.create(
 	camera.Parent = viewport
 	viewport.CurrentCamera = camera
 
-	local model, usedFallback = acquireModel(star, mutationId)
-	processModelForViewport(model, silhouette)
+	local model, usedFallback, isImported = acquireModel(star, mutationId)
+	processModelForViewport(model, star, rarityColor, silhouette, isImported)
 	local centerOffset, radius = frameModelInViewport(model, worldModel, camera, cameraFov, scale)
 
 	phaseCounter += 1.37
@@ -928,7 +1184,7 @@ function StarViewport.create(
 				return
 			end
 
-			processModelForViewport(upgraded, silhouette)
+			processModelForViewport(upgraded, star, rarityColor, silhouette, isImportedCompanionModel(upgraded))
 			local oldModel = entry.model
 			local newOffset, newRadius = frameModelInViewport(upgraded, worldModel, camera, entry.cameraFov, entry.scale)
 			entry.model = upgraded

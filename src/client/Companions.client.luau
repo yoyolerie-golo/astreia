@@ -49,6 +49,10 @@ local AssetModels = WorldAssets.get()
 
 local DEFAULT_MAIN = Color3.fromRGB(150, 240, 230)
 local DEFAULT_ACCENT = Color3.fromRGB(255, 220, 160)
+local TEX_SPARKLE = "rbxassetid://117030931093084"
+local FAR_DETAIL_DISTANCE = 95
+local FAR_DETAIL_DISTANCE_SQ = FAR_DETAIL_DISTANCE * FAR_DETAIL_DISTANCE
+local FAR_UPDATE_INTERVAL = 0.1
 
 local folder = Instance.new("Folder")
 folder.Name = "AstreiaCompanions"
@@ -59,6 +63,7 @@ type Entry = {
 	star: Model?, -- orbiting companion star
 	starId: string?,
 	phase: number,
+	lastFarUpdate: number,
 }
 local entries: { [Player]: Entry } = {}
 local companionOverride: { [Player]: string? } = {}
@@ -117,13 +122,23 @@ local function buildStar(starId: string): Model?
 		local ok, model = pcall(AssetModels.BuildStar, starId, { anchored = true, scale = 0.4 })
 		if ok and typeof(model) == "Instance" and model:IsA("Model") then
 			model.Name = "CompanionStar_" .. starId
+			-- Keep companion star light cozy and moderate; ensure no soap-bubble parts remain.
+			for _, desc in model:GetDescendants() do
+				if desc:IsA("PointLight") then
+					desc.Brightness = math.min(desc.Brightness, 0.65)
+					desc.Range = math.min(desc.Range, 5)
+					desc.Shadows = false
+				elseif desc:IsA("BasePart") and desc.Material == Enum.Material.ForceField then
+					desc:Destroy()
+				end
+			end
 			model.Parent = folder
 			return model
 		elseif ok and typeof(model) == "Instance" then
 			destroyInstanceSafe(model)
 		end
 	end
-	-- Fallback: a small glowing orb with sparkles
+	-- Fallback: a small glowing orb with fine stardust sparkles (no soap bubble)
 	local model = Instance.new("Model")
 	model.Name = "CompanionStar_" .. starId
 	local orb = Instance.new("Part")
@@ -131,25 +146,29 @@ local function buildStar(starId: string): Model?
 	orb.Shape = Enum.PartType.Ball
 	orb.Material = Enum.Material.Neon
 	orb.Color = star.AuraColor
-	orb.Size = Vector3.one * 0.6
+	orb.Size = Vector3.one * 0.52
 	orb.Anchored = true
 	orb.CanCollide = false
 	orb.CanQuery = false
 	orb.CanTouch = false
 	orb.CastShadow = false
+	orb.Massless = true
 	orb.Parent = model
 	local light = Instance.new("PointLight")
 	light.Color = star.AuraColor
-	light.Range = 8
-	light.Brightness = 1.2
+	light.Range = 5
+	light.Brightness = 0.65
+	light.Shadows = false
 	light.Parent = orb
 	local sparkles = Instance.new("ParticleEmitter")
+	sparkles.Texture = TEX_SPARKLE
 	sparkles.Color = ColorSequence.new(star.SecondaryColor)
 	sparkles.LightEmission = 1
-	sparkles.Size = NumberSequence.new(0.15, 0)
-	sparkles.Rate = 8
+	sparkles.LightInfluence = 0
+	sparkles.Size = NumberSequence.new(0.14, 0)
+	sparkles.Rate = 6
 	sparkles.Lifetime = NumberRange.new(0.6, 1)
-	sparkles.Speed = NumberRange.new(0.3, 0.8)
+	sparkles.Speed = NumberRange.new(0.25, 0.65)
 	sparkles.SpreadAngle = Vector2.new(180, 180)
 	sparkles.Parent = orb
 	model.PrimaryPart = orb
@@ -244,6 +263,7 @@ local function spawnFor(player: Player)
 		star = if equippedStarId then buildStar(equippedStarId) else nil,
 		starId = equippedStarId,
 		phase = math.random() * math.pi * 2,
+		lastFarUpdate = 0,
 	}
 	entries[player] = entry
 end
@@ -328,11 +348,30 @@ table.insert(globalConnections, RunService.RenderStepped:Connect(function(dt)
 	local t = os.clock()
 	local calm = Settings.reducedMotion()
 	local clock = if calm then t * 0.4 else t
+	local camera = Workspace.CurrentCamera
+	local camPos: Vector3? = if camera then camera.CFrame.Position else nil
+	local localPlayer = Players.LocalPlayer
+
 	for player, entry in entries do
 		local character = player.Character
 		local rootInst = if character then character:FindFirstChild("HumanoidRootPart") else nil
 		if rootInst and rootInst:IsA("BasePart") then
 			local rootCFrame = rootInst.CFrame
+			local isFar = false
+			if player ~= localPlayer and camPos then
+				local diff = rootCFrame.Position - camPos
+				isFar = (diff.X * diff.X + diff.Y * diff.Y + diff.Z * diff.Z) > FAR_DETAIL_DISTANCE_SQ
+			end
+
+			local effectiveDt = dt
+			if isFar then
+				if (t - entry.lastFarUpdate) < FAR_UPDATE_INTERVAL then
+					continue
+				end
+				effectiveDt = math.min(t - entry.lastFarUpdate, 0.25)
+				entry.lastFarUpdate = t
+			end
+
 			local spiritCenter: Vector3? = nil
 			local spirit = entry.spirit
 			if spirit then
@@ -341,7 +380,7 @@ table.insert(globalConnections, RunService.RenderStepped:Connect(function(dt)
 					destroySpiritSafe(spirit)
 					entry.spirit = nil
 				else
-					local okUpdate = pcall(spirit.Update, rootCFrame, dt, clock)
+					local okUpdate = pcall(spirit.Update, rootCFrame, effectiveDt, clock, isFar)
 					if okUpdate then
 						local okPivot, pivotCf = pcall(function(): CFrame
 							return (spiritModel :: Model):GetPivot()
@@ -365,8 +404,9 @@ table.insert(globalConnections, RunService.RenderStepped:Connect(function(dt)
 					local center = spiritCenter or (rootCFrame * CFrame.new(1.6, 1.8, 0.4)).Position
 					local speed = if calm then 0.8 else 1.8
 					local angle = clock * speed + entry.phase
-					local radius = if spiritCenter then 2.1 else 1.2
-					local pos = center + Vector3.new(math.cos(angle) * radius, math.sin(clock * 2.3) * 0.35, math.sin(angle) * radius)
+					local radius = if spiritCenter then 2.45 else 1.2
+					local yLift = if spiritCenter then 0.35 else 0
+					local pos = center + Vector3.new(math.cos(angle) * radius, yLift + math.sin(clock * 2.1) * 0.35, math.sin(angle) * radius)
 					pcall(star.PivotTo, star, CFrame.new(pos) * CFrame.Angles(0, clock * 1.5, 0))
 				end
 			end

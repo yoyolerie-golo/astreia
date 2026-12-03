@@ -72,6 +72,10 @@ local SoundIds = {
 		GachaCardFlip = "rbxassetid://9119703087", -- PSE "Swish Paddle Swish Soft Various Versions 10"
 		GachaRare = "rbxassetid://9125644661", -- PSE "Magic Twirling Small High Pitch Spinning Chime", 2.5 s (Epic+)
 		GachaLegendary = "rbxassetid://9039420865", -- APM "Something Magical (sting)" (Legendary / Mythic)
+		-- Cinematic reveal (V4). TODO PROD: replace with dedicated assets.
+		GachaCardWhoosh = "rbxassetid://9119704412", -- TODO PROD airy whoosh as face-down cards fly in (placeholder: PSE swish)
+		GachaFlipImpact = "rbxassetid://9126071452", -- TODO PROD magic "boom" / celestial bells on the flip flash (placeholder: bell tone burst)
+		GachaEpicChord = "rbxassetid://9125644323", -- TODO PROD long shimmering chord for Epic+ (placeholder: spinning chime)
 	},
 }
 
