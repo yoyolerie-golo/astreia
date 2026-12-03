@@ -79,4 +79,7 @@ return {
 	MidnightMantleWingCloth = "rbxassetid://86491147129638",
 	GreatCometWakeIcePaint = "rbxassetid://72526930587978",
 	GreatCometWakeFlowPaint = "rbxassetid://129185404127037",
+	-- Lumi, the companion (assets/textures/lumi): light maps of the jelly body and the night-sky ears.
+	LumiBodyPaint = "rbxassetid://79243316001195",
+	LumiEarPaint = "rbxassetid://84604588275125",
 }

@@ -1,0 +1,31 @@
+--!strict
+-- MeshIds of the uploaded assets/models/lumi FBXs (assets/models/lumi/ids.json), drawn as MeshParts by LumiSpirit.
+-- The two paints are also keys of AuraTextures (client) so scripts/aura-paints.luau makes their templates.
+return {
+	Meshes = {
+		LumiBody = "rbxassetid://138359805201957",
+		LumiBodyInlay = "rbxassetid://110410223905506",
+		LumiHeart = "rbxassetid://116861499030192",
+		LumiEyes = "rbxassetid://136517355018516",
+		LumiEyeShade = "rbxassetid://120191151495718",
+		LumiEyeShine = "rbxassetid://94492994945163",
+		LumiCheeks = "rbxassetid://121020909537166",
+		LumiEar = "rbxassetid://100788406423726",
+		LumiEarInlay = "rbxassetid://86718548937697",
+		LumiArm = "rbxassetid://118155725225480",
+		LumiJewels = "rbxassetid://109031848636985",
+		LumiEarRing = "rbxassetid://120623278355651",
+		LumiOrbit = "rbxassetid://70783025452427",
+		LumiStarFour = "rbxassetid://128025848410068",
+		LumiStarFive = "rbxassetid://96180282618775",
+	} :: { [string]: string },
+	Paints = {
+		LumiBodyPaint = "rbxassetid://79243316001195",
+		LumiEarPaint = "rbxassetid://84604588275125",
+	},
+	-- Particle sprites already uploaded for the auras (AuraTextures.StarPoint and .Sparkle).
+	Specks = {
+		Dust = "rbxassetid://106874164796409",
+		Glint = "rbxassetid://117030931093084",
+	},
+}

@@ -47,6 +47,22 @@ local UIBus = require(UIBusModule)
 
 local AssetModels = WorldAssets.get()
 
+-- Effect budget shared with the auras (AstreiaAuraQuality forces a tier); the sculpted Lumi follows it.
+local AuraKitModule = Modules:FindFirstChild("AuraKit")
+local auraKitOk, AuraKit = false, nil :: any
+if AuraKitModule and AuraKitModule:IsA("ModuleScript") then
+	auraKitOk, AuraKit = pcall(require, AuraKitModule)
+end
+local function effectQuality(): string
+	if auraKitOk and type(AuraKit) == "table" and type(AuraKit.quality) == "function" then
+		local ok, quality = pcall(AuraKit.quality)
+		if ok and type(quality) == "string" then
+			return quality
+		end
+	end
+	return "high"
+end
+
 local DEFAULT_MAIN = Color3.fromRGB(150, 240, 230)
 local DEFAULT_ACCENT = Color3.fromRGB(255, 220, 160)
 
@@ -59,6 +75,8 @@ type Entry = {
 	star: Model?, -- orbiting companion star
 	starId: string?,
 	phase: number,
+	quality: string?, -- last tier given to `spirit`
+	qualitySpirit: any?,
 }
 local entries: { [Player]: Entry } = {}
 local companionOverride: { [Player]: string? } = {}
@@ -328,6 +346,7 @@ table.insert(globalConnections, RunService.RenderStepped:Connect(function(dt)
 	local t = os.clock()
 	local calm = Settings.reducedMotion()
 	local clock = if calm then t * 0.4 else t
+	local quality = effectQuality()
 	for player, entry in entries do
 		local character = player.Character
 		local rootInst = if character then character:FindFirstChild("HumanoidRootPart") else nil
@@ -341,6 +360,10 @@ table.insert(globalConnections, RunService.RenderStepped:Connect(function(dt)
 					destroySpiritSafe(spirit)
 					entry.spirit = nil
 				else
+					if type(spirit.SetQuality) == "function" and (entry.quality ~= quality or entry.qualitySpirit ~= spirit) then
+						entry.quality, entry.qualitySpirit = quality, spirit
+						pcall(spirit.SetQuality, quality)
+					end
 					local okUpdate = pcall(spirit.Update, rootCFrame, dt, clock)
 					if okUpdate then
 						local okPivot, pivotCf = pcall(function(): CFrame
