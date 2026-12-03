@@ -135,36 +135,41 @@ local DEFAULT_MAIN = Color3.fromRGB(150, 240, 230)
 local DEFAULT_ACCENT = Color3.fromRGB(255, 220, 160)
 -- Warm ivory: on the pale chest a cold white line disappears, a warm one reads.
 local IVORY = Color3.fromRGB(255, 231, 183)
-local INLAY_IVORY = Color3.fromRGB(252, 216, 167)
+local INLAY_IVORY = Color3.fromRGB(226, 190, 150)
+local PALE_INLAY_IVORY = Color3.fromRGB(170, 141, 108)
 local SKIN = Color3.fromRGB(86, 145, 137)
+local PAW = Color3.fromRGB(155, 206, 194)
+local PALE_PAW = Color3.fromRGB(166, 217, 201)
 local WHITE = Color3.new(1, 1, 1)
 local BODY_PAINT_TINT = Color3.fromRGB(220, 243, 224)
 local BODY_EMISSIVE_TINT = Color3.fromRGB(158, 239, 209)
+local PALE_BODY_TINT = Color3.fromRGB(206, 238, 212)
+local PALE_BODY_EMISSIVE = Color3.fromRGB(151, 226, 194)
 local EAR_EMISSIVE_TINT = Color3.fromRGB(110, 184, 158)
 local CORE_OUTER = Color3.fromRGB(227, 247, 232)
 -- A soft round blob built into the client (no upload).
-local INNER_GLOW = "rbxasset://textures/particles/smoke_main.dds"
+local AURA_GLOW = "rbxasset://textures/particles/explosion01_implosion_main.dds"
 local EAR_SKY = Color3.fromRGB(83, 164, 159)
 local EAR_RIM = Color3.fromRGB(145, 197, 174)
 local RIM = Color3.fromRGB(154, 207, 194)
 local ROSE = Color3.fromRGB(228, 131, 151)
-local EYE_SHADE = Color3.fromRGB(75, 141, 124)
+local EYE_SHADE = Color3.fromRGB(106, 170, 155)
 
 -- The colour maps carry the shading and glitter. Use only a soft emissive lift at night,
 -- not a second body shell or a bright ear core that would flatten the painted gradients.
 local LOOK = {
 	bodyTransparency = 0,
 	bodyGlow = 0.50,
-	armGlow = 1.1,
-	innerGlowTransparency = 0.76,
+	paleBodyGlow = 0.31,
+	armGlow = 0.81,
 	inlayScale = 1.02,
 	inlayTransparency = 0,
-	jewelScale = 1.055,
-	rimTransparency = 0.55,
-	eyeTransparency = 0.51,
+	jewelScale = 1.069,
+	rimTransparency = 0.51,
+	eyeTransparency = 0.43,
 	earTransparency = 0,
 	earGlow = 0.75,
-	armTransparency = 0.09,
+	armTransparency = 0.015,
 	ringTransparency = 0.28,
 	lightBrightness = 0.42,
 	lightRange = 8,
@@ -193,10 +198,10 @@ local function paletteFor(main: Color3, accent: Color3): Palette
 		turquoise = Color3.fromHSV(h, 0.50, 0.72),
 		-- Neon pushes gold toward lemon. Reserve the brighter gold for the small stars.
 		gold = Color3.fromHSV((ah - 0.025) % 1, 0.80, 0.73),
-		jewel = Color3.fromHSV((ah - 0.018) % 1, 0.78, 0.69),
+		jewel = Color3.fromHSV((ah - 0.043) % 1, 0.73, 0.70),
 		star = Color3.fromHSV((ah - 0.03) % 1, 0.63, 0.95),
 		ivory = IVORY:Lerp(accent, 0.15),
-		eyes = main:Lerp(Color3.fromRGB(128, 201, 168), 0.85),
+		eyes = main:Lerp(Color3.fromRGB(137, 216, 191), 0.94),
 	}
 end
 
@@ -216,7 +221,7 @@ local LOAD_TIMEOUT = 25
 
 local function paintTemplate(id: string): SurfaceAppearance?
 	local folder = ReplicatedStorage:FindFirstChild("AstreiaAuraPaints")
-	if not folder then
+	if id == "" or not folder then
 		return nil
 	end
 	for _, child in folder:GetChildren() do
@@ -400,13 +405,22 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 	local cleanInlay = templates.LumiBodyInlay2 ~= nil
 	local inlayKey = if cleanInlay then "LumiBodyInlay2" else "LumiBodyInlay"
 	local inlay = piece("BodyInlay", inlayKey, at(Vector3.zero), Vector3.one * LOOK.inlayScale, if cleanInlay then FACE else nil)
-	local jewels = piece("Jewels", "LumiJewels", at(Vector3.zero), Vector3.one * LOOK.jewelScale)
+	-- Reverse the tiara about its mesh center to put the crescent on the viewer's left.
+	-- Seat the reversed band close to the forehead without carrying its old depth curve forward.
+	local jewelSize = V(0.93, 1, 0.34) * LOOK.jewelScale
+	local blenderJewelScale = V(jewelSize.X, jewelSize.Z, jewelSize.Y)
+	local jewelOffset = V(0.05, 0.002, -0.04) + CENTRE.LumiJewels * (Vector3.one * LOOK.jewelScale - blenderJewelScale)
+	local jewels = piece("Jewels", "LumiJewels", at(jewelOffset), jewelSize, FACE)
 	local cheeks = piece("Cheeks", "LumiCheeks", at(Vector3.zero), Vector3.one * 1.045)
-	local eyes = piece("Eyes", "LumiEyes", at(EYES_AT))
-	-- Scale only the depth so the teal crescents and catchlights clear the bright domes
-	-- without moving outwards across the face. Both still squish with the original blink.
-	local eyeShade = piece("EyeShade", "LumiEyeShade", at(Vector3.zero), Vector3.new(1, 1, 1.10))
-	local eyeShine = piece("EyeShine", "LumiEyeShine", at(Vector3.zero), Vector3.new(1, 1, 1.085))
+	local eyes = piece("Eyes", "LumiEyes", at(EYES_AT), Vector3.new(1, 1.10, 1))
+	-- Keep the shade below the eye center. Flatten it about its own center, deliberately
+	-- preserving the mesh's front-facing orientation and the normal blink transform.
+	local shadeHeight = 0.63
+	local shadeOffset = CENTRE.LumiEyeShade.Z * (1 - shadeHeight) - 0.011
+	local eyeShade = piece("EyeShade", "LumiEyeShade", at(V(0, 0.024, shadeOffset)), V(1, shadeHeight, 1.10))
+	local shineScale = V(0.97, 0.84, 1.085 * 0.97)
+	local shineOffset = CENTRE.LumiEyeShine * V(0.03, 1.085 * 0.03, 0.16)
+	local eyeShine = piece("EyeShine", "LumiEyeShine", at(shineOffset), shineScale)
 	local heart = piece("Heart", "LumiHeart", at(HEART_AT), Vector3.one * 0.45)
 	local onBody = { body, inlay, jewels, cheeks }
 	local eyePieces = { eyes, eyeShade, eyeShine }
@@ -434,11 +448,13 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 	local earRing = piece("EarRing", "LumiEarRing", ears[2].hinge * earRingFromEar, EAR_RING_SCALE)
 	local arms: { Limb } = {}
 	for i = 1, 2 do
-		local hinge = if i == 1 then at(ARM_AT[1]) else at(ARM_AT[2]) * ARM_MIRROR
-		local arm = piece(if i == 1 then "ArmRight" else "ArmLeft", "LumiArm", hinge)
-		-- Lit from inside like the body, so they read as round paws rather than flat wings.
-		local armCore = piece(if i == 1 then "ArmCoreRight" else "ArmCoreLeft", "LumiArm", hinge, Vector3.one * 0.62)
-		table.insert(arms, { pieces = { arm, armCore }, hinge = hinge, side = if i == 1 then 1 else -1 })
+		local side = if i == 1 then 1 else -1
+		local hinge = at(ARM_AT[i] + V(-0.06 * side, -0.015, -0.025))
+		if i == 2 then
+			hinge *= ARM_MIRROR
+		end
+		local arm = piece(if i == 1 then "ArmRight" else "ArmLeft", "LumiArm", hinge, V(0.86, 0.88, 1.06))
+		table.insert(arms, { pieces = { arm }, hinge = hinge, side = side })
 	end
 
 	-- Two thin orbit rings, each carrying two stars.
@@ -475,15 +491,15 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 	end
 
 	-- Materials.
-	local function skin(p: Piece, map: string, transparency: number)
+	local function skin(p: Piece, map: string, transparency: number, fallback: string?)
 		p.part.Material = Enum.Material.SmoothPlastic
 		p.part.Transparency = transparency
-		local template = paintTemplate(map)
+		local template = paintTemplate(map) or (if fallback then paintTemplate(fallback) else nil)
 		if template then
 			template:Clone().Parent = p.part
 		end
 	end
-	skin(body, LumiMeshes.Paints.LumiBodyColor, LOOK.bodyTransparency)
+	skin(body, LumiMeshes.Paints.LumiBodyColor2, LOOK.bodyTransparency, LumiMeshes.Paints.LumiBodyColor)
 	inlay.part.Transparency = LOOK.inlayTransparency
 	for _, ear in ears do
 		skin(ear.pieces[1], LumiMeshes.Paints.LumiEarColor, LOOK.earTransparency)
@@ -492,13 +508,9 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 	for _, arm in arms do
 		-- The old emissive map gives them specks. Their UVs don't fit the painted body.
 		skin(arm.pieces[1], LumiMeshes.Paints.LumiBodyPaint, LOOK.armTransparency)
-		arm.pieces[2].part.Transparency = 0.72
 	end
 	local glowing = { inlay, jewels, cheeks, eyeShine, heart, earRing }
 	for _, limb in ears do
-		table.insert(glowing, limb.pieces[2])
-	end
-	for _, limb in arms do
 		table.insert(glowing, limb.pieces[2])
 	end
 	for _, p in glowing do
@@ -532,25 +544,26 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 		rim.Enabled = on
 	end
 	cheeks.part.Color = ROSE
-	eyeShine.part.Color = Color3.fromRGB(255, 250, 231)
+	eyeShine.part.Color = Color3.fromRGB(255, 255, 247)
 
-	-- Gold dust at the feet and slow twinkling specks around the whole figure: about 25 + 15 alive.
+	-- More, smaller gold points rising from the feet, not gold fog over the body.
 	local dust: ParticleEmitter = plain("ParticleEmitter", {
 		Name = "GoldDust",
 		Texture = LumiMeshes.Specks.Dust,
 		LightEmission = 1,
 		LightInfluence = 0,
-		Lifetime = NumberRange.new(1.6, 2.6),
-		Rate = 12,
-		Speed = NumberRange.new(0.05, 0.3),
-		SpreadAngle = Vector2.new(180, 180),
-		Acceleration = Vector3.new(0, -0.3, 0),
+		Lifetime = NumberRange.new(1.5, 2.15),
+		Rate = 0,
+		Speed = NumberRange.new(0.16, 0.54),
+		EmissionDirection = Enum.NormalId.Top,
+		SpreadAngle = Vector2.new(46, 46),
+		Acceleration = Vector3.new(0, 0.19, 0),
 		Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.068, 0.025),
-			NumberSequenceKeypoint.new(0.6, 0.05, 0.02),
+			NumberSequenceKeypoint.new(0, 0.095, 0.025),
+			NumberSequenceKeypoint.new(0.6, 0.073, 0.021),
 			NumberSequenceKeypoint.new(1, 0),
 		}),
-		Brightness = 2.6,
+		Brightness = 2.55,
 		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.05), NumberSequenceKeypoint.new(0.7, 0.35), NumberSequenceKeypoint.new(1, 1) }),
 		Shape = Enum.ParticleEmitterShape.Box,
 		ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
@@ -604,48 +617,44 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 		Texture = LumiMeshes.Specks.Cloud,
 		LightEmission = 1,
 		LightInfluence = 0,
-		Lifetime = NumberRange.new(4, 5),
+		Lifetime = NumberRange.new(3.0, 3.8),
 		Speed = NumberRange.new(0, 0.05),
 		Rotation = NumberRange.new(0, 360),
 		RotSpeed = NumberRange.new(-8, 8),
-		Size = NumberSequence.new(1.9),
-		Brightness = 0.78,
-		-- Drawn behind the body: in front, its haze washed out the belly and its constellation.
-		ZOffset = -3,
+		Size = NumberSequence.new(2.6),
+		Brightness = 0.70,
+		ZOffset = -0.55,
 		Transparency = NumberSequence.new({
 			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(0.35, 0.62),
-			NumberSequenceKeypoint.new(0.65, 0.62),
+			NumberSequenceKeypoint.new(0.30, 0.51),
+			NumberSequenceKeypoint.new(0.67, 0.51),
 			NumberSequenceKeypoint.new(1, 1),
 		}),
 		Parent = feet,
 	})
-	-- The light inside: soft camera-facing glows in the chest and head (a Neon copy of the body read as a flat
-	-- white cut-out from behind). Two overlap at a time, fading in and out, so the glow breathes gently.
-	local function innerGlow(name: string, at: Vector3, size: number): ParticleEmitter
-		local attachment = plain("Attachment", { Name = name, Position = FACE * toMesh(at), Parent = core })
-		return plain("ParticleEmitter", {
-			Name = name,
-			Texture = INNER_GLOW,
-			LightEmission = 1,
-			LightInfluence = 0,
-			LockedToPart = true,
-			Lifetime = NumberRange.new(4, 4),
-			Speed = NumberRange.new(0, 0),
-			Rotation = NumberRange.new(0, 360),
-			Size = NumberSequence.new(size),
-			Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 1),
-				NumberSequenceKeypoint.new(0.35, LOOK.innerGlowTransparency),
-				NumberSequenceKeypoint.new(0.65, LOOK.innerGlowTransparency),
-				NumberSequenceKeypoint.new(1, 1),
-			}),
-			ZOffset = -0.6,
-			Parent = attachment,
-		})
-	end
-	local chestGlow = innerGlow("ChestGlow", V(0, -0.2, -0.45), 2.6)
-	local headGlow = innerGlow("HeadGlow", V(0, -0.3, 0.6), 1.9)
+	-- The soft sprite follows the body, but is drawn behind it from every camera angle.
+	-- The opaque mesh blocks the hot center, leaving just the pale light around the silhouette.
+	local haloAt = plain("Attachment", { Name = "AuraGlow", Position = V(0, 0.48, 0), Parent = core })
+	local auraGlow: ParticleEmitter = plain("ParticleEmitter", {
+		Name = "AuraGlow",
+		Texture = AURA_GLOW,
+		LightEmission = 1,
+		LightInfluence = 0,
+		Brightness = 0.87,
+		LockedToPart = true,
+		Lifetime = NumberRange.new(4),
+		Speed = NumberRange.new(0),
+		Size = NumberSequence.new(5.35),
+		Squash = NumberSequence.new(0.32),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.92),
+			NumberSequenceKeypoint.new(0.25, 0.67),
+			NumberSequenceKeypoint.new(0.75, 0.67),
+			NumberSequenceKeypoint.new(1, 0.92),
+		}),
+		ZOffset = -2.05,
+		Parent = haloAt,
+	})
 	-- Glitter inside the jelly: tiny twinkles born in the body's volume, drawn over its translucent skin.
 	local glitter: ParticleEmitter = plain("ParticleEmitter", {
 		Name = "Glitter",
@@ -698,12 +707,12 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 	-- emitters stay at Rate 0 and Update emits by hand, at the rates of Lumi's own quality tier.
 	type Emission = { emitter: ParticleEmitter, rates: { number }, carry: number }
 	local emissions: { Emission } = {
-		{ emitter = dust, rates = { 12, 7, 4 }, carry = 0 },
+		-- High: at most ~36 rising specks and ~3 cloud sprites at steady state.
+		{ emitter = dust, rates = { 16.5, 10, 5 }, carry = 0 },
 		{ emitter = drift, rates = { 5, 3, 0 }, carry = 0 },
 		{ emitter = glitter, rates = { 7, 4, 0 }, carry = 0 },
-		{ emitter = chestGlow, rates = { 0.5, 0.5, 0.5 }, carry = 1 },
-		{ emitter = headGlow, rates = { 0.5, 0.5, 0.5 }, carry = 1 },
-		{ emitter = cloud, rates = { 0.5, 0.5, 0.3 }, carry = 0 },
+		{ emitter = auraGlow, rates = { 0.5, 0.5, 0.5 }, carry = 1 },
+		{ emitter = cloud, rates = { 0.67, 0.5, 0.30 }, carry = 1 },
 		{ emitter = brow, rates = { 1 / 1.6, 1 / 1.6, 1 / 1.6 }, carry = 1 },
 	}
 	for _, e in emissions do
@@ -753,10 +762,13 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 		-- Keep the baked hues for the default spirit. Equipped star colours only tint the paint lightly.
 		local paintTint = if newMain == DEFAULT_MAIN then WHITE else WHITE:Lerp(newMain, 0.2)
 		local bodyPaint = body.part:FindFirstChildOfClass("SurfaceAppearance")
+		local pale = bodyPaint ~= nil and bodyPaint.Name == "LumiBodyColor2"
 		if bodyPaint then
-			bodyPaint.Color = if newMain == DEFAULT_MAIN then BODY_PAINT_TINT else BODY_PAINT_TINT:Lerp(newMain, 0.16)
-			bodyPaint.EmissiveTint = if newMain == DEFAULT_MAIN then BODY_EMISSIVE_TINT else BODY_EMISSIVE_TINT:Lerp(newMain, 0.12)
-			bodyPaint.EmissiveStrength = LOOK.bodyGlow
+			local baseTint = if pale then PALE_BODY_TINT else BODY_PAINT_TINT
+			local glowTint = if pale then PALE_BODY_EMISSIVE else BODY_EMISSIVE_TINT
+			bodyPaint.Color = if newMain == DEFAULT_MAIN then baseTint else baseTint:Lerp(newMain, 0.12)
+			bodyPaint.EmissiveTint = if newMain == DEFAULT_MAIN then glowTint else glowTint:Lerp(newMain, 0.10)
+			bodyPaint.EmissiveStrength = if pale then LOOK.paleBodyGlow else LOOK.bodyGlow
 		end
 		for _, ear in ears do
 			local part = ear.pieces[1].part
@@ -769,18 +781,23 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 			end
 			ear.pieces[2].part.Color = EAR_RIM
 		end
+		local pawColor = if pale then PALE_PAW else PAW
+		if newMain ~= DEFAULT_MAIN then
+			pawColor = pawColor:Lerp(newMain, 0.12)
+		end
 		for _, arm in arms do
 			local part = arm.pieces[1].part
-			part.Color = pal.skin
-			arm.pieces[2].part.Color = pal.skin:Lerp(pal.core, 0.13)
+			part.Color = pawColor
 			local paint = part:FindFirstChildOfClass("SurfaceAppearance")
 			if paint then
-				paint.Color = pal.skin
-				paint.EmissiveTint = pal.skin
+				paint.Color = pawColor
+				paint.EmissiveTint = pawColor
 				paint.EmissiveStrength = LOOK.armGlow
 			end
 		end
-		inlay.part.Color = INLAY_IVORY:Lerp(newAccent, 0.06)
+		-- One softly contrasted ivory-gold tone for the star, belly and flush rear constellation.
+		local etchedIvory = if pale then PALE_INLAY_IVORY else INLAY_IVORY
+		inlay.part.Color = etchedIvory:Lerp(newAccent, 0.06)
 		eyes.part.Color = pal.eyes
 		jewels.part.Color = pal.jewel
 		earRing.part.Color = pal.jewel
@@ -793,15 +810,14 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 		for _, s in loose do
 			s.piece.part.Color = roleColor(s.role)
 		end
-		dust.Color = ColorSequence.new(pal.star, pal.ivory)
-		cloud.Color = ColorSequence.new(pal.star)
+		dust.Color = ColorSequence.new(Color3.fromRGB(255, 158, 53):Lerp(pal.star, 0.2), pal.ivory)
+		cloud.Color = ColorSequence.new(Color3.fromRGB(245, 157, 58):Lerp(pal.star, 0.18))
 		for _, emitter in earDusts do
 			emitter.Color = ColorSequence.new(Color3.fromRGB(255, 153, 43):Lerp(pal.star, 0.25))
 		end
 		brow.Color = ColorSequence.new(pal.ivory)
 		glitter.Color = ColorSequence.new(pal.ivory, pal.star)
-		chestGlow.Color = ColorSequence.new(pal.core)
-		headGlow.Color = ColorSequence.new(pal.core)
+		auraGlow.Color = ColorSequence.new(Color3.fromRGB(166, 223, 226):Lerp(pal.core, 0.18))
 		drift.Color = ColorSequence.new(pal.ivory, pal.gold)
 		light.Color = pal.skin
 		eyeLight.Color = pal.eyes:Lerp(Color3.new(1, 1, 1), 0.5)
@@ -1046,7 +1062,7 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 			end
 			reaction = { kind = kind, start = os.clock() }
 			if kind == "Happy" then
-				dust:Emit(24)
+				dust:Emit(5)
 				drift:Emit(10)
 			end
 		end,

@@ -27,6 +27,7 @@ return {
 	Paints = {
 		LumiBodyPaint = "rbxassetid://79243316001195",
 		LumiBodyColor = "rbxassetid://83088731504199",
+		LumiBodyColor2 = "rbxassetid://92479678093592",
 		LumiEarColor = "rbxassetid://70590056370285",
 	},
 	-- Particle sprites already uploaded for the auras (AuraTextures.StarPoint, .Sparkle and .LibGalaxy).

@@ -83,5 +83,6 @@ return {
 	LumiBodyPaint = "rbxassetid://79243316001195",
 	LumiEarPaint = "rbxassetid://84604588275125",
 	LumiBodyColor = "rbxassetid://83088731504199",
+	LumiBodyColor2 = "rbxassetid://92479678093592",
 	LumiEarColor = "rbxassetid://70590056370285",
 }
