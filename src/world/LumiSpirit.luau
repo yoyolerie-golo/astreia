@@ -45,6 +45,7 @@ local CENTRE: { [string]: Vector3 } = {
 	LumiBody = V(0, -0.0308, 0.0332),
 	LumiBodyInlay = V(-0.0008, -0.0256, 0.1967),
 	LumiBodyInlay2 = V(-0.0009, -0.1364, 0.2551), -- Blender bbox center; toMesh maps it to Roblox axes
+	LumiBodyInlay3 = V(0.0088, -0.0207, -0.0051),
 	LumiHeart = V(0.0003, 0, 0),
 	LumiEyes = V(0, -0.0508, -0.0289),
 	LumiEyeShade = V(0, -0.8365, 0.4827),
@@ -169,6 +170,8 @@ local LOOK = {
 	paleBodyGlow = 0.31,
 	armGlow = 0.81,
 	inlayScale = 1.033,
+	-- Exported ~1 % proud of the body: at the clean inlay's 1.033 its side lines stood off the silhouette.
+	richInlayScale = 1,
 	inlayTransparency = 0,
 	jewelScale = 1.069,
 	rimTransparency = 0.51,
@@ -220,7 +223,7 @@ local EYE_SET: { [string]: boolean } = {
 	LumiEyes2 = true, LumiEyeRim2 = true, LumiEyeShade3 = true, LumiEyeShine2 = true,
 }
 local OPTIONAL: { [string]: boolean } = {
-	LumiBodyInlay2 = true, LumiOrbitFine = true, LumiEarLeft = true, LumiEarInlayLeft = true,
+	LumiBodyInlay3 = true, LumiBodyInlay2 = true, LumiOrbitFine = true, LumiEarLeft = true, LumiEarInlayLeft = true,
 }
 local state: "idle" | "loading" | "ready" | "failed" = "idle"
 local retryAt = 0
@@ -288,7 +291,7 @@ function LumiSpirit.load(callback: (boolean) -> ())
 						-- An optional piece that fails only falls back to the older one.
 						failed = failed or not (OPTIONAL[key] or EYE_SET[key])
 						-- A new inlay that is not available yet uses the original without noise.
-					if key ~= "LumiBodyInlay2" and not EYE_SET[key] then
+					if key ~= "LumiBodyInlay2" and key ~= "LumiBodyInlay3" and not EYE_SET[key] then
 						warn("[ASTREIA.Lumi] mesh did not load", key, made)
 					end
 					end
@@ -418,9 +421,13 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 	-- The painted front and the new etchings face the camera after a mesh-local half turn.
 	-- Turn around each MeshPart's bbox centre, not the sculpt's origin, so the inlay seats on both sides.
 	local body = piece("Body", "LumiBody", at(Vector3.zero), nil, FACE)
-	local cleanInlay = templates.LumiBodyInlay2 ~= nil
-	local inlayKey = if cleanInlay then "LumiBodyInlay2" else "LumiBodyInlay"
-	local inlay = piece("BodyInlay", inlayKey, at(Vector3.zero), Vector3.one * LOOK.inlayScale, if cleanInlay then FACE else nil)
+	-- Richest inlay first (constellations all around), then the clean one, then the first sculpt.
+	local inlayKey = if templates.LumiBodyInlay3 then "LumiBodyInlay3"
+		elseif templates.LumiBodyInlay2 then "LumiBodyInlay2"
+		else "LumiBodyInlay"
+	local sculptedInlay = inlayKey ~= "LumiBodyInlay"
+	local inlayScale = if inlayKey == "LumiBodyInlay3" then LOOK.richInlayScale else LOOK.inlayScale
+	local inlay = piece("BodyInlay", inlayKey, at(Vector3.zero), Vector3.one * inlayScale, if sculptedInlay then FACE else nil)
 	-- Reverse the tiara about its mesh center to put the crescent on the viewer's left.
 	-- Seat the reversed band close to the forehead without carrying its old depth curve forward.
 	local jewelSize = V(0.93, 1, 0.34) * LOOK.jewelScale

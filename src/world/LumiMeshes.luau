@@ -23,7 +23,8 @@ return {
 		LumiEyeRim2 = "rbxassetid://77602816884370",
 		LumiEyeShade3 = "rbxassetid://126530744112023",
 		LumiEyeShine2 = "rbxassetid://93792187030805",
-		-- Optional (an empty id keeps the older piece): clean inlay, fine orbit wire and true left ears.
+		-- Optional (an empty id keeps the older piece): richer then clean inlays, fine orbit wire and true left ears.
+		LumiBodyInlay3 = "rbxassetid://134189473587079", -- constellations all around the body
 		LumiBodyInlay2 = "rbxassetid://78674592036425",
 		LumiOrbitFine = "rbxassetid://110935113061070",
 		LumiEarLeft = "rbxassetid://87696185504925",

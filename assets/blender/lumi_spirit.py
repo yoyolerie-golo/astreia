@@ -842,6 +842,352 @@ def build_lumi_body_inlay2():
     return make_mesh_object("LumiBodyInlay2", verts, faces, smooth_all=True)
 
 
+def make_crisp_star4_on_surface(
+    surface_fn, normal_fn, u0, v0, size=0.10, v_stretch=1.18, proud=0.017, thickness=0.014, rot=0.0
+):
+    """Compact 16-triangle crisp 4-point star hugging the body surface (exact sharp 4-point silhouette!)."""
+    p0 = surface_fn(u0, v0)
+    n0 = normal_fn(u0, v0)
+    up = Vector((0, 0, 1))
+    tx = up.cross(n0)
+    if tx.length < 1e-5:
+        tx = Vector((1, 0, 0))
+    tx.normalize()
+    ty = n0.cross(tx).normalized()
+    if abs(rot) > 1e-5:
+        cr, sr = cos(rot), sin(rot)
+        tx, ty = (tx * cr - ty * sr).normalized(), (tx * sr + ty * cr).normalized()
+
+    outer_r = size * 0.5
+    inner_r = outer_r * 0.38
+    c = p0 + n0 * proud
+
+    verts = [c + n0 * thickness, c - n0 * 0.004]  # 0: front apex, 1: back apex
+    for k in range(8):
+        ang = k * tau / 8.0
+        r = outer_r if (k % 2 == 0) else inner_r
+        rx = r * sin(ang)
+        ry = r * cos(ang) * (v_stretch if (k % 4 == 0) else 1.0)
+        verts.append(c + tx * rx + ty * ry + n0 * 0.003)
+
+    faces = []
+    for k in range(8):
+        k2 = (k + 1) % 8
+        faces.append((0, 2 + k, 2 + k2))
+        faces.append((2 + k, 1, 2 + k2))
+    return verts, faces
+
+
+def make_crisp_round_star_on_surface(
+    surface_fn, normal_fn, u0, v0, size=0.088, proud=0.017, thickness=0.017
+):
+    """Compact 16-triangle crisp round star-dot hugging the body surface."""
+    p0 = surface_fn(u0, v0)
+    n0 = normal_fn(u0, v0)
+    up = Vector((0, 0, 1))
+    tx = up.cross(n0)
+    if tx.length < 1e-5:
+        tx = Vector((1, 0, 0))
+    tx.normalize()
+    ty = n0.cross(tx).normalized()
+
+    rad = size * 0.5
+    c = p0 + n0 * proud
+    verts = [c + n0 * thickness, c - n0 * 0.004]
+    n_seg = 8
+    for k in range(n_seg):
+        ang = k * tau / n_seg
+        verts.append(c + tx * (rad * cos(ang)) + ty * (rad * sin(ang)) + n0 * 0.003)
+
+    faces = []
+    for k in range(n_seg):
+        k2 = (k + 1) % n_seg
+        faces.append((0, 2 + k, 2 + k2))
+        faces.append((2 + k, 1, 2 + k2))
+    return verts, faces
+
+
+def build_lumi_body_inlay3():
+    """FIX7: Rich, crisp celestial constellation web LumiBodyInlay3 (<3400 tris, ~1% proud, origin (0,0,0)).
+
+    - Keeps exact: large 8-point forehead star (0.3+ clear zone around it), belly crescent + companion star
+      + lower moon cradle + belly constellation, upper-back constellation + crescent, and a 100% clear face zone
+      (eyes + 0.12 around rims, cheeks, mouth).
+    - Adds: left & right chest constellations (6 stars each, between face and arms), long skirt wrap-around
+      constellation (9 stars), left & right flank constellations (5 stars each, clear of arm attachments),
+      lower-back constellation (6 stars), and 26 separate 4-point stars of three sizes (more low on body).
+    - Lines 0.04 studs thick, every node a real 4-point or round star (0.07..0.12 across), open graceful figures.
+    """
+    verts, faces = [], []
+    line_r = 0.020   # exact 0.04 studs diameter!
+    proud = 0.017    # ~1% proud of LumiBody
+
+    # Forbidden-zone verification anchors (3D checks so nothing invades face, forehead clear zone, or arms!)
+    arm_r_pos = Vector((0.9516, -0.1838, 0.0143))
+    arm_l_pos = Vector((-0.9516, -0.1838, 0.0143))
+    fh_pos = body_point(0.0, 0.94)
+    eye_r_pos = body_point(+0.355, 1.30)
+    eye_l_pos = body_point(-0.355, 1.30)
+    cheek_r_pos = body_point(+0.68, 1.51)
+    cheek_l_pos = body_point(-0.68, 1.51)
+    mouth_pos = body_point(0.0, 1.475)
+
+    def check_node_clearance(u, v, label):
+        p = body_point(u, v)
+        if (p - arm_r_pos).length < 0.30 or (p - arm_l_pos).length < 0.30:
+            print(f"[INLAY3 WARN] {label} ({u:.2f},{v:.2f}) close to arm: min={min((p-arm_r_pos).length,(p-arm_l_pos).length):.3f}")
+        if (p - fh_pos).length < 0.56:
+            print(f"[INLAY3 WARN] {label} ({u:.2f},{v:.2f}) close to forehead star: {(p-fh_pos).length:.3f}")
+        if (p - eye_r_pos).length < 0.42 or (p - eye_l_pos).length < 0.42:
+            print(f"[INLAY3 WARN] {label} ({u:.2f},{v:.2f}) close to eye: min={min((p-eye_r_pos).length,(p-eye_l_pos).length):.3f}")
+        if (p - cheek_r_pos).length < 0.22 or (p - cheek_l_pos).length < 0.22:
+            print(f"[INLAY3 WARN] {label} ({u:.2f},{v:.2f}) close to cheek: min={min((p-cheek_r_pos).length,(p-cheek_l_pos).length):.3f}")
+        if (p - mouth_pos).length < 0.22:
+            print(f"[INLAY3 WARN] {label} ({u:.2f},{v:.2f}) close to mouth: {(p-mouth_pos).length:.3f}")
+
+    def add_constellation(chains, nodes_spec, label, check_clear=True):
+        """chains: list of [(u,v), ...]; nodes_spec: list of (u, v, kind '4'|'o', size, rot)."""
+        for ch in chains:
+            vt, ft = make_surface_tube(
+                body_point, body_normal, ch,
+                radius=line_r, proud=proud - 0.001, sides=5, samples_per_seg=2,
+            )
+            append_component(verts, faces, vt, ft)
+        for uu, vv, kind, sz, rot in nodes_spec:
+            if check_clear:
+                check_node_clearance(uu, vv, label)
+            if kind == "4":
+                vs, fs = make_crisp_star4_on_surface(
+                    body_point, body_normal, uu, vv,
+                    size=sz, v_stretch=1.16, proud=proud + 0.002, thickness=0.018, rot=rot,
+                )
+            else:
+                vs, fs = make_crisp_round_star_on_surface(
+                    body_point, body_normal, uu, vv,
+                    size=sz, proud=proud + 0.002, thickness=0.017,
+                )
+            append_component(verts, faces, vs, fs)
+
+    # A. KEPT EXACT: Single large 8-point forehead star (clear zone >= 0.3 studs around it!)
+    v8, f8 = make_eight_point_star_on_surface(
+        body_point, body_normal, 0.0, 0.94,
+        major_v=0.35, major_u=0.2375, minor_r=0.144, proud=0.016, thickness=0.028,
+    )
+    append_component(verts, faces, v8, f8)
+
+    # B. KEPT EXACT: Belly crescent + companion star + lower moon cradle + belly constellation
+    vc, fc = make_crescent_on_surface(
+        body_point, body_normal, 0.24, 1.88,
+        radius=0.148, thickness_max=0.060, arc_span=4.30, rot_angle=2.45,
+        proud=0.017, depth=0.022, segments=22,
+    )
+    append_component(verts, faces, vc, fc)
+    vs, fs = make_crisp_star4_on_surface(body_point, body_normal, 0.30, 1.87, size=0.120, proud=0.018, thickness=0.016)
+    append_component(verts, faces, vs, fs)
+
+    vc2, fc2 = make_crescent_on_surface(
+        body_point, body_normal, 0.06, 2.04,
+        radius=0.41, thickness_max=0.048, arc_span=2.30, rot_angle=-0.62,
+        proud=0.016, depth=0.019, segments=22,
+    )
+    append_component(verts, faces, vc2, fc2)
+
+    belly_chain = [(-0.36, 1.98), (-0.20, 2.16), (0.00, 2.09), (0.18, 2.04)]
+    add_constellation(
+        [belly_chain],
+        [
+            (-0.36, 1.98, "4", 0.120, 0.05),
+            (-0.20, 2.16, "o", 0.085, 0.0),
+            (0.00, 2.09, "4", 0.110, -0.08),
+            (0.18, 2.04, "o", 0.085, 0.0),
+        ],
+        "Belly",
+        check_clear=False,
+    )
+
+    # C. NEW: Left Chest Constellation (6 stars, graceful open branching sweep between face/cheek and arm — NO hairpin!)
+    chest_l_upper = [(-1.00, 1.66), (-0.74, 1.78), (-0.50, 1.72)]
+    chest_l_lower = [(-0.74, 1.78), (-0.90, 2.00), (-1.08, 2.14)]
+    chest_l_spur = [(-0.90, 2.00), (-0.64, 2.14)]
+    add_constellation(
+        [chest_l_upper, chest_l_lower, chest_l_spur],
+        [
+            (-1.00, 1.66, "4", 0.120, 0.12),
+            (-0.74, 1.78, "4", 0.120, -0.05),
+            (-0.50, 1.72, "o", 0.096, 0.0),
+            (-0.90, 2.00, "4", 0.118, 0.08),
+            (-1.08, 2.14, "o", 0.094, 0.0),
+            (-0.64, 2.14, "4", 0.116, -0.10),
+        ],
+        "ChestL",
+    )
+
+    # D. NEW: Right Chest Constellation (6 stars, asymmetric graceful open branch between face/cheek and right arm!)
+    chest_r_upper = [(+1.00, 1.68), (+0.78, 1.84), (+0.52, 1.74)]
+    chest_r_lower = [(+0.78, 1.84), (+0.92, 2.04), (+1.10, 2.14)]
+    chest_r_spur = [(+0.92, 2.04), (+0.68, 2.18)]
+    add_constellation(
+        [chest_r_upper, chest_r_lower, chest_r_spur],
+        [
+            (+1.00, 1.68, "4", 0.120, -0.10),
+            (+0.78, 1.84, "4", 0.120, 0.06),
+            (+0.52, 1.74, "o", 0.096, 0.0),
+            (+0.92, 2.04, "4", 0.118, -0.08),
+            (+1.10, 2.14, "o", 0.094, 0.0),
+            (+0.68, 2.18, "4", 0.116, 0.12),
+        ],
+        "ChestR",
+    )
+
+    # E. NEW: Long Skirt Wrap-Around Constellation (9 stars with genuine celestial bends — NOT a smooth hoop!)
+    skirt_chain = [
+        (-1.82, 2.24),
+        (-1.38, 2.42),
+        (-0.92, 2.34),
+        (-0.52, 2.54),
+        (-0.04, 2.58),
+        (+0.44, 2.46),
+        (+0.92, 2.52),
+        (+1.38, 2.32),
+        (+1.80, 2.26),
+    ]
+    add_constellation(
+        [skirt_chain],
+        [
+            (-1.82, 2.24, "4", 0.118, 0.10),
+            (-1.38, 2.42, "4", 0.114, -0.12),
+            (-0.92, 2.34, "o", 0.092, 0.0),
+            (-0.52, 2.54, "4", 0.120, 0.06),
+            (-0.04, 2.58, "4", 0.120, 0.0),
+            (+0.44, 2.46, "o", 0.092, 0.0),
+            (+0.92, 2.52, "4", 0.118, 0.10),
+            (+1.38, 2.32, "4", 0.114, -0.08),
+            (+1.80, 2.26, "4", 0.116, -0.12),
+        ],
+        "Skirt",
+    )
+
+    # F. NEW: Left Flank Constellation (5 stars, cleanly behind left arm!)
+    flank_l_main = [(-1.78, 1.48), (-2.04, 1.66), (-2.24, 1.92), (-1.98, 2.08)]
+    flank_l_branch = [(-2.04, 1.66), (-2.34, 1.52)]
+    add_constellation(
+        [flank_l_main, flank_l_branch],
+        [
+            (-1.78, 1.48, "4", 0.116, 0.10),
+            (-2.04, 1.66, "4", 0.120, -0.06),
+            (-2.24, 1.92, "o", 0.090, 0.0),
+            (-1.98, 2.08, "4", 0.114, 0.12),
+            (-2.34, 1.52, "o", 0.088, 0.0),
+        ],
+        "FlankL",
+    )
+
+    # G. NEW: Right Flank Constellation (5 stars, cleanly behind right arm!)
+    flank_r_main = [(+1.80, 1.52), (+2.06, 1.70), (+2.26, 1.96), (+1.96, 2.10)]
+    flank_r_branch = [(+2.06, 1.70), (+2.34, 1.50)]
+    add_constellation(
+        [flank_r_main, flank_r_branch],
+        [
+            (+1.80, 1.52, "4", 0.116, -0.10),
+            (+2.06, 1.70, "4", 0.120, 0.08),
+            (+2.26, 1.96, "o", 0.090, 0.0),
+            (+1.96, 2.10, "4", 0.114, -0.12),
+            (+2.34, 1.50, "o", 0.088, 0.0),
+        ],
+        "FlankR",
+    )
+
+    # H. KEPT EXACT: Upper-Back Crescent + 5-star Constellation
+    vc_back, fc_back = make_crescent_on_surface(
+        body_point, body_normal, pi + 0.28, 0.96,
+        radius=0.160, thickness_max=0.062, arc_span=4.35, rot_angle=0.55,
+        proud=0.017, depth=0.022, segments=22,
+    )
+    append_component(verts, faces, vc_back, fc_back)
+
+    back_upper = [
+        (2.42, 1.06),
+        (2.74, 0.90),
+        (pi - 0.06, 1.12),
+        (tau - 2.74, 1.20),
+        (tau - 2.40, 1.00),
+    ]
+    add_constellation(
+        [back_upper],
+        [
+            (2.42, 1.06, "4", 0.116, 0.08),
+            (2.74, 0.90, "o", 0.092, 0.0),
+            (pi - 0.06, 1.12, "4", 0.120, 0.0),
+            (tau - 2.74, 1.20, "o", 0.092, 0.0),
+            (tau - 2.40, 1.00, "4", 0.116, -0.10),
+        ],
+        "BackUpper",
+        check_clear=False,
+    )
+
+    # I. NEW: Lower-Back Constellation (6 stars, graceful open arch + upward branch across lower back)
+    back_lower_main = [(2.44, 2.02), (2.78, 1.88), (3.14, 1.96), (3.50, 2.12), (3.80, 1.98)]
+    back_lower_branch = [(3.14, 1.96), (3.32, 1.58)]
+    add_constellation(
+        [back_lower_main, back_lower_branch],
+        [
+            (2.44, 2.02, "4", 0.116, 0.12),
+            (2.78, 1.88, "o", 0.090, 0.0),
+            (3.14, 1.96, "4", 0.120, -0.05),
+            (3.50, 2.12, "o", 0.090, 0.0),
+            (3.80, 1.98, "4", 0.116, 0.10),
+            (3.32, 1.58, "4", 0.112, 0.15),
+        ],
+        "BackLower",
+    )
+
+    # J. NEW: 26 Small Separate 4-Point Stars of Three Sizes (0.080 / 0.104 / 0.124) Scattered in Gaps
+    #    (More of them low on the body & skirt, strictly clear of face, forehead clear zone, and arms!)
+    S, M, L = 0.080, 0.104, 0.124
+    scattered_stars = [
+        # Lower front, skirt hem & above feet (9 stars)
+        (-0.32, 2.68, S, 0.12),
+        (+0.12, 2.70, M, 0.0),
+        (+0.58, 2.64, S, -0.14),
+        (-0.80, 2.58, M, 0.08),
+        (-0.46, 2.28, L, -0.08),
+        (+0.54, 2.26, M, 0.10),
+        (-1.26, 2.56, S, 0.18),
+        (+1.26, 2.56, M, -0.15),
+        (-0.18, 2.38, S, 0.05),
+        # Lower flanks & hip skirt (6 stars)
+        (-1.54, 2.14, S, -0.12),
+        (+1.56, 2.12, M, 0.10),
+        (-2.14, 2.34, L, 0.06),
+        (+2.16, 2.34, M, -0.08),
+        (-2.46, 2.48, S, 0.14),
+        (+2.48, 2.46, S, -0.14),
+        # Lower back & rear hem (5 stars)
+        (2.84, 2.32, M, 0.10),
+        (3.16, 2.44, L, 0.0),
+        (3.52, 2.40, S, -0.12),
+        (2.64, 2.20, S, 0.15),
+        (3.72, 2.30, M, -0.08),
+        # Upper sides, temples & mid-back (7 stars — strictly outside face & forehead clear zone!)
+        (-1.22, 1.08, M, 0.10),
+        (+1.24, 1.06, L, -0.10),
+        (-1.56, 1.28, S, -0.14),
+        (+1.58, 1.26, M, 0.12),
+        (2.74, 1.48, M, 0.08),
+        (3.00, 1.42, S, -0.10),
+        (3.60, 1.46, L, -0.06),
+    ]
+    for idx, (uu, vv, sz, rot) in enumerate(scattered_stars):
+        check_node_clearance(uu, vv, f"Star_{idx}")
+        vs, fs = make_crisp_star4_on_surface(
+            body_point, body_normal, uu, vv,
+            size=sz, v_stretch=1.18, proud=proud + 0.002, thickness=0.017, rot=rot,
+        )
+        append_component(verts, faces, vs, fs)
+
+    return make_mesh_object("LumiBodyInlay3", verts, faces, smooth_all=True)
+
+
 # ---------------------------------------------------------------------------
 # 3. LumiHeart: Puffy Inner Celestial Star + Mini Tilted Ring (origin at centre)
 # ---------------------------------------------------------------------------
@@ -4456,9 +4802,214 @@ def run_fix6():
     print("FIX6 export and panels complete!")
 
 
+def render_look_inlay3_triptych(meshes: dict[str, bpy.types.Mesh], placements: dict):
+    """FIX7: Flat game-like Front | Three-Quarter | Back render with LumiBodyColor2, new eyes+rim, LumiBodyInlay3."""
+    scene = bpy.context.scene
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
+    scene.compositing_node_group = None
+
+    mat_body = make_flat_game_skin_material("FlatBody_F7", OUT / "LumiBodyColor2.png", alpha=0.90, em_strength=0.60)
+    mat_ear = make_flat_game_skin_material("FlatEar_F7", OUT / "LumiEarColor.png", alpha=0.90, em_strength=0.60)
+    mat_arm = make_flat_game_skin_material("FlatArm_F7", None, fallback_srgb=(0.80, 0.94, 0.95), alpha=0.90, em_strength=0.60)
+    mat_ivory = make_flat_game_emissive("FlatIvory_F7", "#FFFDF4", strength=1.10)
+    mat_ear_inlay = make_flat_game_emissive("FlatEarInlay_F7", "#E0FCFA", strength=0.95)
+    mat_gold = make_flat_game_emissive("FlatGold_F7", "#F5C443", strength=1.0)
+    mat_turq = make_flat_game_emissive("FlatTurq_F7", "#58E6F5", strength=1.0)
+    # New eyes with rim + soft aqua lower pool + white shine!
+    mat_eyes2 = make_flat_game_emissive("FlatEyes2_F7", "#EBFEFF", strength=1.00)
+    mat_rim2 = make_flat_game_emissive("FlatRim2_F7", "#2F8FA3", strength=1.00)
+    mat_shade3 = make_flat_game_emissive("FlatShade3_F7", "#7CCFD9", strength=1.00)
+    mat_shine2 = make_flat_game_emissive("FlatShine2_F7", "#FFFFFF", strength=1.22)
+    mat_rose = make_flat_game_emissive("FlatRose_F7", "#FFA3BA", strength=0.95)
+    mat_heart = make_flat_game_emissive("FlatHeart_F7", "#FFE074", strength=1.0)
+
+    def spawn_companion_at(offset_x: float, yaw_deg: float, tag: str):
+        parent = bpy.data.objects.new(f"Root_{tag}", None)
+        parent.location = Vector((offset_x, 0.0, 0.0))
+        parent.rotation_euler = Euler((0.0, 0.0, math.radians(yaw_deg)), "XYZ")
+        scene.collection.objects.link(parent)
+
+        def sp(key, name, mat, loc=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1)):
+            data = meshes[key].copy()
+            data.materials.clear()
+            data.materials.append(mat)
+            ob = bpy.data.objects.new(f"{tag}_{name}", data)
+            ob.parent = parent
+            ob.location = Vector(loc)
+            ob.rotation_euler = Euler(rot, "XYZ")
+            ob.scale = Vector(scale)
+            scene.collection.objects.link(ob)
+            return ob
+
+        p = placements
+        sp("LumiBody", "Body", mat_body)
+        sp("LumiBodyInlay3", "Inlay3", mat_ivory)
+        sp("LumiEyes2", "Eyes2", mat_eyes2)
+        sp("LumiEyeRim2", "EyeRim2", mat_rim2)
+        sp("LumiEyeShade3", "EyeShade3", mat_shade3)
+        sp("LumiEyeShine2", "EyeShine2", mat_shine2)
+        sp("LumiCheeks", "Cheeks", mat_rose)
+        sp("LumiJewels", "Jewels", mat_gold)
+        sp("LumiHeart", "Heart", mat_heart, loc=p["LumiHeart"]["position"], rot=p["LumiHeart"]["rotation_rad"])
+
+        ep_r = p["LumiEar"]["right"]
+        sp("LumiEar", "EarR", mat_ear, loc=ep_r["position"], rot=ep_r["rotation_rad"], scale=ep_r["scale"])
+        sp("LumiEarInlay", "EarInlayR", mat_ear_inlay, loc=ep_r["position"], rot=ep_r["rotation_rad"], scale=ep_r["scale"])
+        ep_l = p["LumiEarLeft"]
+        sp("LumiEarLeft", "EarL", mat_ear, loc=ep_l["position"], rot=ep_l["rotation_rad"], scale=ep_l["scale"])
+        sp("LumiEarInlayLeft", "EarInlayL", mat_ear_inlay, loc=ep_l["position"], rot=ep_l["rotation_rad"], scale=ep_l["scale"])
+
+        er = p["LumiEarRing"]
+        sp("LumiEarRing", "EarRing", mat_gold, loc=er["position"], rot=er["rotation_rad"])
+
+        for side_key in ("right", "left"):
+            ap = p["LumiArm"][side_key]
+            sp("LumiArm", f"Arm_{side_key}", mat_arm, loc=ap["position"], rot=ap["rotation_rad"], scale=ap["scale"])
+
+        o_gold = p["LumiOrbit"]["gold"]
+        o_turq = p["LumiOrbit"]["turquoise"]
+        sp("LumiOrbitFine", "OrbitGold", mat_gold, loc=o_gold["position"], rot=o_gold["rotation_rad"], scale=[o_gold["scale"]] * 3)
+        sp("LumiOrbitFine", "OrbitTurq", mat_turq, loc=o_turq["position"], rot=o_turq["rotation_rad"], scale=[o_turq["scale"]] * 3)
+
+        for idx, (orb, ang, star_key, mat, s_sz) in enumerate([
+            (o_gold, -0.22, "LumiStarFive", mat_gold, 0.36),
+            (o_gold, pi - 0.18, "LumiStarFive", mat_gold, 0.32),
+            (o_turq, pi + 0.25, "LumiStarFour", mat_turq, 0.36),
+            (o_turq, 0.32, "LumiStarFour", mat_ivory, 0.32),
+        ]):
+            rm = Euler(orb["rotation_rad"], "XYZ").to_matrix()
+            spos = Vector(orb["position"]) + rm @ (Vector((cos(ang), sin(ang), 0.0)) * orb["scale"])
+            sp(star_key, f"OrbitStar_{idx}", mat, loc=spos, rot=(0, 0, 0.15 * idx), scale=(s_sz, s_sz, s_sz))
+
+        for idx, (skey, mat, loc, rot, sc) in enumerate([
+            ("LumiStarFour", mat_ivory, (-1.85, -0.35, 1.55), (0.0, 0.0, 0.12), 0.42),
+            ("LumiStarFive", mat_gold, (1.88, -0.20, 1.15), (0.08, -0.12, -0.10), 0.34),
+            ("LumiStarFive", mat_gold, (-2.05, 0.10, 0.25), (-0.08, 0.12, 0.18), 0.32),
+            ("LumiStarFour", mat_turq, (1.92, -0.30, -0.45), (0.05, 0.10, -0.18), 0.36),
+        ]):
+            sp(skey, f"LooseStar_{idx}", mat, loc=loc, rot=rot, scale=(sc, sc, sc))
+
+    # Front (0 deg), Three-Quarter (-38 deg), Back (180 deg) side by side
+    spawn_companion_at(-4.8, 0.0, "Front")
+    spawn_companion_at(0.0, -38.0, "ThreeQuarter")
+    spawn_companion_at(+4.8, 180.0, "Back")
+
+    scene.world.use_nodes = True
+    wnt = scene.world.node_tree
+    wnt.nodes.clear()
+    wout = wnt.nodes.new("ShaderNodeOutputWorld")
+    lp = wnt.nodes.new("ShaderNodeLightPath")
+    bg_cam = wnt.nodes.new("ShaderNodeBackground")
+    bg_cam.inputs["Color"].default_value = (0.0036, 0.0040, 0.0165, 1.0)
+    bg_cam.inputs["Strength"].default_value = 1.0
+    bg_amb = wnt.nodes.new("ShaderNodeBackground")
+    bg_amb.inputs["Color"].default_value = (0.72, 0.80, 0.92, 1.0)
+    bg_amb.inputs["Strength"].default_value = 0.14
+    mix_bg = wnt.nodes.new("ShaderNodeMixShader")
+    wnt.links.new(lp.outputs["Is Camera Ray"], mix_bg.inputs["Fac"])
+    wnt.links.new(bg_amb.outputs["Background"], mix_bg.inputs[1])
+    wnt.links.new(bg_cam.outputs["Background"], mix_bg.inputs[2])
+    wnt.links.new(mix_bg.outputs["Shader"], wout.inputs["Surface"])
+
+    ld = bpy.data.lights.new("GameSun", type="SUN")
+    ld.energy = 0.18
+    ld.color = (0.95, 0.97, 1.0)
+    lo = bpy.data.objects.new("GameSun", ld)
+    lo.rotation_euler = Euler((math.radians(52.0), 0.0, math.radians(-18.0)), "XYZ")
+    scene.collection.objects.link(lo)
+
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 48
+    scene.cycles.use_denoising = True
+    scene.cycles.max_bounces = 4
+    scene.cycles.transparent_max_bounces = 8
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.exposure = 0.0
+
+    cam_data = bpy.data.cameras.new("Inlay3Cam")
+    cam_data.type = "ORTHO"
+    cam_data.ortho_scale = 15.2
+    cam = bpy.data.objects.new("Inlay3Cam", cam_data)
+    scene.collection.objects.link(cam)
+    cam.location = Vector((0.0, -14.0, 2.0))
+    cam.rotation_euler = (Vector((0.0, 0.0, 0.62)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+    scene.camera = cam
+
+    scene.render.resolution_x = 1800
+    scene.render.resolution_y = 760
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.filepath = str(OUT / "LumiLookInlay3_preview.png")
+    bpy.ops.render.render(write_still=True)
+
+
+def run_fix7():
+    """FIX7: Export ONLY LumiBodyInlay3.fbx + clay preview + LumiLookInlay3_preview.png + metrics.json.
+
+    Does NOT modify ANY existing FBX or texture!
+    """
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
+
+    # Build supporting meshes in memory only (NO export of any existing mesh!)
+    body_ob = build_lumi_body()
+    heart_ob = build_lumi_heart()
+    eyes2_ob, _ = build_lumi_eyes2()
+    rim2_ob = build_lumi_eye_rim2()
+    shade3_ob = build_lumi_eye_shade3()
+    shine2_ob = build_lumi_eye_shine2()
+    cheeks_ob = build_lumi_cheeks()
+    ear_ob = build_lumi_ear()
+    ear_inlay_ob = build_lumi_ear_inlay()
+    ear_left_ob = build_mirrored_yz_mesh(ear_ob, "LumiEarLeft")
+    ear_inlay_left_ob = build_mirrored_yz_mesh(ear_inlay_ob, "LumiEarInlayLeft")
+    arm_ob = build_lumi_arm()
+    jewels_ob = build_lumi_jewels()
+    ear_ring_ob = build_lumi_ear_ring()
+    orbit_fine_ob = build_lumi_orbit_fine()
+    star4_ob = build_lumi_star_four()
+    star5_ob = build_lumi_star_five()
+
+    # Build ONLY the new FIX7 inlay piece (origin at body centre (0,0,0)!)
+    inlay3_ob = build_lumi_body_inlay3()
+
+    all_scene_obs = [
+        body_ob, inlay3_ob, heart_ob, eyes2_ob, rim2_ob, shade3_ob, shine2_ob,
+        cheeks_ob, ear_ob, ear_inlay_ob, ear_left_ob, ear_inlay_left_ob,
+        arm_ob, jewels_ob, ear_ring_ob, orbit_fine_ob, star4_ob, star5_ob,
+    ]
+    for ob in all_scene_obs:
+        ob.hide_render = True
+
+    inlay3_ob.hide_render = False
+    inlay3_info = ensure_uvs_and_export(inlay3_ob, False, (0.94, 0.72, 0.22), (0.35, -1.0, 0.22), clay_preview=True)
+    inlay3_ob.hide_render = True
+    assert inlay3_info["triangles"] < 3400, f"LumiBodyInlay3 tris {inlay3_info['triangles']} >= 3400"
+
+    # Update metrics.json preserving all existing entries
+    metrics_path = OUT / "metrics.json"
+    metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+    metrics["meshes"]["LumiBodyInlay3"] = inlay3_info
+    metrics["placements"]["LumiBodyInlay3"] = {
+        "position": [0.0, 0.0, 0.0],
+        "rotation_rad": [0.0, 0.0, 0.0],
+        "rotation_deg": [0.0, 0.0, 0.0],
+        "note": "Drop-in replacement for LumiBodyInlay2 at body centre (0,0,0), ~1% proud of LumiBody",
+    }
+    metrics_path.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+
+    saved_mesh_data = {ob.name: ob.data.copy() for ob in all_scene_obs}
+    render_look_inlay3_triptych(saved_mesh_data, metrics["placements"])
+    print("FIX7 export and triptych render complete!")
+
+
 if __name__ == "__main__":
     extra_args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    if "--fix6" in extra_args or "fix6" in extra_args:
+    if "--fix7" in extra_args or "fix7" in extra_args:
+        run_fix7()
+    elif "--fix6" in extra_args or "fix6" in extra_args:
         run_fix6()
     elif "--fix5" in extra_args or "fix5" in extra_args:
         run_fix5()

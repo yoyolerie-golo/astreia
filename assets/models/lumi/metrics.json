@@ -432,6 +432,24 @@
         0.0,
         0.0
       ]
+    },
+    "LumiBodyInlay3": {
+      "triangles": 2694,
+      "native_size": [
+        2.266,
+        2.1854,
+        2.7428
+      ],
+      "bbox_center": [
+        0.0088,
+        -0.0207,
+        -0.0051
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
     }
   },
   "placements": {
@@ -781,6 +799,24 @@
         0.6051
       ],
       "note": "Exported in place at body centre (0,0,0); soft lower-40% aqua water-pool shade replacing LumiEyeShade2"
+    },
+    "LumiBodyInlay3": {
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_rad": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "note": "Drop-in replacement for LumiBodyInlay2 at body centre (0,0,0), ~1% proud of LumiBody"
     }
   },
   "textures": {
