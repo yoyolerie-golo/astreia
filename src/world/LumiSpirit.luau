@@ -49,6 +49,11 @@ local CENTRE: { [string]: Vector3 } = {
 	LumiEyes = V(0, -0.0508, -0.0289),
 	LumiEyeShade = V(0, -0.8365, 0.4827),
 	LumiEyeShine = V(0.0042, -0.8334, 0.6168),
+	-- The new layers are all exported in place, relative to the body (metrics.json).
+	LumiEyes2 = V(0, -0.8386, 0.5742),
+	LumiEyeRim2 = V(0, -0.7932, 0.5948),
+	LumiEyeShade3 = V(0, -0.8322, 0.4724),
+	LumiEyeShine2 = V(-0.0015, -0.8532, 0.6253),
 	LumiCheeks = V(0, -0.7118, 0.2942),
 	LumiEar = V(0.0407, 0.0368, 0.75),
 	LumiEarInlay = V(0.0308, -0.0082, 0.9254),
@@ -64,8 +69,9 @@ local CENTRE: { [string]: Vector3 } = {
 }
 
 local EYES_AT = V(0, -0.7768, 0.576)
+local EYES2_BLINK_PIVOT = V(0, -0.7997, 0.6051)
 local BROW_STAR_AT = V(0, -0.91, 1.10) -- aligned with the sculpted star
-local BROW_GLINT_NEAR = 10
+local BROW_GLINT_NEAR = 7.5
 local HEART_AT = V(-0.045, -1.14, -0.25) -- front of the belly, inside the crescent
 -- Right, left. MeshParts cannot mirror and the ear is not symmetric about a plane, so the left ear has its
 -- own mirrored meshes (LumiEarLeft, LumiEarInlayLeft) at the same placement; without them the right mesh is
@@ -82,6 +88,7 @@ local ARM_AT = { V(0.9516, -0.1838, 0.0143), V(-0.9516, -0.1838, 0.0143) }
 local ORBIT_AT = V(0, 0, 0.05)
 local ORBIT_RADIUS = 1.85
 local ORBIT_TILT = { V(0.4538, 0.5585, 0.2094), V(0.5934, -0.5236, -0.2793) } -- gold, turquoise
+local GOLD_ORBIT_PITCH = CFrame.Angles(math.rad(15), 0, 0) -- keep the gold line below the rear etching
 -- LumiOrbitFine is a hair-thin wire; the older sculpted band reads as a rope at 2.1x, so it is flattened.
 local ORBIT_THICKNESS = { fine = 1, band = 0.15 }
 local FEET_Z = -1.5
@@ -135,15 +142,14 @@ local DEFAULT_MAIN = Color3.fromRGB(150, 240, 230)
 local DEFAULT_ACCENT = Color3.fromRGB(255, 220, 160)
 -- Warm ivory: on the pale chest a cold white line disappears, a warm one reads.
 local IVORY = Color3.fromRGB(255, 231, 183)
-local INLAY_IVORY = Color3.fromRGB(226, 190, 150)
-local PALE_INLAY_IVORY = Color3.fromRGB(170, 141, 108)
+local INLAY_IVORY = Color3.fromRGB(252, 238, 210)
 local SKIN = Color3.fromRGB(86, 145, 137)
 local PAW = Color3.fromRGB(155, 206, 194)
 local PALE_PAW = Color3.fromRGB(166, 217, 201)
 local WHITE = Color3.new(1, 1, 1)
 local BODY_PAINT_TINT = Color3.fromRGB(220, 243, 224)
 local BODY_EMISSIVE_TINT = Color3.fromRGB(158, 239, 209)
-local PALE_BODY_TINT = Color3.fromRGB(206, 238, 212)
+local PALE_BODY_TINT = Color3.fromRGB(187, 230, 215)
 local PALE_BODY_EMISSIVE = Color3.fromRGB(151, 226, 194)
 local EAR_EMISSIVE_TINT = Color3.fromRGB(110, 184, 158)
 local CORE_OUTER = Color3.fromRGB(227, 247, 232)
@@ -162,7 +168,7 @@ local LOOK = {
 	bodyGlow = 0.50,
 	paleBodyGlow = 0.31,
 	armGlow = 0.81,
-	inlayScale = 1.02,
+	inlayScale = 1.033,
 	inlayTransparency = 0,
 	jewelScale = 1.069,
 	rimTransparency = 0.51,
@@ -210,6 +216,9 @@ end
 -- ============================================================================
 
 local templates: { [string]: MeshPart } = {}
+local EYE_SET: { [string]: boolean } = {
+	LumiEyes2 = true, LumiEyeRim2 = true, LumiEyeShade3 = true, LumiEyeShine2 = true,
+}
 local OPTIONAL: { [string]: boolean } = {
 	LumiBodyInlay2 = true, LumiOrbitFine = true, LumiEarLeft = true, LumiEarInlayLeft = true,
 }
@@ -257,8 +266,15 @@ function LumiSpirit.load(callback: (boolean) -> ())
 	state = "loading"
 	task.spawn(function()
 		local pending, failed = 0, false
+		local eyesRegistered = true
+		for key in EYE_SET do
+			if not LumiMeshes.Meshes[key] or LumiMeshes.Meshes[key] == "" then
+				eyesRegistered = false
+				break
+			end
+		end
 		for key, id in LumiMeshes.Meshes do
-			if id ~= "" and not templates[key] then
+			if id ~= "" and not templates[key] and (not EYE_SET[key] or eyesRegistered) then
 				pending += 1
 				task.spawn(function()
 					local ok, made = pcall(function()
@@ -270,9 +286,9 @@ function LumiSpirit.load(callback: (boolean) -> ())
 						templates[key] = made
 					else
 						-- An optional piece that fails only falls back to the older one.
-						failed = failed or not OPTIONAL[key]
+						failed = failed or not (OPTIONAL[key] or EYE_SET[key])
 						-- A new inlay that is not available yet uses the original without noise.
-					if key ~= "LumiBodyInlay2" then
+					if key ~= "LumiBodyInlay2" and not EYE_SET[key] then
 						warn("[ASTREIA.Lumi] mesh did not load", key, made)
 					end
 					end
@@ -286,7 +302,7 @@ function LumiSpirit.load(callback: (boolean) -> ())
 		end
 		local missing = 0
 		for key in LumiMeshes.Meshes do
-			if not templates[key] and not OPTIONAL[key] then
+			if not templates[key] and not (OPTIONAL[key] or EYE_SET[key]) then
 				missing += 1
 			end
 		end
@@ -412,19 +428,38 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 	local jewelOffset = V(0.05, 0.002, -0.04) + CENTRE.LumiJewels * (Vector3.one * LOOK.jewelScale - blenderJewelScale)
 	local jewels = piece("Jewels", "LumiJewels", at(jewelOffset), jewelSize, FACE)
 	local cheeks = piece("Cheeks", "LumiCheeks", at(Vector3.zero), Vector3.one * 1.045)
-	local eyes = piece("Eyes", "LumiEyes", at(EYES_AT), Vector3.new(1, 1.10, 1))
-	-- Keep the shade below the eye center. Flatten it about its own center, deliberately
-	-- preserving the mesh's front-facing orientation and the normal blink transform.
-	local shadeHeight = 0.63
-	local shadeOffset = CENTRE.LumiEyeShade.Z * (1 - shadeHeight) - 0.011
-	local eyeShade = piece("EyeShade", "LumiEyeShade", at(V(0, 0.024, shadeOffset)), V(1, shadeHeight, 1.10))
-	local shineScale = V(0.97, 0.84, 1.085 * 0.97)
-	local shineOffset = CENTRE.LumiEyeShine * V(0.03, 1.085 * 0.03, 0.16)
-	local eyeShine = piece("EyeShine", "LumiEyeShine", at(shineOffset), shineScale)
+	local useNewEyes = templates.LumiEyes2 ~= nil and templates.LumiEyeRim2 ~= nil
+		and templates.LumiEyeShade3 ~= nil and templates.LumiEyeShine2 ~= nil
+	local eyes: Piece
+	local eyeShade: Piece
+	local eyeShine: Piece
+	local eyeRim: Piece? = nil
+	if useNewEyes then
+		-- As with the newer body sculpt, the imported geometry needs a half turn
+		-- around each mesh center. Keep the four layers at their measured offsets.
+		local face = at(Vector3.zero)
+		eyes = piece("Eyes", "LumiEyes2", face, nil, FACE)
+		eyeRim = piece("EyeRim", "LumiEyeRim2", face, nil, FACE)
+		eyeShade = piece("EyeShade", "LumiEyeShade3", face, nil, FACE)
+		eyeShine = piece("EyeShine", "LumiEyeShine2", face, nil, FACE)
+	else
+		eyes = piece("Eyes", "LumiEyes", at(EYES_AT), Vector3.new(1, 1.10, 1))
+		-- Keep the shade below the eye center. Flatten it about its own center, deliberately
+		-- preserving the mesh's front-facing orientation and the normal blink transform.
+		local shadeHeight = 0.63
+		local shadeOffset = CENTRE.LumiEyeShade.Z * (1 - shadeHeight) - 0.011
+		eyeShade = piece("EyeShade", "LumiEyeShade", at(V(0, 0.024, shadeOffset)), V(1, shadeHeight, 1.10))
+		local shineScale = V(0.97, 0.84, 1.085 * 0.97)
+		local shineOffset = CENTRE.LumiEyeShine * V(0.03, 1.085 * 0.03, 0.16)
+		eyeShine = piece("EyeShine", "LumiEyeShine", at(shineOffset), shineScale)
+	end
 	local heart = piece("Heart", "LumiHeart", at(HEART_AT), Vector3.one * 0.45)
 	local onBody = { body, inlay, jewels, cheeks }
 	local eyePieces = { eyes, eyeShade, eyeShine }
-	local eyeOrigin = at(EYES_AT).Position
+	if eyeRim then
+		table.insert(eyePieces, eyeRim)
+	end
+	local eyeOrigin = at(if useNewEyes then EYES2_BLINK_PIVOT else EYES_AT).Position
 
 	-- Ears and arms swing around their base joints.
 	type Limb = { pieces: { Piece }, hinge: CFrame, side: number }
@@ -465,6 +500,9 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 	local rings: { Ring } = {}
 	for i = 1, 2 do
 		local base = at(ORBIT_AT, ORBIT_TILT[i])
+		if i == 1 then
+			base = CFrame.new(base.Position) * GOLD_ORBIT_PITCH * base.Rotation
+		end
 		local ring = piece(if i == 1 then "OrbitGold" else "OrbitTurquoise", ringKey, base, ringScale)
 		table.insert(rings, { piece = ring, base = base, speed = if i == 1 then 0.21 else -0.14 })
 	end
@@ -528,9 +566,14 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 	end
 	-- Half-clear Neon reads as soft light rather than a dark marble or a white disc.
 	eyes.part.Material = Enum.Material.Neon
-	eyes.part.Transparency = LOOK.eyeTransparency
+	eyes.part.Transparency = if useNewEyes then 0.27 else LOOK.eyeTransparency
+	-- Keep the teal outline and pool satin; Neon turned them into bright cyan tubes.
 	eyeShade.part.Material = Enum.Material.SmoothPlastic
-	eyeShade.part.Color = EYE_SHADE
+	eyeShade.part.Color = if useNewEyes then Color3.fromRGB(124, 207, 217) else EYE_SHADE
+	if eyeRim then
+		eyeRim.part.Material = Enum.Material.SmoothPlastic
+		eyeRim.part.Color = Color3.fromRGB(47, 143, 163)
+	end
 	local rim: Highlight = plain("Highlight", {
 		Name = "Rim",
 		Adornee = body.part,
@@ -544,7 +587,7 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 		rim.Enabled = on
 	end
 	cheeks.part.Color = ROSE
-	eyeShine.part.Color = Color3.fromRGB(255, 255, 247)
+	eyeShine.part.Color = if useNewEyes then WHITE else Color3.fromRGB(255, 255, 247)
 
 	-- More, smaller gold points rising from the feet, not gold fog over the body.
 	local dust: ParticleEmitter = plain("ParticleEmitter", {
@@ -554,13 +597,13 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 		LightInfluence = 0,
 		Lifetime = NumberRange.new(1.5, 2.15),
 		Rate = 0,
-		Speed = NumberRange.new(0.16, 0.54),
+		Speed = NumberRange.new(0.11, 0.39),
 		EmissionDirection = Enum.NormalId.Top,
 		SpreadAngle = Vector2.new(46, 46),
-		Acceleration = Vector3.new(0, 0.19, 0),
+		Acceleration = Vector3.new(0, 0.14, 0),
 		Size = NumberSequence.new({
 			NumberSequenceKeypoint.new(0, 0.095, 0.025),
-			NumberSequenceKeypoint.new(0.6, 0.073, 0.021),
+			NumberSequenceKeypoint.new(0.6, 0.079, 0.021),
 			NumberSequenceKeypoint.new(1, 0),
 		}),
 		Brightness = 2.55,
@@ -691,24 +734,25 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 		Speed = NumberRange.new(0, 0),
 		Rotation = NumberRange.new(0, 0),
 		Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.1),
-			NumberSequenceKeypoint.new(0.5, 0.34),
-			NumberSequenceKeypoint.new(1, 0.1),
+			NumberSequenceKeypoint.new(0, 0.28),
+			NumberSequenceKeypoint.new(0.5, 0.53),
+			NumberSequenceKeypoint.new(1, 0.28),
 		}),
 		Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.6),
-			NumberSequenceKeypoint.new(0.5, 0.1),
-			NumberSequenceKeypoint.new(1, 0.6),
+			NumberSequenceKeypoint.new(0, 0.60),
+			NumberSequenceKeypoint.new(0.50, 0.18),
+			NumberSequenceKeypoint.new(1, 0.60),
 		}),
-		ZOffset = 0.5,
+		Brightness = 1.15,
+		ZOffset = 0.17,
 		Parent = browAt,
 	})
 	-- Roblox thins out Rate-driven particles on lower graphics settings (in Studio almost none show), so the
 	-- emitters stay at Rate 0 and Update emits by hand, at the rates of Lumi's own quality tier.
 	type Emission = { emitter: ParticleEmitter, rates: { number }, carry: number }
 	local emissions: { Emission } = {
-		-- High: at most ~36 rising specks and ~3 cloud sprites at steady state.
-		{ emitter = dust, rates = { 16.5, 10, 5 }, carry = 0 },
+		-- High: about 37 rising specks and 3 cloud sprites at steady state.
+		{ emitter = dust, rates = { 17, 10, 5 }, carry = 0 },
 		{ emitter = drift, rates = { 5, 3, 0 }, carry = 0 },
 		{ emitter = glitter, rates = { 7, 4, 0 }, carry = 0 },
 		{ emitter = auraGlow, rates = { 0.5, 0.5, 0.5 }, carry = 1 },
@@ -795,10 +839,10 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 				paint.EmissiveStrength = LOOK.armGlow
 			end
 		end
-		-- One softly contrasted ivory-gold tone for the star, belly and flush rear constellation.
-		local etchedIvory = if pale then PALE_INLAY_IVORY else INLAY_IVORY
-		inlay.part.Color = etchedIvory:Lerp(newAccent, 0.06)
-		eyes.part.Color = pal.eyes
+		-- Keep enough ivory in the Neon to stand out without an extra outline over the paint.
+		inlay.part.Color = INLAY_IVORY:Lerp(newAccent, 0.025)
+		local eyeGlow = Color3.fromRGB(154, 222, 213)
+		eyes.part.Color = if useNewEyes then eyeGlow:Lerp(newMain, if newMain == DEFAULT_MAIN then 0 else 0.08) else pal.eyes
 		jewels.part.Color = pal.jewel
 		earRing.part.Color = pal.jewel
 		heart.part.Color = pal.jewel:Lerp(pal.star, 0.28)
@@ -815,7 +859,7 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 		for _, emitter in earDusts do
 			emitter.Color = ColorSequence.new(Color3.fromRGB(255, 153, 43):Lerp(pal.star, 0.25))
 		end
-		brow.Color = ColorSequence.new(pal.ivory)
+		brow.Color = ColorSequence.new(Color3.fromRGB(255, 230, 182):Lerp(pal.ivory, 0.18))
 		glitter.Color = ColorSequence.new(pal.ivory, pal.star)
 		auraGlow.Color = ColorSequence.new(Color3.fromRGB(166, 223, 226):Lerp(pal.core, 0.18))
 		drift.Color = ColorSequence.new(pal.ivory, pal.gold)

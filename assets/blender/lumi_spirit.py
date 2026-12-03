@@ -1118,6 +1118,356 @@ def build_lumi_eye_shine():
     return make_mesh_object("LumiEyeShine", verts, faces, smooth_all=True)
 
 
+# ---------------------------------------------------------------------------
+# FIX5: Wide-open expressive eyes (LumiEyes2, LumiEyeShade2, LumiEyeShine2)
+#       Each exported IN PLACE with origin at body centre (0, 0, 0)!
+# ---------------------------------------------------------------------------
+
+EYE2_U = 0.355        # centres ~0.62 studs apart on the pear head dome (wide-set open gaze!)
+EYE2_V = 1.30         # clean open placement between forehead star and cheeks/mouth
+EYE2_RX = 0.180       # ~0.36 wide each
+EYE2_RZ = 0.250       # ~0.50 tall each (big, tall, wide-open ovals!)
+EYE2_DOME = 0.056
+EYE2_PROUD = 0.015
+
+
+def get_eye2_center() -> Vector:
+    p_r = body_point(EYE2_U, EYE2_V)
+    p_l = body_point(-EYE2_U, EYE2_V)
+    return (p_r + p_l) * 0.5
+
+
+def eye2_dome_lift(dx_norm: float, dy_norm: float) -> float:
+    """Exact height of LumiEyes2 smooth convex dome at normalized oval coords (dx/RX, dy/RZ)."""
+    r2 = clamp(dx_norm * dx_norm + dy_norm * dy_norm, 0.0, 0.99)
+    return EYE2_PROUD + EYE2_DOME * sqrt(max(0.0, 1.0 - r2 * 0.96))
+
+
+def build_lumi_eyes2():
+    """FIX5 #1: LumiEyes2 (<800 tris, origin at body centre (0,0,0)).
+
+    Two big tall wide-open gently domed ovals (~0.36 wide x 0.50 tall, centres ~0.62 apart)
+    following the curve of the face, plus the small sweet mouth between and below them.
+    No lid, no line across.
+    """
+    verts, faces = [], []
+
+    for sign in (-1, 1):
+        ve, fe = make_domed_oval_on_surface(
+            sign * EYE2_U, EYE2_V,
+            rx=EYE2_RX, rz=EYE2_RZ, dome=EYE2_DOME, proud=EYE2_PROUD,
+            seg_u=28, seg_r=3, tilt_angle=sign * 0.03, raised_rim=False,
+        )
+        append_component(verts, faces, ve, fe)
+
+    # Small sweet bunny mouth tucked cutely between the lower inner curves of the open eyes
+    vm, fm = make_domed_oval_on_surface(
+        0.0, EYE2_V + 0.175,
+        rx=0.072, rz=0.044, dome=0.030, proud=0.016,
+        seg_u=20, seg_r=2,
+    )
+    append_component(verts, faces, vm, fm)
+
+    return make_mesh_object("LumiEyes2", verts, faces, smooth_all=True), get_eye2_center()
+
+
+def build_lumi_eye_shade2():
+    """FIX5 #2: LumiEyeShade2 (<300 tris, origin at body centre (0,0,0)).
+
+    Smooth, soft-cornered lower-third crescent/bowl hugging the bottom curve of each oval
+    (uniform ~9% bright glowing rim around bottom & sides, gentle soft level top at ny = -0.47,
+    zero upturned eyelid corners, zero bulging pupil shape, strictly inside lower third & outline),
+    0.5% proud of the eye surface. Nothing above eye middle.
+    """
+    verts, faces = [], []
+    seg_loop = 28  # 2 eyes * (28 + 56 + 28) = 224 tris (<300!)
+
+    for sign in (-1, 1):
+        proj = make_eye_surface_projector(sign * EYE2_U, EYE2_V, tilt_angle=sign * 0.03)
+
+        def eye_pt(nx_ov, ny_ov, extra):
+            lift = eye2_dome_lift(nx_ov, ny_ov) + extra
+            return proj(nx_ov * EYE2_RX, ny_ov * EYE2_RZ, lift)
+
+        # Smooth, compact, softly rounded lower-third crescent/cushion:
+        # Bottom arc hugs lower oval smoothly at r ~ 0.90..0.93 (clean bright lower rim);
+        # Top edge arches VERY softly at ny = -0.58..-0.60 (zero ruler-flat sleepy lid,
+        # zero concave closed-eye curve, zero bulging pupil!), leaving >80% of the tall
+        # luminous oval wide open, bright, and radiant!
+        w_half = 0.58
+        y0 = -0.685
+        y_bend = -0.065
+        y_amp = 0.170
+        cy_center = y0 + y_bend  # -0.750 (visual center of compact lower-third shade)
+
+        c_verts = []
+        c_faces = []
+        # 0.5% proud of eye surface (~0.0055 studs)
+        proud_c = 0.0058
+        proud_mid = 0.0050
+        proud_edge = 0.0025
+        proud_back = -0.0030
+
+        front_c = 0
+        back_c = 1
+        c_verts.append(eye_pt(0.0, cy_center, proud_c))
+        c_verts.append(eye_pt(0.0, cy_center, proud_back))
+
+        perim = []
+        for i in range(seg_loop):
+            th = i * tau / seg_loop
+            u = cos(th)
+            v = sin(th)
+            nx = w_half * u
+            ny = y0 + y_bend * (1.0 - u * u) + y_amp * v
+            perim.append((nx, ny))
+
+        r_mid = len(c_verts)
+        for nx, ny in perim:
+            mx = nx * 0.62
+            my = cy_center + (ny - cy_center) * 0.62
+            c_verts.append(eye_pt(mx, my, proud_mid))
+
+        r_out = len(c_verts)
+        for nx, ny in perim:
+            c_verts.append(eye_pt(nx, ny, proud_edge))
+
+        for i in range(seg_loop):
+            i2 = (i + 1) % seg_loop
+            c_faces.append((front_c, r_mid + i, r_mid + i2))
+            c_faces.append((r_mid + i, r_out + i, r_out + i2, r_mid + i2))
+            c_faces.append((r_out + i, back_c, r_out + i2))
+
+        append_component(verts, faces, c_verts, c_faces)
+
+    return make_mesh_object("LumiEyeShade2", verts, faces, smooth_all=True)
+
+
+def build_lumi_eye_shine2():
+    """FIX5 #3: LumiEyeShine2 (<300 tris, origin at body centre (0,0,0)).
+
+    For each eye: a round highlight (diameter ~0.11) in the upper-left quarter and
+    a small round highlight (diameter ~0.05) in the lower-right, 1% proud (~0.011 studs).
+    """
+    verts, faces = [], []
+
+    def add_round_shine(proj, cx, cy, rad, seg_u=14):
+        v_loc = []
+        f_loc = []
+        # 1% proud (~0.011..0.014 studs proud of eye dome, clearly above the 0.5% shade!)
+        proud_center = 0.014
+        proud_mid = 0.012
+        proud_edge = 0.008
+        lift_c = eye2_dome_lift(cx / EYE2_RX, cy / EYE2_RZ)
+        v_loc.append(proj(cx, cy, lift_c + proud_center))
+        v_loc.append(proj(cx, cy, lift_c - 0.003))
+
+        r_mid = len(v_loc)
+        for iu in range(seg_u):
+            ang = iu * tau / seg_u
+            px = cx + rad * 0.64 * cos(ang)
+            py = cy + rad * 0.64 * sin(ang)
+            v_loc.append(proj(px, py, eye2_dome_lift(px / EYE2_RX, py / EYE2_RZ) + proud_mid))
+        r_out = len(v_loc)
+        for iu in range(seg_u):
+            ang = iu * tau / seg_u
+            px = cx + rad * cos(ang)
+            py = cy + rad * sin(ang)
+            v_loc.append(proj(px, py, eye2_dome_lift(px / EYE2_RX, py / EYE2_RZ) + proud_edge))
+
+        for iu in range(seg_u):
+            iu2 = (iu + 1) % seg_u
+            f_loc.append((0, r_mid + iu, r_mid + iu2))
+            f_loc.append((r_mid + iu, r_out + iu, r_out + iu2, r_mid + iu2))
+            f_loc.append((r_out + iu, 1, r_out + iu2))
+        return v_loc, f_loc
+
+    for sign in (-1, 1):
+        proj = make_eye_surface_projector(sign * EYE2_U, EYE2_V, tilt_angle=sign * 0.03)
+        # Large round highlight (diameter ~0.112 -> rad 0.056) in the UPPER-LEFT quarter (-X, +Z)
+        v1, f1 = add_round_shine(proj, -0.050, +0.095, 0.056, seg_u=14)
+        append_component(verts, faces, v1, f1)
+        # Small round highlight (diameter ~0.052 -> rad 0.026) in the LOWER-RIGHT (+X, -Z),
+        # cleanly positioned in the lower-right quarter just above the lower-third crescent!
+        v2, f2 = add_round_shine(proj, +0.062, -0.105, 0.026, seg_u=10)
+        append_component(verts, faces, v2, f2)
+
+    return make_mesh_object("LumiEyeShine2", verts, faces, smooth_all=True)
+
+
+# ---------------------------------------------------------------------------
+# FIX6: Clean eye outline ring (LumiEyeRim2) + soft lower-40% water-pool shade (LumiEyeShade3)
+#       Each exported IN PLACE with origin at body centre (0, 0, 0).
+#       Does NOT modify LumiEyes2 or LumiEyeShine2!
+# ---------------------------------------------------------------------------
+
+def eye2_mesh_lift(nx_ov: float, ny_ov: float) -> float:
+    """Exact piecewise-linear surface lift of LumiEyes2's 3-ring triangulated dome mesh."""
+    r = sqrt(nx_ov * nx_ov + ny_ov * ny_ov)
+    r1 = 1.0 / 3.0
+    r2 = 2.0 / 3.0
+    l0 = EYE2_PROUD + EYE2_DOME
+    l1 = EYE2_PROUD + EYE2_DOME * sqrt(max(0.0, 1.0 - r1 * r1 * 0.96))
+    l2 = EYE2_PROUD + EYE2_DOME * sqrt(max(0.0, 1.0 - r2 * r2 * 0.96))
+    l3 = EYE2_PROUD - 0.005
+    if r <= r1:
+        t = r / r1
+        return l0 + (l1 - l0) * t
+    if r <= r2:
+        t = (r - r1) / (r2 - r1)
+        return l1 + (l2 - l1) * t
+    t = clamp((r - r2) / (1.0 - r2), 0.0, 1.0)
+    return l2 + (l3 - l2) * t
+
+
+def build_lumi_eye_rim2():
+    """FIX6 #1: LumiEyeRim2 (<400 tris, origin at body centre (0,0,0)).
+
+    Smooth 32-segment thin even outline ring around each eye oval, 0.035 studs wide,
+    sitting ~0.5% proud of the face, hugging the exact edge of LumiEyes2. Nothing around the mouth.
+    """
+    verts, faces = [], []
+    seg_u = 32  # 3-vertex closed prism cross-section: 2 eyes * 32 * 3 quads * 2 tris = 384 tris (<400!)
+    rim_width = 0.035
+
+    for sign in (-1, 1):
+        proj = make_eye_surface_projector(sign * EYE2_U, EYE2_V, tilt_angle=sign * 0.03)
+        r_verts = []
+        r_faces = []
+
+        # 3-vertex closed triangular cross-section per angular step (butter-smooth 32-seg loop!):
+        # 0: inner edge tucked slightly inside LumiEyes2 bevel (-0.006, lift 0.002) -> zero gap!
+        # 1: front crest right at mid-rim (+0.015, lift 0.018, ~0.5% proud of face)
+        # 2: outer edge emerging cleanly at +0.035 and tucking into face at +0.037 (lift -0.002) -> watertight!
+        profile = [
+            (-0.006, 0.002),
+            (+0.015, 0.018),
+            (rim_width + 0.002, -0.002),
+        ]
+
+        rings = []
+        for iu in range(seg_u):
+            ang = iu * tau / seg_u
+            ca, sa = cos(ang), sin(ang)
+            ex = EYE2_RX * ca
+            ey = EYE2_RZ * sa
+            # Exact constant-width outward normal to the ellipse (EYE2_RX, EYE2_RZ)
+            nx_e = ca / EYE2_RX
+            ny_e = sa / EYE2_RZ
+            n_len = max(sqrt(nx_e * nx_e + ny_e * ny_e), 1e-6)
+            ux, uy = nx_e / n_len, ny_e / n_len
+
+            base_idx = len(r_verts)
+            for off, lift in profile:
+                r_verts.append(proj(ex + off * ux, ey + off * uy, lift))
+            rings.append(base_idx)
+
+        for iu in range(seg_u):
+            a = rings[iu]
+            b = rings[(iu + 1) % seg_u]
+            for k in range(3):
+                k2 = (k + 1) % 3
+                r_faces.append((a + k, b + k, b + k2, a + k2))
+
+        append_component(verts, faces, r_verts, r_faces)
+
+    return make_mesh_object("LumiEyeRim2", verts, faces, smooth_all=True)
+
+
+def build_lumi_eye_shade3():
+    """FIX6 #2: LumiEyeShade3 (<300 tris, origin at body centre (0,0,0)).
+
+    Soft lower water-in-a-glass pool filling the lower ~40% of each oval, strictly inside it:
+    top edge is a gentle upward-curving meniscus (slightly higher at the sides, gently lower in middle),
+    bottom arc hugs the inner oval cleanly, with two intermediate rings so zero triangles ever
+    chord-clip through LumiEyes2's convex dome, sitting cleanly proud of the eye and under LumiEyeShine2.
+    """
+    verts, faces = [], []
+    seg_bot = 14
+    seg_top = 8  # N = 22 perimeter verts -> 2 eyes * (22 + 44 + 44 + 22) = 264 tris (<300!)
+
+    for sign in (-1, 1):
+        proj = make_eye_surface_projector(sign * EYE2_U, EYE2_V, tilt_angle=sign * 0.03)
+
+        def eye_pt(nx_ov, ny_ov, extra, is_edge=False):
+            # Smooth dome envelope strictly clears LumiEyes2's r=2/3 ridge everywhere (zero poke-through!)
+            # while sitting cleanly below LumiEyeShine2 (+0.012..0.014). At the outer edge, blend smoothly
+            # toward eye2_mesh_lift so the pool hugs the outer bevel tightly inside LumiEyeRim2.
+            dome_l = eye2_dome_lift(nx_ov, ny_ov)
+            mesh_l = eye2_mesh_lift(nx_ov, ny_ov)
+            lift = (0.35 * dome_l + 0.65 * mesh_l) if is_edge else max(dome_l, mesh_l)
+            return proj(nx_ov * EYE2_RX, ny_ov * EYE2_RZ, lift + extra)
+
+        # Lower 40% water pool strictly inside the oval (r_out = 0.975, meeting LumiEyeRim2 cleanly!):
+        # Sides meet the oval wall at ny_side = -0.15 (42.5% up from bottom, well below eye middle 0);
+        # Center dips gently to ny_center = -0.22 (39% up from bottom) like calm water in a glass!
+        r_out = 0.975
+        ny_side = -0.15
+        ny_center = -0.22
+        meniscus_rise = ny_side - ny_center  # +0.07 gentle upward curve toward sides!
+        a_end = math.asin(ny_side / r_out)
+        a_start = -pi - a_end
+        nx_side = r_out * cos(a_end)
+
+        perim = []
+        # Bottom arc following the oval from left wall to right wall
+        for i in range(seg_bot):
+            t = i / seg_bot
+            ang = a_start + (a_end - a_start) * t
+            perim.append((r_out * cos(ang), r_out * sin(ang)))
+        # Top meniscus curve from right wall (+nx_side) back to left wall (-nx_side)
+        for j in range(seg_top):
+            t = j / seg_top
+            u = 1.0 - 2.0 * t  # +1 -> -1
+            nx = nx_side * u
+            ny = ny_center + meniscus_rise * (u * u)
+            perim.append((nx, ny))
+
+        n_perim = len(perim)
+        cy_center = 0.5 * (ny_center - r_out)  # ~ -0.60
+
+        c_verts = []
+        c_faces = []
+        # Proud enough to clear LumiEyes2 cleanly everywhere, strictly below LumiEyeShine2 (+0.012..0.014)!
+        proud_c = 0.0055
+        proud_r1 = 0.0055
+        proud_r2 = 0.0055
+        proud_edge = 0.0035
+        proud_back = -0.0040
+
+        front_c = 0
+        back_c = 1
+        c_verts.append(eye_pt(0.0, cy_center, proud_c))
+        c_verts.append(eye_pt(0.0, cy_center, proud_back))
+
+        r_mid1 = len(c_verts)
+        for nx, ny in perim:
+            mx = nx * 0.40
+            my = cy_center + (ny - cy_center) * 0.40
+            c_verts.append(eye_pt(mx, my, proud_r1))
+
+        r_mid2 = len(c_verts)
+        for nx, ny in perim:
+            mx = nx * 0.74
+            my = cy_center + (ny - cy_center) * 0.74
+            c_verts.append(eye_pt(mx, my, proud_r2))
+
+        r_outer = len(c_verts)
+        for nx, ny in perim:
+            c_verts.append(eye_pt(nx, ny, proud_edge, is_edge=True))
+
+        for i in range(n_perim):
+            i2 = (i + 1) % n_perim
+            c_faces.append((front_c, r_mid1 + i, r_mid1 + i2))
+            c_faces.append((r_mid1 + i, r_mid2 + i, r_mid2 + i2, r_mid1 + i2))
+            c_faces.append((r_mid2 + i, r_outer + i, r_outer + i2, r_mid2 + i2))
+            c_faces.append((r_outer + i, back_c, r_outer + i2))
+
+        append_component(verts, faces, c_verts, c_faces)
+
+    return make_mesh_object("LumiEyeShade3", verts, faces, smooth_all=True)
+
+
 def build_lumi_cheeks():
     """5. LumiCheeks (rose, <1200 tris, origin (0,0,0), in place)."""
     verts, faces = [], []
@@ -2119,6 +2469,170 @@ def generate_body_color_texture():
 
     save_srgb_png(img, OUT / "LumiBodyColor.png")
     save_srgb_png(img, OUT / "LumiBodyColor_preview.png")
+
+
+def generate_body_color2_texture():
+    """FIX4: LumiBodyColor2.png (1024x1024) — pale frosted opalescent ivory-aqua glass (much paler & less saturated!).
+
+    Exact FIX4 palette:
+    - Large front & back areas: near-white warm ivory with a breath of aqua (#F2FCF9 to #DDF5F2)
+    - Turn toward silhouette: soft pale aqua (#A9E4E6)
+    - Thin rim band only: gentle medium aqua (#6CC4D2), NEVER dark teal
+    - Gentler frosted-glass volume highlights (top of head & skirt, cooler pale underside)
+    - Slightly warmer & brighter belly patch with soft feathered edge
+    - Richer tiny ivory & warm-gold glitter everywhere + clearly visible gold dust band on lower quarter & feet
+    - 100% periodic seam-free across back UV seam!
+    """
+    w, h = 1024, 1024
+    u_1d = (np.arange(w, dtype=np.float32) + 0.5) / float(w)
+    v_1d = (np.arange(h, dtype=np.float32) + 0.5) / float(h)
+    u_angle_1d = invert_body_u_from_uv(u_1d)
+    v_angle_1d = (1.0 - v_1d) * pi
+    u_grid, v_grid = np.meshgrid(u_angle_1d, v_angle_1d)
+
+    px, py, pz = eval_body_grid(u_grid, v_grid)
+    nx, ny, nz = compute_body_normals_grid(u_grid, v_grid)
+
+    c_ivory_hi   = hex_srgb("#EEFBF7")  # near-white warm ivory with breath of aqua (within #F2FCF9..#DDF5F2!)
+    c_ivory_mid  = hex_srgb("#DDF5F2")  # soft pale ivory-aqua broad front/back transition
+    c_pale_aqua  = hex_srgb("#A9E4E6")  # soft pale aqua turning toward silhouette
+    c_rim_aqua   = hex_srgb("#6CC4D2")  # thin medium aqua rim band (NEVER dark teal!)
+    c_top_hi     = hex_srgb("#F7FEFC")  # gentle frosted-glass upward highlight
+    c_down_cool  = hex_srgb("#A6DFE8")  # gentle cooler pale aqua underside
+    c_belly_warm = hex_srgb("#F8FDF7")  # warmer, brighter soft belly patch
+    c_belly_rim  = hex_srgb("#FFFDF6")  # whisper-soft warm ivory belly feather
+
+    def ss(e0, e1, val):
+        t = np.clip((val - e0) / (e1 - e0), 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+
+    # 1. Broad near-white ivory-aqua core (#F2FCF9 -> #DDF5F2), turning softly to pale aqua (#A9E4E6),
+    #    with ONLY a thin rim band reaching medium aqua (#6CC4D2)!
+    side = np.abs(nx)
+    t_mid  = ss(0.18, 0.56, side)
+    t_pale = ss(0.44, 0.82, side)
+    t_rim  = ss(0.78, 0.96, side)
+
+    img = np.zeros((h, w, 3), dtype=np.float32)
+    for c in range(3):
+        col = c_ivory_hi[c] * (1.0 - t_mid) + c_ivory_mid[c] * t_mid
+        col = col * (1.0 - t_pale) + c_pale_aqua[c] * t_pale
+        col = col * (1.0 - t_rim * 0.90) + c_rim_aqua[c] * (t_rim * 0.90)
+        img[:, :, c] = col
+
+    # Whisper-soft frosty glass outer edge catchlight at extreme grazing angle
+    rim_glint = np.exp(-((side - 0.990) / 0.024) ** 2) * (0.30 + 0.55 * ss(-0.5, 0.7, nz))
+    img = img * (1.0 - rim_glint[:, :, None] * 0.38) + c_top_hi[None, None, :] * (rim_glint[:, :, None] * 0.38)
+
+    # 2. Gentle frosted-glass upward highlights (top of head, shoulders, top of hip skirt)
+    up_hi = ss(0.24, 0.88, nz) * (0.28 + 0.24 * (1.0 - side))
+    skirt_shelf = np.exp(-((pz + 0.30) / 0.25) ** 2) * ss(0.08, 0.52, nz) * 0.20
+    up_total = np.clip(up_hi * 0.40 + skirt_shelf, 0.0, 0.38)[:, :, None]
+    img = img * (1.0 - up_total) + c_top_hi[None, None, :] * up_total
+
+    # 3. Gentle cooler pale aqua underside (smoothly faded into feet -> zero dark dimples!)
+    c_down_pale = hex_srgb("#B0E4EC")
+    foot_zone = ss(-0.82, -1.26, pz)
+    down_shade = ss(0.12, 0.82, -nz) * (0.32 * (1.0 - 0.82 * foot_zone))
+    img = img * (1.0 - down_shade[:, :, None]) + c_down_pale[None, None, :] * down_shade[:, :, None]
+
+    # Soft luminous frosted tips on the two little feet
+    foot_glow = ss(-1.26, -1.58, pz) * (0.42 + 0.40 * ss(-0.3, 0.7, -py))
+    img = img * (1.0 - foot_glow[:, :, None] * 0.48) + c_ivory_hi[None, None, :] * (foot_glow[:, :, None] * 0.48)
+
+    # 4. Slightly warmer and brighter belly patch with a very soft feathered edge
+    du_b = u_grid / 0.52
+    dv_b = (v_grid - 1.98) / 0.35
+    r2_b = du_b * du_b + dv_b * dv_b
+    front_mask = ss(0.15, 0.65, -ny)
+    belly_cradle = np.exp(-((np.sqrt(r2_b) - 1.12) / 0.25) ** 2) * front_mask * 0.14
+    img = img * (1.0 - belly_cradle[:, :, None]) + c_pale_aqua[None, None, :] * belly_cradle[:, :, None]
+    belly_soft = np.exp(-r2_b * 1.40) * front_mask
+    belly_edge = np.exp(-((np.sqrt(r2_b) - 0.90) / 0.18) ** 2) * front_mask * 0.24
+    img = img * (1.0 - belly_soft[:, :, None] * 0.50) + c_belly_warm[None, None, :] * (belly_soft[:, :, None] * 0.50)
+    img = img * (1.0 - belly_edge[:, :, None]) + c_belly_rim[None, None, :] * belly_edge[:, :, None]
+
+    # 5. Whisper-soft painterly frosted glass translucency mottling (100% periodic in u_grid, zero seams!)
+    swirl = (
+        0.5
+        + 0.26 * np.sin(u_grid * 2.0 + v_grid * 3.0)
+        + 0.24 * np.cos(u_grid * 3.0 - v_grid * 2.5 + 1.1)
+    )
+    swirl = (swirl - 0.5) * 0.022 * np.sin(v_grid)
+    img = np.clip(img + swirl[:, :, None], 0.0, 1.0)
+
+    # 6. Richer luminous glitter: sunlit champagne-gold & bright ivory specks (NEVER dark orange freckles!)
+    c_speck_ivory = (1.0, 0.996, 0.97)
+    c_speck_gold = (1.0, 0.87, 0.40)       # bright sunlit champagne gold!
+    c_speck_gold_warm = (1.0, 0.78, 0.25)  # warm luminous honey gold!
+    c_speck_turq = (0.72, 0.98, 1.0)
+
+    rng = random.Random(7403)
+    for _ in range(1150):
+        sx = rng.uniform(0.0, w)
+        sy = rng.uniform(24, h - 24)
+        u_s = sx / w
+        v_s = sy / h
+        if abs(u_s - 0.50) < 0.13 and 0.45 < v_s < 0.76:
+            if rng.random() < 0.80:
+                continue
+        r = rng.choices([1.0, 1.6, 2.5, 3.5], weights=[50, 30, 14, 6])[0]
+        col = rng.choices([c_speck_ivory, c_speck_gold, c_speck_gold_warm, c_speck_turq], weights=[46, 32, 14, 8])[0]
+        if col in (c_speck_gold, c_speck_gold_warm):
+            draw_gold_speck_periodic(img, sx, sy, r, col, alpha=rng.uniform(0.62, 0.96), sparkle=(r >= 3.0))
+        else:
+            draw_painted_speck_periodic(img, sx, sy, r, col, alpha=rng.uniform(0.62, 0.98), sparkle=(r >= 3.0))
+
+    # Clearly visible luminous warm-gold dust band on the lower quarter & feet (bright champagne shimmer!)
+    gold_band = np.exp(-((v_1d[:, None] - 0.145) / 0.090) ** 2) * 0.30
+    c_warm_dust = hex_srgb("#FFEFB8")
+    img = img * (1.0 - gold_band[:, :, None]) + c_warm_dust[None, None, :] * gold_band[:, :, None]
+
+    for _ in range(900):
+        sx = rng.uniform(0.0, w)
+        sy = rng.gauss(0.150 * h, 0.070 * h)
+        if 10 < sy < h - 10:
+            r = rng.choices([1.0, 1.7, 2.7, 3.7], weights=[42, 33, 18, 7])[0]
+            col = rng.choices([c_speck_gold, c_speck_gold_warm, c_speck_ivory], weights=[46, 32, 22])[0]
+            if col == c_speck_ivory:
+                draw_painted_speck_periodic(img, sx, sy, r, col, alpha=rng.uniform(0.70, 0.98), sparkle=(r >= 3.1))
+            else:
+                draw_gold_speck_periodic(img, sx, sy, r, col, alpha=rng.uniform(0.72, 0.98), sparkle=(r >= 3.1))
+
+    # IMPORTANT: bpy.data.images (8-bit default) stores sRGB directly — save directly so exact hex values match!
+    save_rgba_png(img, OUT / "LumiBodyColor2.png")
+
+
+def draw_gold_speck_periodic(img, cx, cy, radius, color_srgb, alpha=1.0, sparkle=False):
+    """Alpha-over blend for warm gold specks so they glitter crisply even over pale near-white ivory glass!"""
+    h, w, _ = img.shape
+    r_pad = int(math.ceil(radius * (3.2 if sparkle else 2.6)))
+    y0 = max(0, int(cy) - r_pad)
+    y1 = min(h, int(cy) + r_pad + 1)
+    if y0 >= y1:
+        return
+    xs_raw = np.arange(int(cx) - r_pad, int(cx) + r_pad + 1)
+    xs_mod = xs_raw % w
+    yy = np.arange(y0, y1)[:, None]
+    dx = (xs_raw - cx)[None, :]
+    dy = yy - cy
+    d2 = dx * dx + dy * dy
+
+    core = np.exp(-d2 / max(0.30, (radius * 0.58) ** 2))
+    halo = 0.42 * np.exp(-d2 / max(1.0, (radius * 1.80) ** 2))
+    g = core + halo
+    if sparkle:
+        sp_r = min(radius, 4.0)
+        sp_h = np.exp(-(dy * dy) / max(0.28, (sp_r * 0.24) ** 2)) * np.exp(-(dx * dx) / max(1.0, (sp_r * 2.4) ** 2))
+        sp_v = np.exp(-(dx * dx) / max(0.28, (sp_r * 0.24) ** 2)) * np.exp(-(dy * dy) / max(1.0, (sp_r * 2.6) ** 2))
+        g += 0.60 * (sp_h + sp_v)
+    a_mask = np.clip(g * alpha, 0.0, 1.0)[:, :, None]
+    col = np.array(color_srgb, dtype=np.float32)[None, None, :]
+    # Warm golden-white hot center inside each gold speck!
+    hot = np.array([1.0, 0.95, 0.72], dtype=np.float32)[None, None, :]
+    speck_col = col * (1.0 - core[:, :, None] * 0.45) + hot * (core[:, :, None] * 0.45)
+    patch = img[y0:y1, xs_mod, :]
+    img[y0:y1, xs_mod, :] = np.clip(patch * (1.0 - a_mask) + speck_col * a_mask, 0.0, 1.0)
 
 
 def generate_ear_color_texture():
@@ -3188,8 +3702,14 @@ def make_flat_game_emissive(name: str, hex_col: str, strength: float = 1.0):
     return mat
 
 
-def render_look_painted_triptych(meshes: dict[str, bpy.types.Mesh], placements: dict):
-    """FIX3: Flat game-like Front + Three-Quarter + Back side-by-side render (NO glass/refraction/gloss/bloom)."""
+def render_look_painted_triptych(
+    meshes: dict[str, bpy.types.Mesh],
+    placements: dict,
+    body_tex_name: str = "LumiBodyColor.png",
+    out_name: str = "LumiLookPainted_preview.png",
+    arm_srgb=(0.56, 0.85, 0.90),
+):
+    """FIX3/FIX4: Flat game-like Front + Three-Quarter + Back side-by-side render (NO glass/refraction/gloss/bloom)."""
     scene = bpy.context.scene
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
@@ -3197,9 +3717,9 @@ def render_look_painted_triptych(meshes: dict[str, bpy.types.Mesh], placements: 
     # Disable compositor bloom completely!
     scene.compositing_node_group = None
 
-    mat_body = make_flat_game_skin_material("FlatBody", OUT / "LumiBodyColor.png", alpha=0.90, em_strength=0.60)
+    mat_body = make_flat_game_skin_material("FlatBody", OUT / body_tex_name, alpha=0.90, em_strength=0.60)
     mat_ear = make_flat_game_skin_material("FlatEar", OUT / "LumiEarColor.png", alpha=0.90, em_strength=0.60)
-    mat_arm = make_flat_game_skin_material("FlatArm", None, fallback_srgb=(0.56, 0.85, 0.90), alpha=0.90, em_strength=0.60)
+    mat_arm = make_flat_game_skin_material("FlatArm", None, fallback_srgb=arm_srgb, alpha=0.90, em_strength=0.60)
     mat_ivory = make_flat_game_emissive("FlatIvory", "#FFFBF0", strength=1.0)
     mat_ear_inlay = make_flat_game_emissive("FlatEarInlay", "#E0FCFA", strength=0.95)
     mat_gold = make_flat_game_emissive("FlatGold", "#F5C443", strength=1.0)
@@ -3329,7 +3849,7 @@ def render_look_painted_triptych(meshes: dict[str, bpy.types.Mesh], placements: 
     scene.render.resolution_y = 760
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
-    scene.render.filepath = str(OUT / "LumiLookPainted_preview.png")
+    scene.render.filepath = str(OUT / out_name)
     bpy.ops.render.render(write_still=True)
 
 
@@ -3394,9 +3914,557 @@ def run_fix3():
     print("FIX3 export, textures, and flat look render complete!")
 
 
+def run_fix4():
+    """FIX4: Produce LumiBodyColor2.png and LumiLookPainted2_preview.png WITHOUT changing any FBX or existing texture."""
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
+
+    # Build meshes in memory ONLY (zero FBX exports, zero changes to existing textures!)
+    body_ob = build_lumi_body()
+    inlay2_ob = build_lumi_body_inlay2()
+    heart_ob = build_lumi_heart()
+    eyes_ob, _ = build_lumi_eyes()
+    eye_shade_ob = build_lumi_eye_shade()
+    eye_shine_ob = build_lumi_eye_shine()
+    cheeks_ob = build_lumi_cheeks()
+    ear_ob = build_lumi_ear()
+    ear_inlay_ob = build_lumi_ear_inlay()
+    ear_left_ob = build_mirrored_yz_mesh(ear_ob, "LumiEarLeft")
+    ear_inlay_left_ob = build_mirrored_yz_mesh(ear_inlay_ob, "LumiEarInlayLeft")
+    arm_ob = build_lumi_arm()
+    jewels_ob = build_lumi_jewels()
+    ear_ring_ob = build_lumi_ear_ring()
+    orbit_fine_ob = build_lumi_orbit_fine()
+    star4_ob = build_lumi_star_four()
+    star5_ob = build_lumi_star_five()
+
+    # Paint LumiBodyColor2.png ONLY
+    generate_body_color2_texture()
+
+    # Update metrics.json cleanly to record LumiBodyColor2.png
+    metrics_path = OUT / "metrics.json"
+    metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+    metrics["textures"]["LumiBodyColor2.png"] = [1024, 1024]
+    metrics_path.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+
+    all_scene_obs = [
+        body_ob, inlay2_ob, heart_ob, eyes_ob, eye_shade_ob, eye_shine_ob,
+        cheeks_ob, ear_ob, ear_inlay_ob, ear_left_ob, ear_inlay_left_ob,
+        arm_ob, jewels_ob, ear_ring_ob, orbit_fine_ob, star4_ob, star5_ob,
+    ]
+    saved_mesh_data = {ob.name: ob.data.copy() for ob in all_scene_obs}
+
+    # Render flat game-like triptych using LumiBodyColor2.png (pale frosted arms matching #CBEFF0!)
+    render_look_painted_triptych(
+        saved_mesh_data,
+        metrics["placements"],
+        body_tex_name="LumiBodyColor2.png",
+        out_name="LumiLookPainted2_preview.png",
+        arm_srgb=(0.80, 0.94, 0.95),
+    )
+    print("FIX4 texture and flat look render complete!")
+
+
+def render_look_eyes2_preview(meshes: dict[str, bpy.types.Mesh], placements: dict):
+    """FIX5: Flat game-like face close-up + whole companion front (14-stud readable) side by side."""
+    scene = bpy.context.scene
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
+    scene.compositing_node_group = None
+
+    mat_body = make_flat_game_skin_material("FlatBody2", OUT / "LumiBodyColor2.png", alpha=0.90, em_strength=0.60)
+    mat_ear = make_flat_game_skin_material("FlatEar2", OUT / "LumiEarColor.png", alpha=0.90, em_strength=0.60)
+    mat_arm = make_flat_game_skin_material("FlatArm2", None, fallback_srgb=(0.80, 0.94, 0.95), alpha=0.90, em_strength=0.60)
+    mat_ivory = make_flat_game_emissive("FlatIvory2", "#FFFBF0", strength=1.0)
+    mat_ear_inlay = make_flat_game_emissive("FlatEarInlay2", "#E0FCFA", strength=0.95)
+    mat_gold = make_flat_game_emissive("FlatGold2", "#F5C443", strength=1.0)
+    mat_turq = make_flat_game_emissive("FlatTurq2", "#58E6F5", strength=1.0)
+    # Exact FIX5 eye colours: luminous pale aqua-white base (brighter than frosted face!), exact #2F8FA3 shade, pure white shine!
+    mat_eyes2 = make_flat_game_emissive("FlatEyes2", "#E4FCFD", strength=0.98)
+    mat_shade2 = make_flat_game_emissive("FlatShade2", "#2F8FA3", strength=1.00)
+    mat_shine2 = make_flat_game_emissive("FlatShine2", "#FFFFFF", strength=1.25)
+    mat_rose = make_flat_game_emissive("FlatRose2", "#FFA3BA", strength=0.95)
+    mat_heart = make_flat_game_emissive("FlatHeart2", "#FFE074", strength=1.0)
+
+    def sp(key, name, mat, loc=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1)):
+        data = meshes[key].copy()
+        data.materials.clear()
+        data.materials.append(mat)
+        ob = bpy.data.objects.new(name, data)
+        ob.location = Vector(loc)
+        ob.rotation_euler = Euler(rot, "XYZ")
+        ob.scale = Vector(scale)
+        scene.collection.objects.link(ob)
+        return ob
+
+    p = placements
+    sp("LumiBody", "Body", mat_body)
+    sp("LumiBodyInlay2", "Inlay2", mat_ivory)
+    # All three new eye pieces sit at body origin (0, 0, 0)!
+    sp("LumiEyes2", "Eyes2", mat_eyes2)
+    sp("LumiEyeShade2", "EyeShade2", mat_shade2)
+    sp("LumiEyeShine2", "EyeShine2", mat_shine2)
+    sp("LumiCheeks", "Cheeks", mat_rose)
+    sp("LumiJewels", "Jewels", mat_gold)
+    sp("LumiHeart", "Heart", mat_heart, loc=p["LumiHeart"]["position"], rot=p["LumiHeart"]["rotation_rad"])
+
+    ep_r = p["LumiEar"]["right"]
+    sp("LumiEar", "EarR", mat_ear, loc=ep_r["position"], rot=ep_r["rotation_rad"], scale=ep_r["scale"])
+    sp("LumiEarInlay", "EarInlayR", mat_ear_inlay, loc=ep_r["position"], rot=ep_r["rotation_rad"], scale=ep_r["scale"])
+    ep_l = p["LumiEarLeft"]
+    sp("LumiEarLeft", "EarL", mat_ear, loc=ep_l["position"], rot=ep_l["rotation_rad"], scale=ep_l["scale"])
+    sp("LumiEarInlayLeft", "EarInlayL", mat_ear_inlay, loc=ep_l["position"], rot=ep_l["rotation_rad"], scale=ep_l["scale"])
+
+    er = p["LumiEarRing"]
+    sp("LumiEarRing", "EarRing", mat_gold, loc=er["position"], rot=er["rotation_rad"])
+
+    for side_key in ("right", "left"):
+        ap = p["LumiArm"][side_key]
+        sp("LumiArm", f"Arm_{side_key}", mat_arm, loc=ap["position"], rot=ap["rotation_rad"], scale=ap["scale"])
+
+    o_gold = p["LumiOrbit"]["gold"]
+    o_turq = p["LumiOrbit"]["turquoise"]
+    sp("LumiOrbitFine", "OrbitGold", mat_gold, loc=o_gold["position"], rot=o_gold["rotation_rad"], scale=[o_gold["scale"]] * 3)
+    sp("LumiOrbitFine", "OrbitTurq", mat_turq, loc=o_turq["position"], rot=o_turq["rotation_rad"], scale=[o_turq["scale"]] * 3)
+
+    for idx, (orb, ang, star_key, mat, s_sz) in enumerate([
+        (o_gold, -0.22, "LumiStarFive", mat_gold, 0.36),
+        (o_gold, pi - 0.18, "LumiStarFive", mat_gold, 0.32),
+        (o_turq, pi + 0.25, "LumiStarFour", mat_turq, 0.36),
+        (o_turq, 0.32, "LumiStarFour", mat_ivory, 0.32),
+    ]):
+        rm = Euler(orb["rotation_rad"], "XYZ").to_matrix()
+        spos = Vector(orb["position"]) + rm @ (Vector((cos(ang), sin(ang), 0.0)) * orb["scale"])
+        sp(star_key, f"OrbitStar_{idx}", mat, loc=spos, rot=(0, 0, 0.15 * idx), scale=(s_sz, s_sz, s_sz))
+
+    for idx, (skey, mat, loc, rot, sc) in enumerate([
+        ("LumiStarFour", mat_ivory, (-1.85, -0.35, 1.55), (0.0, 0.0, 0.12), 0.42),
+        ("LumiStarFive", mat_gold, (1.88, -0.20, 1.15), (0.08, -0.12, -0.10), 0.34),
+        ("LumiStarFive", mat_gold, (-2.05, 0.10, 0.25), (-0.08, 0.12, 0.18), 0.32),
+        ("LumiStarFour", mat_turq, (1.92, -0.30, -0.45), (0.05, 0.10, -0.18), 0.36),
+    ]):
+        sp(skey, f"LooseStar_{idx}", mat, loc=loc, rot=rot, scale=(sc, sc, sc))
+
+    # World: Night-blue #0B0C22 + flat Roblox-like ambient
+    scene.world.use_nodes = True
+    wnt = scene.world.node_tree
+    wnt.nodes.clear()
+    wout = wnt.nodes.new("ShaderNodeOutputWorld")
+    lp = wnt.nodes.new("ShaderNodeLightPath")
+    bg_cam = wnt.nodes.new("ShaderNodeBackground")
+    bg_cam.inputs["Color"].default_value = (0.0036, 0.0040, 0.0165, 1.0)
+    bg_cam.inputs["Strength"].default_value = 1.0
+    bg_amb = wnt.nodes.new("ShaderNodeBackground")
+    bg_amb.inputs["Color"].default_value = (0.72, 0.80, 0.92, 1.0)
+    bg_amb.inputs["Strength"].default_value = 0.12
+    mix_bg = wnt.nodes.new("ShaderNodeMixShader")
+    wnt.links.new(lp.outputs["Is Camera Ray"], mix_bg.inputs["Fac"])
+    wnt.links.new(bg_amb.outputs["Background"], mix_bg.inputs[1])
+    wnt.links.new(bg_cam.outputs["Background"], mix_bg.inputs[2])
+    wnt.links.new(mix_bg.outputs["Shader"], wout.inputs["Surface"])
+
+    ld = bpy.data.lights.new("GameSun", type="SUN")
+    ld.energy = 0.16
+    ld.color = (0.95, 0.97, 1.0)
+    lo = bpy.data.objects.new("GameSun", ld)
+    lo.rotation_euler = Euler((math.radians(52.0), 0.0, math.radians(-18.0)), "XYZ")
+    scene.collection.objects.link(lo)
+
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 48
+    scene.cycles.use_denoising = True
+    scene.cycles.max_bounces = 4
+    scene.cycles.transparent_max_bounces = 8
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.exposure = 0.0
+
+    cam_data = bpy.data.cameras.new("EyesCam")
+    cam = bpy.data.objects.new("EyesCam", cam_data)
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+
+    # Panel A: Face close-up (800 x 900)
+    cam_data.type = "PERSP"
+    cam_data.lens = 65.0
+    cam.location = Vector((0.0, -4.4, 0.85))
+    cam.rotation_euler = (Vector((0.0, -0.35, 0.62)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+    scene.render.resolution_x = 800
+    scene.render.resolution_y = 900
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    p_face = "/tmp/lumi_eyes2_face.png"
+    scene.render.filepath = p_face
+    bpy.ops.render.render(write_still=True)
+
+    # Panel B: Whole companion from the front at 14 studs (800 x 900)
+    cam_data.lens = 58.0
+    cam.location = Vector((0.0, -14.0, 1.40))
+    cam.rotation_euler = (Vector((0.0, 0.0, 0.55)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+    p_front = "/tmp/lumi_eyes2_front14.png"
+    scene.render.filepath = p_front
+    bpy.ops.render.render(write_still=True)
+
+    # Stitch Panel A | Panel B side by side directly into LumiLookEyes2_preview.png inside Blender
+    img_a = bpy.data.images.load(p_face, check_existing=False)
+    img_b = bpy.data.images.load(p_front, check_existing=False)
+    w, h = img_a.size[0], img_a.size[1]
+    arr_a = np.array(img_a.pixels[:], dtype=np.float32).reshape((h, w, 4))
+    arr_b = np.array(img_b.pixels[:], dtype=np.float32).reshape((h, w, 4))
+    combined = np.concatenate([arr_a, arr_b], axis=1)
+    out_img = bpy.data.images.new("LumiLookEyes2_preview.png", width=w * 2, height=h, alpha=False)
+    out_img.pixels.foreach_set(combined.ravel())
+    out_img.filepath_raw = str(OUT / "LumiLookEyes2_preview.png")
+    out_img.file_format = "PNG"
+    out_img.save()
+    for im in (img_a, img_b, out_img):
+        bpy.data.images.remove(im)
+
+
+def run_fix5():
+    """FIX5: Export ONLY LumiEyes2.fbx, LumiEyeShade2.fbx, LumiEyeShine2.fbx + previews + metrics.json.
+
+    Does NOT touch any existing FBX or texture!
+    """
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
+
+    # Build supporting meshes in memory only (no export of existing meshes!)
+    body_ob = build_lumi_body()
+    inlay2_ob = build_lumi_body_inlay2()
+    heart_ob = build_lumi_heart()
+    cheeks_ob = build_lumi_cheeks()
+    ear_ob = build_lumi_ear()
+    ear_inlay_ob = build_lumi_ear_inlay()
+    ear_left_ob = build_mirrored_yz_mesh(ear_ob, "LumiEarLeft")
+    ear_inlay_left_ob = build_mirrored_yz_mesh(ear_inlay_ob, "LumiEarInlayLeft")
+    arm_ob = build_lumi_arm()
+    jewels_ob = build_lumi_jewels()
+    ear_ring_ob = build_lumi_ear_ring()
+    orbit_fine_ob = build_lumi_orbit_fine()
+    star4_ob = build_lumi_star_four()
+    star5_ob = build_lumi_star_five()
+
+    # Build the 3 new FIX5 eye pieces (all with origin at body centre (0,0,0)!)
+    eyes2_ob, eye2_center = build_lumi_eyes2()
+    shade2_ob = build_lumi_eye_shade2()
+    shine2_ob = build_lumi_eye_shine2()
+
+    all_scene_obs = [
+        body_ob, inlay2_ob, heart_ob, eyes2_ob, shade2_ob, shine2_ob,
+        cheeks_ob, ear_ob, ear_inlay_ob, ear_left_ob, ear_inlay_left_ob,
+        arm_ob, jewels_ob, ear_ring_ob, orbit_fine_ob, star4_ob, star5_ob,
+    ]
+    for ob in all_scene_obs:
+        ob.hide_render = True
+
+    inlay_col = (0.94, 0.72, 0.22)
+    teal_col = (0.18, 0.56, 0.64)
+
+    new_eye_pieces = [
+        (eyes2_ob, False, inlay_col, (0.20, -1.0, 0.15)),
+        (shade2_ob, False, teal_col, (0.20, -1.0, 0.15)),
+        (shine2_ob, False, inlay_col, (0.20, -1.0, 0.15)),
+    ]
+
+    new_metrics = {}
+    for ob, has_uv, col, vdir in new_eye_pieces:
+        ob.hide_render = False
+        info = ensure_uvs_and_export(ob, has_uv, col, vdir, clay_preview=True)
+        ob.hide_render = True
+        new_metrics[ob.name] = info
+
+    assert new_metrics["LumiEyes2"]["triangles"] < 800, f"LumiEyes2 tris: {new_metrics['LumiEyes2']['triangles']}"
+    assert new_metrics["LumiEyeShade2"]["triangles"] < 300, f"LumiEyeShade2 tris: {new_metrics['LumiEyeShade2']['triangles']}"
+    assert new_metrics["LumiEyeShine2"]["triangles"] < 300, f"LumiEyeShine2 tris: {new_metrics['LumiEyeShine2']['triangles']}"
+
+    # Update metrics.json preserving all existing entries
+    metrics_path = OUT / "metrics.json"
+    metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+    metrics["meshes"]["LumiEyes2"] = new_metrics["LumiEyes2"]
+    metrics["meshes"]["LumiEyeShade2"] = new_metrics["LumiEyeShade2"]
+    metrics["meshes"]["LumiEyeShine2"] = new_metrics["LumiEyeShine2"]
+
+    blink_pivot = [round(eye2_center.x, 4), round(eye2_center.y, 4), round(eye2_center.z, 4)]
+    metrics["placements"]["LumiEyes2"] = {
+        "position": [0.0, 0.0, 0.0],
+        "rotation_rad": [0.0, 0.0, 0.0],
+        "rotation_deg": [0.0, 0.0, 0.0],
+        "blink_pivot": blink_pivot,
+        "note": "Exported in place at body centre (0,0,0); squash vertically around blink_pivot for blinking",
+    }
+    metrics["placements"]["LumiEyeShade2"] = {
+        "position": [0.0, 0.0, 0.0],
+        "rotation_rad": [0.0, 0.0, 0.0],
+        "rotation_deg": [0.0, 0.0, 0.0],
+        "blink_pivot": blink_pivot,
+    }
+    metrics["placements"]["LumiEyeShine2"] = {
+        "position": [0.0, 0.0, 0.0],
+        "rotation_rad": [0.0, 0.0, 0.0],
+        "rotation_deg": [0.0, 0.0, 0.0],
+        "blink_pivot": blink_pivot,
+    }
+    metrics_path.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+
+    saved_mesh_data = {ob.name: ob.data.copy() for ob in all_scene_obs}
+    render_look_eyes2_preview(saved_mesh_data, metrics["placements"])
+    print("FIX5 export and panels complete!")
+
+
+def render_look_eyes3_preview(meshes: dict[str, bpy.types.Mesh], placements: dict):
+    """FIX6: Flat game-like face close-up + whole companion front (14 studs) with LumiEyeRim2 + LumiEyeShade3."""
+    scene = bpy.context.scene
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
+    scene.compositing_node_group = None
+
+    mat_body = make_flat_game_skin_material("FlatBody3", OUT / "LumiBodyColor2.png", alpha=0.90, em_strength=0.60)
+    mat_ear = make_flat_game_skin_material("FlatEar3", OUT / "LumiEarColor.png", alpha=0.90, em_strength=0.60)
+    mat_arm = make_flat_game_skin_material("FlatArm3", None, fallback_srgb=(0.80, 0.94, 0.95), alpha=0.90, em_strength=0.60)
+    mat_ivory = make_flat_game_emissive("FlatIvory3", "#FFFBF0", strength=1.0)
+    mat_ear_inlay = make_flat_game_emissive("FlatEarInlay3", "#E0FCFA", strength=0.95)
+    mat_gold = make_flat_game_emissive("FlatGold3", "#F5C443", strength=1.0)
+    mat_turq = make_flat_game_emissive("FlatTurq3", "#58E6F5", strength=1.0)
+    # Exact FIX6 eye colours:
+    # eye base flat pale aqua-white emission, rim flat medium teal #2F8FA3,
+    # shade flat light aqua-teal #7CCFD9, shine flat white #FFFFFF
+    mat_eyes2 = make_flat_game_emissive("FlatEyes2_F6", "#EBFEFF", strength=1.00)
+    mat_rim2 = make_flat_game_emissive("FlatRim2_F6", "#2F8FA3", strength=1.00)
+    mat_shade3 = make_flat_game_emissive("FlatShade3_F6", "#7CCFD9", strength=1.00)
+    mat_shine2 = make_flat_game_emissive("FlatShine2_F6", "#FFFFFF", strength=1.22)
+    mat_rose = make_flat_game_emissive("FlatRose3", "#FFA3BA", strength=0.95)
+    mat_heart = make_flat_game_emissive("FlatHeart3", "#FFE074", strength=1.0)
+
+    def sp(key, name, mat, loc=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1)):
+        data = meshes[key].copy()
+        data.materials.clear()
+        data.materials.append(mat)
+        ob = bpy.data.objects.new(name, data)
+        ob.location = Vector(loc)
+        ob.rotation_euler = Euler(rot, "XYZ")
+        ob.scale = Vector(scale)
+        scene.collection.objects.link(ob)
+        return ob
+
+    p = placements
+    sp("LumiBody", "Body", mat_body)
+    sp("LumiBodyInlay2", "Inlay2", mat_ivory)
+    # All eye pieces sit at body origin (0, 0, 0)!
+    sp("LumiEyes2", "Eyes2", mat_eyes2)
+    sp("LumiEyeRim2", "EyeRim2", mat_rim2)
+    sp("LumiEyeShade3", "EyeShade3", mat_shade3)
+    sp("LumiEyeShine2", "EyeShine2", mat_shine2)
+    sp("LumiCheeks", "Cheeks", mat_rose)
+    sp("LumiJewels", "Jewels", mat_gold)
+    sp("LumiHeart", "Heart", mat_heart, loc=p["LumiHeart"]["position"], rot=p["LumiHeart"]["rotation_rad"])
+
+    ep_r = p["LumiEar"]["right"]
+    sp("LumiEar", "EarR", mat_ear, loc=ep_r["position"], rot=ep_r["rotation_rad"], scale=ep_r["scale"])
+    sp("LumiEarInlay", "EarInlayR", mat_ear_inlay, loc=ep_r["position"], rot=ep_r["rotation_rad"], scale=ep_r["scale"])
+    ep_l = p["LumiEarLeft"]
+    sp("LumiEarLeft", "EarL", mat_ear, loc=ep_l["position"], rot=ep_l["rotation_rad"], scale=ep_l["scale"])
+    sp("LumiEarInlayLeft", "EarInlayL", mat_ear_inlay, loc=ep_l["position"], rot=ep_l["rotation_rad"], scale=ep_l["scale"])
+
+    er = p["LumiEarRing"]
+    sp("LumiEarRing", "EarRing", mat_gold, loc=er["position"], rot=er["rotation_rad"])
+
+    for side_key in ("right", "left"):
+        ap = p["LumiArm"][side_key]
+        sp("LumiArm", f"Arm_{side_key}", mat_arm, loc=ap["position"], rot=ap["rotation_rad"], scale=ap["scale"])
+
+    o_gold = p["LumiOrbit"]["gold"]
+    o_turq = p["LumiOrbit"]["turquoise"]
+    sp("LumiOrbitFine", "OrbitGold", mat_gold, loc=o_gold["position"], rot=o_gold["rotation_rad"], scale=[o_gold["scale"]] * 3)
+    sp("LumiOrbitFine", "OrbitTurq", mat_turq, loc=o_turq["position"], rot=o_turq["rotation_rad"], scale=[o_turq["scale"]] * 3)
+
+    for idx, (orb, ang, star_key, mat, s_sz) in enumerate([
+        (o_gold, -0.22, "LumiStarFive", mat_gold, 0.36),
+        (o_gold, pi - 0.18, "LumiStarFive", mat_gold, 0.32),
+        (o_turq, pi + 0.25, "LumiStarFour", mat_turq, 0.36),
+        (o_turq, 0.32, "LumiStarFour", mat_ivory, 0.32),
+    ]):
+        rm = Euler(orb["rotation_rad"], "XYZ").to_matrix()
+        spos = Vector(orb["position"]) + rm @ (Vector((cos(ang), sin(ang), 0.0)) * orb["scale"])
+        sp(star_key, f"OrbitStar_{idx}", mat, loc=spos, rot=(0, 0, 0.15 * idx), scale=(s_sz, s_sz, s_sz))
+
+    for idx, (skey, mat, loc, rot, sc) in enumerate([
+        ("LumiStarFour", mat_ivory, (-1.85, -0.35, 1.55), (0.0, 0.0, 0.12), 0.42),
+        ("LumiStarFive", mat_gold, (1.88, -0.20, 1.15), (0.08, -0.12, -0.10), 0.34),
+        ("LumiStarFive", mat_gold, (-2.05, 0.10, 0.25), (-0.08, 0.12, 0.18), 0.32),
+        ("LumiStarFour", mat_turq, (1.92, -0.30, -0.45), (0.05, 0.10, -0.18), 0.36),
+    ]):
+        sp(skey, f"LooseStar_{idx}", mat, loc=loc, rot=rot, scale=(sc, sc, sc))
+
+    # World: Night-blue #0B0C22 + flat Roblox-like ambient
+    scene.world.use_nodes = True
+    wnt = scene.world.node_tree
+    wnt.nodes.clear()
+    wout = wnt.nodes.new("ShaderNodeOutputWorld")
+    lp = wnt.nodes.new("ShaderNodeLightPath")
+    bg_cam = wnt.nodes.new("ShaderNodeBackground")
+    bg_cam.inputs["Color"].default_value = (0.0036, 0.0040, 0.0165, 1.0)
+    bg_cam.inputs["Strength"].default_value = 1.0
+    bg_amb = wnt.nodes.new("ShaderNodeBackground")
+    bg_amb.inputs["Color"].default_value = (0.72, 0.80, 0.92, 1.0)
+    bg_amb.inputs["Strength"].default_value = 0.14
+    mix_bg = wnt.nodes.new("ShaderNodeMixShader")
+    wnt.links.new(lp.outputs["Is Camera Ray"], mix_bg.inputs["Fac"])
+    wnt.links.new(bg_amb.outputs["Background"], mix_bg.inputs[1])
+    wnt.links.new(bg_cam.outputs["Background"], mix_bg.inputs[2])
+    wnt.links.new(mix_bg.outputs["Shader"], wout.inputs["Surface"])
+
+    ld = bpy.data.lights.new("GameSun", type="SUN")
+    ld.energy = 0.18
+    ld.color = (0.95, 0.97, 1.0)
+    lo = bpy.data.objects.new("GameSun", ld)
+    lo.rotation_euler = Euler((math.radians(52.0), 0.0, math.radians(-18.0)), "XYZ")
+    scene.collection.objects.link(lo)
+
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 48
+    scene.cycles.use_denoising = True
+    scene.cycles.max_bounces = 4
+    scene.cycles.transparent_max_bounces = 8
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.exposure = 0.0
+
+    cam_data = bpy.data.cameras.new("Eyes3Cam")
+    cam = bpy.data.objects.new("Eyes3Cam", cam_data)
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+
+    # Panel A: Face close-up (800 x 900)
+    cam_data.type = "PERSP"
+    cam_data.lens = 65.0
+    cam.location = Vector((0.0, -4.4, 0.85))
+    cam.rotation_euler = (Vector((0.0, -0.35, 0.62)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+    scene.render.resolution_x = 800
+    scene.render.resolution_y = 900
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    p_face = "/tmp/lumi_eyes3_face.png"
+    scene.render.filepath = p_face
+    bpy.ops.render.render(write_still=True)
+
+    # Panel B: Whole companion from the front at 14 studs (800 x 900)
+    cam_data.lens = 58.0
+    cam.location = Vector((0.0, -14.0, 1.40))
+    cam.rotation_euler = (Vector((0.0, 0.0, 0.55)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+    p_front = "/tmp/lumi_eyes3_front14.png"
+    scene.render.filepath = p_front
+    bpy.ops.render.render(write_still=True)
+
+    # Stitch Panel A | Panel B side by side directly into LumiLookEyes3_preview.png inside Blender
+    img_a = bpy.data.images.load(p_face, check_existing=False)
+    img_b = bpy.data.images.load(p_front, check_existing=False)
+    w, h = img_a.size[0], img_a.size[1]
+    arr_a = np.array(img_a.pixels[:], dtype=np.float32).reshape((h, w, 4))
+    arr_b = np.array(img_b.pixels[:], dtype=np.float32).reshape((h, w, 4))
+    combined = np.concatenate([arr_a, arr_b], axis=1)
+    out_img = bpy.data.images.new("LumiLookEyes3_preview.png", width=w * 2, height=h, alpha=False)
+    out_img.pixels.foreach_set(combined.ravel())
+    out_img.filepath_raw = str(OUT / "LumiLookEyes3_preview.png")
+    out_img.file_format = "PNG"
+    out_img.save()
+    for im in (img_a, img_b, out_img):
+        bpy.data.images.remove(im)
+
+
+def run_fix6():
+    """FIX6: Export ONLY LumiEyeRim2.fbx and LumiEyeShade3.fbx + previews + metrics.json.
+
+    Does NOT touch LumiEyes2, LumiEyeShine2, or any existing FBX or texture!
+    """
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
+
+    # Build supporting meshes in memory only (NO export of any existing mesh!)
+    body_ob = build_lumi_body()
+    inlay2_ob = build_lumi_body_inlay2()
+    heart_ob = build_lumi_heart()
+    eyes2_ob, eye2_center = build_lumi_eyes2()
+    shine2_ob = build_lumi_eye_shine2()
+    cheeks_ob = build_lumi_cheeks()
+    ear_ob = build_lumi_ear()
+    ear_inlay_ob = build_lumi_ear_inlay()
+    ear_left_ob = build_mirrored_yz_mesh(ear_ob, "LumiEarLeft")
+    ear_inlay_left_ob = build_mirrored_yz_mesh(ear_inlay_ob, "LumiEarInlayLeft")
+    arm_ob = build_lumi_arm()
+    jewels_ob = build_lumi_jewels()
+    ear_ring_ob = build_lumi_ear_ring()
+    orbit_fine_ob = build_lumi_orbit_fine()
+    star4_ob = build_lumi_star_four()
+    star5_ob = build_lumi_star_five()
+
+    # Build the 2 new FIX6 eye pieces (both with origin at body centre (0,0,0)!)
+    rim2_ob = build_lumi_eye_rim2()
+    shade3_ob = build_lumi_eye_shade3()
+
+    all_scene_obs = [
+        body_ob, inlay2_ob, heart_ob, eyes2_ob, rim2_ob, shade3_ob, shine2_ob,
+        cheeks_ob, ear_ob, ear_inlay_ob, ear_left_ob, ear_inlay_left_ob,
+        arm_ob, jewels_ob, ear_ring_ob, orbit_fine_ob, star4_ob, star5_ob,
+    ]
+    for ob in all_scene_obs:
+        ob.hide_render = True
+
+    teal_col = (0.18, 0.56, 0.64)
+    aqua_col = (0.49, 0.81, 0.85)
+
+    new_pieces = [
+        (rim2_ob, False, teal_col, (0.20, -1.0, 0.15)),
+        (shade3_ob, False, aqua_col, (0.20, -1.0, 0.15)),
+    ]
+
+    new_metrics = {}
+    for ob, has_uv, col, vdir in new_pieces:
+        ob.hide_render = False
+        info = ensure_uvs_and_export(ob, has_uv, col, vdir, clay_preview=True)
+        ob.hide_render = True
+        new_metrics[ob.name] = info
+
+    assert new_metrics["LumiEyeRim2"]["triangles"] < 400, f"LumiEyeRim2 tris: {new_metrics['LumiEyeRim2']['triangles']}"
+    assert new_metrics["LumiEyeShade3"]["triangles"] < 300, f"LumiEyeShade3 tris: {new_metrics['LumiEyeShade3']['triangles']}"
+
+    # Update metrics.json preserving all existing entries
+    metrics_path = OUT / "metrics.json"
+    metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+    metrics["meshes"]["LumiEyeRim2"] = new_metrics["LumiEyeRim2"]
+    metrics["meshes"]["LumiEyeShade3"] = new_metrics["LumiEyeShade3"]
+
+    blink_pivot = [round(eye2_center.x, 4), round(eye2_center.y, 4), round(eye2_center.z, 4)]
+    metrics["placements"]["LumiEyeRim2"] = {
+        "position": [0.0, 0.0, 0.0],
+        "rotation_rad": [0.0, 0.0, 0.0],
+        "rotation_deg": [0.0, 0.0, 0.0],
+        "blink_pivot": blink_pivot,
+        "note": "Exported in place at body centre (0,0,0); thin 0.035-stud outline ring hugging LumiEyes2",
+    }
+    metrics["placements"]["LumiEyeShade3"] = {
+        "position": [0.0, 0.0, 0.0],
+        "rotation_rad": [0.0, 0.0, 0.0],
+        "rotation_deg": [0.0, 0.0, 0.0],
+        "blink_pivot": blink_pivot,
+        "note": "Exported in place at body centre (0,0,0); soft lower-40% aqua water-pool shade replacing LumiEyeShade2",
+    }
+    metrics_path.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+
+    saved_mesh_data = {ob.name: ob.data.copy() for ob in all_scene_obs}
+    render_look_eyes3_preview(saved_mesh_data, metrics["placements"])
+    print("FIX6 export and panels complete!")
+
+
 if __name__ == "__main__":
     extra_args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    if "--fix3" in extra_args or "fix3" in extra_args:
+    if "--fix6" in extra_args or "fix6" in extra_args:
+        run_fix6()
+    elif "--fix5" in extra_args or "fix5" in extra_args:
+        run_fix5()
+    elif "--fix4" in extra_args or "fix4" in extra_args:
+        run_fix4()
+    elif "--fix3" in extra_args or "fix3" in extra_args:
         run_fix3()
     elif "--fix2" in extra_args or "fix2" in extra_args:
         run_fix2()

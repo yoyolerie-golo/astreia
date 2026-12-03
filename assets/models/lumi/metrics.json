@@ -342,6 +342,96 @@
         0.0,
         0.0
       ]
+    },
+    "LumiEyes2": {
+      "triangles": 416,
+      "native_size": [
+        0.9764,
+        0.2282,
+        0.5389
+      ],
+      "bbox_center": [
+        0.0,
+        -0.8386,
+        0.5742
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEyeShade2": {
+      "triangles": 224,
+      "native_size": [
+        0.8918,
+        0.0725,
+        0.091
+      ],
+      "bbox_center": [
+        0.0,
+        -0.8688,
+        0.4281
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEyeShine2": {
+      "triangles": 192,
+      "native_size": [
+        0.8717,
+        0.1157,
+        0.2784
+      ],
+      "bbox_center": [
+        -0.0015,
+        -0.8532,
+        0.6253
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEyeRim2": {
+      "triangles": 384,
+      "native_size": [
+        1.0298,
+        0.195,
+        0.558
+      ],
+      "bbox_center": [
+        0.0,
+        -0.7932,
+        0.5948
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEyeShade3": {
+      "triangles": 264,
+      "native_size": [
+        0.9825,
+        0.1505,
+        0.2146
+      ],
+      "bbox_center": [
+        0.0,
+        -0.8322,
+        0.4724
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
     }
   },
   "placements": {
@@ -578,6 +668,119 @@
     },
     "LumiOrbitFine": {
       "note": "Drop-in replacement for LumiOrbit using the exact same gold and turquoise placements"
+    },
+    "LumiEyes2": {
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_rad": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "blink_pivot": [
+        0.0,
+        -0.7997,
+        0.6051
+      ],
+      "note": "Exported in place at body centre (0,0,0); squash vertically around blink_pivot for blinking"
+    },
+    "LumiEyeShade2": {
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_rad": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "blink_pivot": [
+        0.0,
+        -0.7997,
+        0.6051
+      ]
+    },
+    "LumiEyeShine2": {
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_rad": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "blink_pivot": [
+        0.0,
+        -0.7997,
+        0.6051
+      ]
+    },
+    "LumiEyeRim2": {
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_rad": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "blink_pivot": [
+        0.0,
+        -0.7997,
+        0.6051
+      ],
+      "note": "Exported in place at body centre (0,0,0); thin 0.035-stud outline ring hugging LumiEyes2"
+    },
+    "LumiEyeShade3": {
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_rad": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "blink_pivot": [
+        0.0,
+        -0.7997,
+        0.6051
+      ],
+      "note": "Exported in place at body centre (0,0,0); soft lower-40% aqua water-pool shade replacing LumiEyeShade2"
     }
   },
   "textures": {
@@ -595,6 +798,10 @@
     ],
     "LumiEarColor.png": [
       512,
+      1024
+    ],
+    "LumiBodyColor2.png": [
+      1024,
       1024
     ]
   }

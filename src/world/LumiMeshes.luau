@@ -18,6 +18,11 @@ return {
 		LumiOrbit = "rbxassetid://70783025452427",
 		LumiStarFour = "rbxassetid://128025848410068",
 		LumiStarFive = "rbxassetid://96180282618775",
+		-- The sculpted eye layers are an optional set. Never mix them with the old shapes.
+		LumiEyes2 = "rbxassetid://102068822400874",
+		LumiEyeRim2 = "rbxassetid://77602816884370",
+		LumiEyeShade3 = "rbxassetid://126530744112023",
+		LumiEyeShine2 = "rbxassetid://93792187030805",
 		-- Optional (an empty id keeps the older piece): clean inlay, fine orbit wire and true left ears.
 		LumiBodyInlay2 = "rbxassetid://78674592036425",
 		LumiOrbitFine = "rbxassetid://110935113061070",
