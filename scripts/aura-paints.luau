@@ -7,6 +7,9 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 -- A fresh copy: the command bar keeps the result of an earlier require.
 local textures = require(game.StarterPlayer.StarterPlayerScripts.Client.Modules.AuraTextures:Clone()) :: { [string]: string }
+-- The legacy LumiBodyPaint contains only light, not albedo. LumiBodyColor and LumiEarColor
+-- are full-colour maps and use both channels, like the default templates below.
+local GLOW_ONLY: { [string]: boolean } = { LumiBodyPaint = true }
 
 local old = ReplicatedStorage:FindFirstChild("AstreiaAuraPaints")
 if old then
@@ -19,7 +22,9 @@ for key, id in textures do
 	if id ~= "" then
 		local paint = Instance.new("SurfaceAppearance")
 		paint.Name = key
-		paint.ColorMap = id
+		if not GLOW_ONLY[key] then
+			paint.ColorMap = id
+		end
 		paint.EmissiveMaskContent = Content.fromUri(id)
 		paint.AlphaMode = Enum.AlphaMode.Transparency
 		paint:SetAttribute("Map", id)

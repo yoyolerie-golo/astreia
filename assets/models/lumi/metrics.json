@@ -1,0 +1,844 @@
+{
+  "total_triangles": 11614,
+  "meshes": {
+    "LumiBody": {
+      "triangles": 2728,
+      "native_size": [
+        2.2612,
+        2.1323,
+        3.2137
+      ],
+      "bbox_center": [
+        0.0,
+        -0.0308,
+        0.0332
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiBodyInlay": {
+      "triangles": 2440,
+      "native_size": [
+        2.3158,
+        2.1793,
+        2.2609
+      ],
+      "bbox_center": [
+        -0.0008,
+        -0.0256,
+        0.1967
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiHeart": {
+      "triangles": 624,
+      "native_size": [
+        0.5394,
+        0.5046,
+        0.3757
+      ],
+      "bbox_center": [
+        0.0003,
+        0.0,
+        0.0
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEyes": {
+      "triangles": 464,
+      "native_size": [
+        1.0833,
+        0.2373,
+        0.4471
+      ],
+      "bbox_center": [
+        0.0,
+        -0.0508,
+        -0.0289
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEyeShade": {
+      "triangles": 208,
+      "native_size": [
+        1.0584,
+        0.1053,
+        0.1221
+      ],
+      "bbox_center": [
+        0.0,
+        -0.8365,
+        0.4827
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEyeShine": {
+      "triangles": 176,
+      "native_size": [
+        0.9767,
+        0.1022,
+        0.1926
+      ],
+      "bbox_center": [
+        0.0042,
+        -0.8334,
+        0.6168
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiCheeks": {
+      "triangles": 192,
+      "native_size": [
+        1.4497,
+        0.1618,
+        0.1337
+      ],
+      "bbox_center": [
+        0.0,
+        -0.7118,
+        0.2942
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEar": {
+      "triangles": 816,
+      "native_size": [
+        0.6668,
+        0.294,
+        1.62
+      ],
+      "bbox_center": [
+        0.0407,
+        0.0368,
+        0.75
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEarInlay": {
+      "triangles": 482,
+      "native_size": [
+        0.6162,
+        0.0818,
+        1.3209
+      ],
+      "bbox_center": [
+        0.0308,
+        -0.0082,
+        0.9254
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiArm": {
+      "triangles": 440,
+      "native_size": [
+        0.7353,
+        0.6059,
+        0.7163
+      ],
+      "bbox_center": [
+        0.2515,
+        -0.1184,
+        -0.2442
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiJewels": {
+      "triangles": 894,
+      "native_size": [
+        1.4015,
+        0.3876,
+        0.7029
+      ],
+      "bbox_center": [
+        -0.062,
+        -0.4353,
+        1.1657
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEarRing": {
+      "triangles": 510,
+      "native_size": [
+        0.717,
+        0.416,
+        0.4356
+      ],
+      "bbox_center": [
+        -0.0535,
+        0.0,
+        -0.1953
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiOrbit": {
+      "triangles": 948,
+      "native_size": [
+        2.0458,
+        2.0564,
+        0.092
+      ],
+      "bbox_center": [
+        0.0082,
+        0.0104,
+        0.0
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiStarFour": {
+      "triangles": 192,
+      "native_size": [
+        0.7,
+        0.3,
+        1.0
+      ],
+      "bbox_center": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiStarFive": {
+      "triangles": 500,
+      "native_size": [
+        1.0,
+        0.37,
+        0.9511
+      ],
+      "bbox_center": [
+        -0.0,
+        0.0,
+        0.0487
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiOrbitFine": {
+      "triangles": 1152,
+      "native_size": [
+        2.0146,
+        2.0231,
+        0.04
+      ],
+      "bbox_center": [
+        0.0013,
+        -0.005,
+        0.0
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEarLeft": {
+      "triangles": 816,
+      "native_size": [
+        0.6668,
+        0.294,
+        1.62
+      ],
+      "bbox_center": [
+        -0.0407,
+        0.0368,
+        0.75
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEarInlayLeft": {
+      "triangles": 482,
+      "native_size": [
+        0.6162,
+        0.0818,
+        1.3209
+      ],
+      "bbox_center": [
+        -0.0308,
+        -0.0082,
+        0.9254
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiBodyInlay2": {
+      "triangles": 1812,
+      "native_size": [
+        2.3215,
+        1.9577,
+        2.221
+      ],
+      "bbox_center": [
+        -0.0009,
+        -0.1364,
+        0.2551
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEyes2": {
+      "triangles": 416,
+      "native_size": [
+        0.9764,
+        0.2282,
+        0.5389
+      ],
+      "bbox_center": [
+        0.0,
+        -0.8386,
+        0.5742
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEyeShade2": {
+      "triangles": 224,
+      "native_size": [
+        0.8918,
+        0.0725,
+        0.091
+      ],
+      "bbox_center": [
+        0.0,
+        -0.8688,
+        0.4281
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEyeShine2": {
+      "triangles": 192,
+      "native_size": [
+        0.8717,
+        0.1157,
+        0.2784
+      ],
+      "bbox_center": [
+        -0.0015,
+        -0.8532,
+        0.6253
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEyeRim2": {
+      "triangles": 384,
+      "native_size": [
+        1.0298,
+        0.195,
+        0.558
+      ],
+      "bbox_center": [
+        0.0,
+        -0.7932,
+        0.5948
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEyeShade3": {
+      "triangles": 264,
+      "native_size": [
+        0.9825,
+        0.1505,
+        0.2146
+      ],
+      "bbox_center": [
+        0.0,
+        -0.8322,
+        0.4724
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiBodyInlay3": {
+      "triangles": 2694,
+      "native_size": [
+        2.266,
+        2.1854,
+        2.7428
+      ],
+      "bbox_center": [
+        0.0088,
+        -0.0207,
+        -0.0051
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "placements": {
+    "LumiEyes": {
+      "position": [
+        0.0,
+        -0.7768,
+        0.576
+      ],
+      "rotation_rad": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "note": "Origin at centre between the eyes for vertical blink squash"
+    },
+    "LumiHeart": {
+      "position": [
+        0.0,
+        0.14,
+        -0.58
+      ],
+      "rotation_rad": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEar": {
+      "right": {
+        "position": [
+          0.2114,
+          -0.2769,
+          1.457
+        ],
+        "rotation_rad": [
+          -0.0873,
+          0.2356,
+          0.0
+        ],
+        "rotation_deg": [
+          -5.0,
+          13.5,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "left": {
+        "position": [
+          -0.2114,
+          -0.2769,
+          1.457
+        ],
+        "rotation_rad": [
+          -0.0873,
+          -0.2356,
+          0.0
+        ],
+        "rotation_deg": [
+          -5.0,
+          -13.5,
+          0.0
+        ],
+        "scale": [
+          -1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "LumiEarInlay": {
+      "note": "Uses identical transforms to LumiEar (right and mirrored left)"
+    },
+    "LumiEarRing": {
+      "position": [
+        -0.3277,
+        -0.2334,
+        1.9413
+      ],
+      "rotation_rad": [
+        -0.0873,
+        -0.2356,
+        0.0
+      ],
+      "rotation_deg": [
+        -5.0,
+        -13.5,
+        0.0
+      ],
+      "attached_to": "left ear at 1/3 height"
+    },
+    "LumiArm": {
+      "right": {
+        "position": [
+          0.9516,
+          -0.1838,
+          0.0143
+        ],
+        "rotation_rad": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "left": {
+        "position": [
+          -0.9516,
+          -0.1838,
+          0.0143
+        ],
+        "rotation_rad": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          -1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "LumiOrbit": {
+      "gold": {
+        "position": [
+          0.0,
+          0.0,
+          0.05
+        ],
+        "rotation_rad": [
+          0.4538,
+          0.5585,
+          0.2094
+        ],
+        "rotation_deg": [
+          26.0,
+          32.0,
+          12.0
+        ],
+        "scale": 2.1
+      },
+      "turquoise": {
+        "position": [
+          0.0,
+          0.0,
+          0.05
+        ],
+        "rotation_rad": [
+          0.5934,
+          -0.5236,
+          -0.2793
+        ],
+        "rotation_deg": [
+          34.0,
+          -30.0,
+          -16.0
+        ],
+        "scale": 2.1
+      }
+    },
+    "LumiEarLeft": {
+      "position": [
+        -0.2114,
+        -0.2769,
+        1.457
+      ],
+      "rotation_rad": [
+        -0.0873,
+        -0.2356,
+        0.0
+      ],
+      "rotation_deg": [
+        -5.0,
+        -13.5,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "LumiEarInlayLeft": {
+      "position": [
+        -0.2114,
+        -0.2769,
+        1.457
+      ],
+      "rotation_rad": [
+        -0.0873,
+        -0.2356,
+        0.0
+      ],
+      "rotation_deg": [
+        -5.0,
+        -13.5,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "note": "Uses identical transform to LumiEarLeft"
+    },
+    "LumiOrbitFine": {
+      "note": "Drop-in replacement for LumiOrbit using the exact same gold and turquoise placements"
+    },
+    "LumiEyes2": {
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_rad": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "blink_pivot": [
+        0.0,
+        -0.7997,
+        0.6051
+      ],
+      "note": "Exported in place at body centre (0,0,0); squash vertically around blink_pivot for blinking"
+    },
+    "LumiEyeShade2": {
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_rad": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "blink_pivot": [
+        0.0,
+        -0.7997,
+        0.6051
+      ]
+    },
+    "LumiEyeShine2": {
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_rad": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "blink_pivot": [
+        0.0,
+        -0.7997,
+        0.6051
+      ]
+    },
+    "LumiEyeRim2": {
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_rad": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "blink_pivot": [
+        0.0,
+        -0.7997,
+        0.6051
+      ],
+      "note": "Exported in place at body centre (0,0,0); thin 0.035-stud outline ring hugging LumiEyes2"
+    },
+    "LumiEyeShade3": {
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_rad": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "blink_pivot": [
+        0.0,
+        -0.7997,
+        0.6051
+      ],
+      "note": "Exported in place at body centre (0,0,0); soft lower-40% aqua water-pool shade replacing LumiEyeShade2"
+    },
+    "LumiBodyInlay3": {
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_rad": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "note": "Drop-in replacement for LumiBodyInlay2 at body centre (0,0,0), ~1% proud of LumiBody"
+    }
+  },
+  "textures": {
+    "LumiBodyPaint.png": [
+      1024,
+      1024
+    ],
+    "LumiEarPaint.png": [
+      512,
+      1024
+    ],
+    "LumiBodyColor.png": [
+      1024,
+      1024
+    ],
+    "LumiEarColor.png": [
+      512,
+      1024
+    ],
+    "LumiBodyColor2.png": [
+      1024,
+      1024
+    ]
+  }
+}

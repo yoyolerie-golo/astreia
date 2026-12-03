@@ -79,4 +79,10 @@ return {
 	MidnightMantleWingCloth = "rbxassetid://86491147129638",
 	GreatCometWakeIcePaint = "rbxassetid://72526930587978",
 	GreatCometWakeFlowPaint = "rbxassetid://129185404127037",
+	-- Lumi (assets/textures/lumi): legacy light maps and the full-colour skins.
+	LumiBodyPaint = "rbxassetid://79243316001195",
+	LumiEarPaint = "rbxassetid://84604588275125",
+	LumiBodyColor = "rbxassetid://83088731504199",
+	LumiBodyColor2 = "rbxassetid://92479678093592",
+	LumiEarColor = "rbxassetid://70590056370285",
 }

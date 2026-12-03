@@ -1258,6 +1258,8 @@ export type Companion = {
 	Update: (rootCFrame: CFrame, dt: number, t: number, lowDetail: boolean?) -> (),
 	React: (kind: string) -> (),
 	SetColors: (main: Color3, accent: Color3) -> (),
+	-- Only the sculpted Lumi has quality tiers ("high", "medium", "low").
+	SetQuality: ((quality: string) -> ())?,
 	Destroy: () -> (),
 }
 
@@ -1267,6 +1269,25 @@ export type CelestialSpiritFX = {
 	Burst: (count: number?) -> (),
 	SetEffectsEnabled: (enabled: boolean) -> (),
 }
+
+-- Sculpted Lumi (src/world/LumiSpirit.luau), resolved lazily: nil if the module is missing.
+local lumiSpirit: any = nil
+local lumiResolved = false
+local function sculptedLumi(): any
+	if not lumiResolved then
+		lumiResolved = true
+		local module = script.Parent and script.Parent:FindFirstChild("LumiSpirit")
+		if module and module:IsA("ModuleScript") then
+			local ok, result = pcall(require, module)
+			if ok then
+				lumiSpirit = result
+			else
+				warn("[ASTREIA.AssetModels] LumiSpirit n'a pas pu être chargé : " .. tostring(result))
+			end
+		end
+	end
+	return lumiSpirit
+end
 
 -- Blender "Lumi" (assets/blender/companion_spirit.py), ~1.7 studs tall, face
 -- toward -Z like the procedural one; scaled to the procedural on-screen size.
@@ -2423,14 +2444,72 @@ local function createImportedCompanion(
 	return companion
 end
 
+-- Shows `fallback` at once and swaps in the sculpted Lumi when its meshes have
+-- loaded (the first load yields; the player must never wait for it).
+local function swapWhenSculpted(lumi: any, fallback: Companion, mainColor: Color3, accentColor: Color3): Companion
+	local current = fallback
+	local colors = { mainColor, accentColor }
+	local quality: string? = nil
+	local destroyed = false
+	local wrapper: Companion
+	wrapper = {
+		Model = fallback.Model,
+		Update = function(rootCFrame: CFrame, dt: number, t: number, lowDetail: boolean?)
+			current.Update(rootCFrame, dt, t, lowDetail)
+		end,
+		React = function(kind: string)
+			current.React(kind)
+		end,
+		SetColors = function(newMain: Color3, newAccent: Color3)
+			colors = { newMain, newAccent }
+			current.SetColors(newMain, newAccent)
+		end,
+		SetQuality = function(q: string)
+			quality = q
+			local set = current.SetQuality
+			if set then
+				set(q)
+			end
+		end,
+		Destroy = function()
+			destroyed = true
+			current.Destroy()
+		end,
+	}
+	lumi.load(function(ok: boolean)
+		local old = fallback.Model
+		if not ok or destroyed or old.Parent == nil then
+			return
+		end
+		local built, sculpted = pcall(lumi.create, colors[1], colors[2], old.Parent)
+		if not built or type(sculpted) ~= "table" then
+			warn("[ASTREIA.AssetModels] Lumi sculpté : " .. tostring(sculpted))
+			return
+		end
+		local companion = sculpted :: Companion
+		companion.Model.Name = old.Name
+		local set = companion.SetQuality
+		if set and quality then
+			set(quality)
+		end
+		current = companion
+		wrapper.Model = companion.Model
+		fallback.Destroy()
+	end)
+	return wrapper
+end
+
+local createDrawnCompanion: (mainColor: Color3, accentColor: Color3, parent: Instance?) -> Companion
+
 function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Instance?, starId: string?): Companion
 	local mainColor = main or Color3.fromRGB(150, 240, 230)
 	local accentColor = accent or Color3.fromRGB(255, 220, 160)
 
 	-- Auto-mount priority:
 	--   1. Per-star imported model (AstreiaCompanion_<StarId>)
-	--   2. Generic Blender Lumi (AstreiaCompanion)
-	--   3. Procedural Celestial Spirit Lumi fallback (always succeeds, 0 external dependency)
+	--   2. Sculpted Lumi (LumiSpirit, uploaded meshes); while they load, 3 or 4 stands in
+	--   3. Generic Blender Lumi (AstreiaCompanion)
+	--   4. Procedural Celestial Spirit Lumi fallback (always succeeds, 0 external dependency)
 	if type(starId) == "string" and starId ~= "" then
 		local importedStar = AssetModels.TryCloneImported("AstreiaCompanion_" .. starId)
 		if importedStar then
@@ -2442,6 +2521,23 @@ function AssetModels.CreateCompanion(main: Color3?, accent: Color3?, parent: Ins
 		end
 	end
 
+	local lumi = sculptedLumi()
+	if lumi and lumi.available() then
+		if lumi.ready() then
+			local ok, sculpted = pcall(lumi.create, mainColor, accentColor, parent)
+			if ok and type(sculpted) == "table" then
+				return sculpted :: Companion
+			end
+			warn("[ASTREIA.AssetModels] Lumi sculpté : " .. tostring(sculpted))
+		else
+			return swapWhenSculpted(lumi, createDrawnCompanion(mainColor, accentColor, parent), mainColor, accentColor)
+		end
+	end
+	return createDrawnCompanion(mainColor, accentColor, parent)
+end
+
+-- The old Blender model (AstreiaCompanion) when the place has it, else the bunny drawn in code.
+function createDrawnCompanion(mainColor: Color3, accentColor: Color3, parent: Instance?): Companion
 	local model, core = newModel("CompanionSpirit")
 
 	local mountedMesh: Model? = nil
