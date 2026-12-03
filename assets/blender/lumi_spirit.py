@@ -1,0 +1,2514 @@
+"""ASTREIA - Celestial Spirit Bunny "Lumi" Blender sculpt, textures, FBX & previews.
+
+Run headless:
+    flatpak run org.blender.Blender -b --factory-startup --python-exit-code 1 \
+        --python /home/thxo/.cache/astreia-night/cand/lumi_agy/sculpt.py
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from math import cos, pi, sin, sqrt, tau
+from pathlib import Path
+import random
+
+import bmesh
+import bpy
+from mathutils import Euler, Matrix, Vector
+import numpy as np
+
+OUT = Path(__file__).resolve().parent
+
+# ---------------------------------------------------------------------------
+# Helpers: math, smoothstep, mesh creation, validation, FBX export
+# ---------------------------------------------------------------------------
+
+
+def clamp(x: float, lo: float, hi: float) -> float:
+    return lo if x < lo else (hi if x > hi else x)
+
+
+def smoothstep(edge0: float, edge1: float, x: float) -> float:
+    t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def make_mesh_object(name: str, verts, faces, uvs=None, smooth_all=True, smooth_faces=None):
+    """Create a validated, manifold, outward-facing mesh object at origin (0,0,0)."""
+    data = bpy.data.meshes.new(name)
+    data.from_pydata(verts, [], faces)
+    assert not data.validate(verbose=True), f"Invalid mesh: {name}"
+
+    if smooth_all:
+        for p in data.polygons:
+            p.use_smooth = True
+    elif smooth_faces is not None:
+        for idx in smooth_faces:
+            data.polygons[idx].use_smooth = True
+
+    bm = bmesh.new()
+    bm.from_mesh(data)
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+
+    loose_v = [v for v in bm.verts if not v.link_faces]
+    assert not loose_v, f"{name}: {len(loose_v)} loose verts"
+    bad_e = [e for e in bm.edges if not (e.is_manifold and e.is_contiguous)]
+    assert not bad_e, f"{name}: {len(bad_e)} non-manifold/non-contiguous edges"
+    bad_f = [f for f in bm.faces if f.calc_area() <= 1e-9]
+    assert not bad_f, f"{name}: {len(bad_f)} degenerate faces"
+
+    if uvs is not None:
+        uv_layer = bm.loops.layers.uv.new("UVMap")
+        for f in bm.faces:
+            for loop in f.loops:
+                u, v = uvs[loop.vert.index]
+                loop[uv_layer].uv = (clamp(u, 0.0, 1.0), clamp(v, 0.0, 1.0))
+
+    bm.to_mesh(data)
+    bm.free()
+
+    ob = bpy.data.objects.new(name, data)
+    bpy.context.collection.objects.link(ob)
+    return ob
+
+
+def append_component(all_verts, all_faces, verts, faces):
+    base = len(all_verts)
+    all_verts.extend(verts)
+    all_faces.extend(tuple(base + idx for idx in f) for f in faces)
+
+
+def make_tube_along_points(pts, radii, sides=6, closed=False, cap_ends=True):
+    """Build a watertight smooth tube along 3D points with per-point radius (or scalar)."""
+    n = len(pts)
+    if isinstance(radii, (int, float)):
+        radii = [float(radii)] * n
+    pts = [Vector(p) for p in pts]
+
+    tangents = []
+    for i in range(n):
+        if closed:
+            t = pts[(i + 1) % n] - pts[(i - 1) % n]
+        elif i == 0:
+            t = pts[1] - pts[0]
+        elif i == n - 1:
+            t = pts[-1] - pts[-2]
+        else:
+            t = pts[i + 1] - pts[i - 1]
+        if t.length < 1e-8:
+            t = Vector((0, 0, 1))
+        tangents.append(t.normalized())
+
+    ref = Vector((0, 0, 1)) if abs(tangents[0].z) < 0.9 else Vector((1, 0, 0))
+    normal = tangents[0].cross(ref).normalized()
+    binormal = tangents[0].cross(normal).normalized()
+
+    verts = []
+    faces = []
+    rings = []
+    for i in range(n):
+        if i > 0:
+            rot = tangents[i - 1].rotation_difference(tangents[i])
+            normal = (rot @ normal).normalized()
+            binormal = tangents[i].cross(normal).normalized()
+        r = radii[i]
+        ring_start = len(verts)
+        for s in range(sides):
+            ang = s * tau / sides
+            offset = normal * (r * cos(ang)) + binormal * (r * sin(ang))
+            verts.append(pts[i] + offset)
+        rings.append(ring_start)
+
+    seg_count = n if closed else n - 1
+    for i in range(seg_count):
+        a = rings[i]
+        b = rings[(i + 1) % n]
+        for s in range(sides):
+            s2 = (s + 1) % sides
+            faces.append((a + s, b + s, b + s2, a + s2))
+
+    if not closed and cap_ends:
+        c0 = len(verts)
+        verts.append(pts[0] - tangents[0] * (radii[0] * 0.65))
+        c1 = len(verts)
+        verts.append(pts[-1] + tangents[-1] * (radii[-1] * 0.65))
+        for s in range(sides):
+            s2 = (s + 1) % sides
+            faces.append((rings[0] + s2, rings[0] + s, c0))
+            faces.append((rings[-1] + s, rings[-1] + s2, c1))
+
+    return verts, faces
+
+
+def make_uv_ellipsoid(center, rx, ry, rz, seg_u=16, seg_v=10, rot_mat=None):
+    """Build a watertight UV ellipsoid."""
+    c = Vector(center)
+    verts = []
+    faces = []
+    top_idx = 0
+    verts.append(Vector((0, 0, rz)))
+    for iv in range(1, seg_v):
+        phi = iv * pi / seg_v
+        sp, cp = sin(phi), cos(phi)
+        for iu in range(seg_u):
+            th = iu * tau / seg_u
+            verts.append(Vector((rx * sp * cos(th), ry * sp * sin(th), rz * cp)))
+    bot_idx = len(verts)
+    verts.append(Vector((0, 0, -rz)))
+
+    if rot_mat is not None:
+        verts = [c + (rot_mat @ v) for v in verts]
+    else:
+        verts = [c + v for v in verts]
+
+    for iu in range(seg_u):
+        iu2 = (iu + 1) % seg_u
+        faces.append((top_idx, 1 + iu, 1 + iu2))
+    for iv in range(seg_v - 2):
+        r0 = 1 + iv * seg_u
+        r1 = 1 + (iv + 1) * seg_u
+        for iu in range(seg_u):
+            iu2 = (iu + 1) % seg_u
+            faces.append((r0 + iu, r1 + iu, r1 + iu2, r0 + iu2))
+    last_r = 1 + (seg_v - 2) * seg_u
+    for iu in range(seg_u):
+        iu2 = (iu + 1) % seg_u
+        faces.append((last_r + iu, bot_idx, last_r + iu2))
+
+    return verts, faces
+
+
+def make_puffy_star_3d(
+    points=4,
+    outer_r=0.1,
+    inner_r=0.032,
+    v_stretch=1.25,
+    thickness=0.035,
+    sub_per_arm=2,
+    center=Vector((0, 0, 0)),
+    tangent_x=Vector((1, 0, 0)),
+    tangent_y=Vector((0, 0, 1)),
+    normal_z=Vector((0, -1, 0)),
+    symmetric_z=False,
+    concavity=0.82,
+):
+    """Build a watertight puffy 3D star with smooth, plush concave celestial rays."""
+    tx = tangent_x.normalized()
+    ty = tangent_y.normalized()
+    nz = normal_z.normalized()
+    c = Vector(center)
+
+    rim_2d = []
+    n_arc = max(2, sub_per_arm * 2)
+    for k in range(points):
+        a0 = pi / 2.0 + k * tau / points
+        a1 = pi / 2.0 + (k + 1) * tau / points
+        am = 0.5 * (a0 + a1)
+        p0 = (outer_r * cos(a0), outer_r * sin(a0) * v_stretch)
+        p2 = (outer_r * cos(a1), outer_r * sin(a1) * v_stretch)
+        p1 = (inner_r * concavity * cos(am), inner_r * concavity * sin(am) * v_stretch)
+        for s in range(n_arc):
+            t = s / n_arc
+            omt = 1.0 - t
+            x = omt * omt * p0[0] + 2.0 * omt * t * p1[0] + t * t * p2[0]
+            y = omt * omt * p0[1] + 2.0 * omt * t * p1[1] + t * t * p2[1]
+            rim_2d.append((x, y))
+
+    n = len(rim_2d)
+    verts = []
+    faces = []
+
+    back_scale = 1.0 if symmetric_z else 0.65
+    front_c = 0
+    back_c = 1
+    verts.append(c + nz * thickness)
+    verts.append(c - nz * (thickness * back_scale))
+
+    mid_f_start = len(verts)
+    for x, y in rim_2d:
+        verts.append(c + tx * (x * 0.58) + ty * (y * 0.58) + nz * (thickness * 0.68))
+    rim_start = len(verts)
+    for x, y in rim_2d:
+        verts.append(c + tx * x + ty * y + nz * (0.0 if symmetric_z else thickness * 0.05))
+    mid_b_start = len(verts)
+    for x, y in rim_2d:
+        verts.append(c + tx * (x * 0.58) + ty * (y * 0.58) - nz * (thickness * 0.68 * back_scale))
+
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append((front_c, mid_f_start + i, mid_f_start + j))
+        faces.append((mid_f_start + i, rim_start + i, rim_start + j, mid_f_start + j))
+        faces.append((rim_start + i, mid_b_start + i, mid_b_start + j, rim_start + j))
+        faces.append((mid_b_start + i, back_c, mid_b_start + j))
+
+    return verts, faces
+
+
+def make_eight_point_star_on_surface(
+    surface_fn, normal_fn, u0, v0, major_v=0.28, major_u=0.19, minor_r=0.12, proud=0.015, thickness=0.028
+):
+    """Build a prominent 8-point celestial star hugging the body surface."""
+    n0 = normal_fn(u0, v0)
+    up = Vector((0, 0, 1))
+    tx = up.cross(n0)
+    if tx.length < 1e-5:
+        tx = Vector((1, 0, 0))
+    tx.normalize()
+    ty = n0.cross(tx).normalized()
+
+    rim_2d = []
+    for k in range(16):
+        ang = k * tau / 16.0
+        if k % 4 == 0:
+            r = major_v if (k % 8 == 0) else major_u
+        elif k % 2 == 0:
+            r = minor_r
+        else:
+            r = minor_r * 0.42
+        rim_2d.append((r * sin(ang), r * cos(ang)))
+
+    du_vec = (surface_fn(u0 + 0.01, v0) - surface_fn(u0 - 0.01, v0)) / 0.02
+    dv_vec = (surface_fn(u0, v0 + 0.01) - surface_fn(u0, v0 - 0.01)) / 0.02
+    du_scale = max(du_vec.length, 0.1)
+    dv_scale = max(dv_vec.length, 0.1)
+    u_dir = du_vec.normalized()
+    v_dir = dv_vec.normalized()
+
+    def project_pt(dx, dy, lift):
+        vec = tx * dx + ty * dy
+        u_p = u0 + vec.dot(u_dir) / du_scale
+        v_p = clamp(v0 + vec.dot(v_dir) / dv_scale, 0.05, pi - 0.05)
+        return surface_fn(u_p, v_p) + normal_fn(u_p, v_p) * lift
+
+    n = len(rim_2d)
+    verts = []
+    faces = []
+    front_c = 0
+    back_c = 1
+    verts.append(project_pt(0.0, 0.0, proud + thickness))
+    verts.append(project_pt(0.0, 0.0, proud - 0.005))
+
+    mid_f = len(verts)
+    for x, y in rim_2d:
+        verts.append(project_pt(x * 0.52, y * 0.52, proud + thickness * 0.62))
+    rim = len(verts)
+    for x, y in rim_2d:
+        verts.append(project_pt(x, y, proud + 0.004))
+    mid_b = len(verts)
+    for x, y in rim_2d:
+        verts.append(project_pt(x * 0.52, y * 0.52, proud - 0.004))
+
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append((front_c, mid_f + i, mid_f + j))
+        faces.append((mid_f + i, rim + i, rim + j, mid_f + j))
+        faces.append((rim + i, mid_b + i, mid_b + j, rim + j))
+        faces.append((mid_b + i, back_c, mid_b + j))
+
+    return verts, faces
+
+
+def make_crescent_on_surface(
+    surface_fn,
+    normal_fn,
+    u0,
+    v0,
+    radius=0.17,
+    thickness_max=0.064,
+    arc_span=4.35,
+    rot_angle=0.45,
+    proud=0.016,
+    depth=0.024,
+    segments=24,
+):
+    """Build a sleek, sculpted 3D crescent moon hugging the body surface."""
+    n0 = normal_fn(u0, v0)
+    up = Vector((0, 0, 1))
+    tx = up.cross(n0)
+    if tx.length < 1e-5:
+        tx = Vector((1, 0, 0))
+    tx.normalize()
+    ty = n0.cross(tx).normalized()
+
+    du_vec = (surface_fn(u0 + 0.01, v0) - surface_fn(u0 - 0.01, v0)) / 0.02
+    dv_vec = (surface_fn(u0, v0 + 0.01) - surface_fn(u0, v0 - 0.01)) / 0.02
+    du_scale = max(du_vec.length, 0.1)
+    dv_scale = max(dv_vec.length, 0.1)
+    u_dir = du_vec.normalized()
+    v_dir = dv_vec.normalized()
+
+    def proj(dx, dy, lift):
+        rx = dx * cos(rot_angle) - dy * sin(rot_angle)
+        ry = dx * sin(rot_angle) + dy * cos(rot_angle)
+        vec = tx * rx + ty * ry
+        u_p = u0 + vec.dot(u_dir) / du_scale
+        v_p = clamp(v0 + vec.dot(v_dir) / dv_scale, 0.05, pi - 0.05)
+        return surface_fn(u_p, v_p) + normal_fn(u_p, v_p) * lift
+
+    verts = []
+    faces = []
+    tip0 = 0
+    tip1 = 1
+    a_start = -arc_span * 0.5
+    a_end = +arc_span * 0.5
+    verts.append(proj(radius * cos(a_start), radius * sin(a_start), proud + 0.004))
+    verts.append(proj(radius * cos(a_end), radius * sin(a_end), proud + 0.004))
+
+    rings = []
+    for i in range(1, segments):
+        t = i / segments
+        ang = a_start + arc_span * t
+        s = sin(pi * t)
+        w = thickness_max * (s ** 0.72)
+        d = depth * (s ** 0.60)
+        r_mid = radius
+        r_out = r_mid + w * 0.52
+        r_in = r_mid - w * 0.48
+        ca, sa = cos(ang), sin(ang)
+        ring_idx = len(verts)
+        verts.append(proj(r_out * ca, r_out * sa, proud + 0.004))
+        verts.append(proj(r_mid * ca, r_mid * sa, proud + d))
+        verts.append(proj(r_in * ca, r_in * sa, proud + 0.004))
+        verts.append(proj(r_mid * ca, r_mid * sa, proud - 0.004))
+        rings.append(ring_idx)
+
+    for i in range(len(rings) - 1):
+        a = rings[i]
+        b = rings[i + 1]
+        for k in range(4):
+            k2 = (k + 1) % 4
+            faces.append((a + k, b + k, b + k2, a + k2))
+    first = rings[0]
+    last = rings[-1]
+    for k in range(4):
+        k2 = (k + 1) % 4
+        faces.append((tip0, first + k2, first + k))
+        faces.append((tip1, last + k, last + k2))
+
+    return verts, faces
+
+
+def make_surface_tube(surface_fn, normal_fn, uv_pts, radius=0.0205, proud=0.015, sides=5, samples_per_seg=2):
+    """Build a smooth bold tube (>= 0.04 studs thick) following (u, v) points along the body surface."""
+    pts3d = []
+    for i in range(len(uv_pts) - 1):
+        u0, v0 = uv_pts[i]
+        u1, v1 = uv_pts[i + 1]
+        for s in range(samples_per_seg):
+            t = s / samples_per_seg
+            u = u0 + (u1 - u0) * t
+            v = v0 + (v1 - v0) * t
+            pts3d.append(surface_fn(u, v) + normal_fn(u, v) * proud)
+    u_last, v_last = uv_pts[-1]
+    pts3d.append(surface_fn(u_last, v_last) + normal_fn(u_last, v_last) * proud)
+    return make_tube_along_points(pts3d, radius, sides=sides, closed=False, cap_ends=True)
+
+
+def make_small_star_on_surface(
+    surface_fn, normal_fn, u0, v0, size=0.15, v_stretch=1.20, proud=0.015, thickness=0.020, rot=0.0
+):
+    """Build a crisp puffy 4-point star sitting proud on the body surface."""
+    p0 = surface_fn(u0, v0)
+    n0 = normal_fn(u0, v0)
+    up = Vector((0, 0, 1))
+    tx = up.cross(n0)
+    if tx.length < 1e-5:
+        tx = Vector((1, 0, 0))
+    tx.normalize()
+    ty = n0.cross(tx).normalized()
+    if abs(rot) > 1e-5:
+        cr, sr = cos(rot), sin(rot)
+        tx, ty = (tx * cr - ty * sr).normalized(), (tx * sr + ty * cr).normalized()
+    outer_r = size * 0.5
+    inner_r = outer_r * 0.34
+    return make_puffy_star_3d(
+        points=4,
+        outer_r=outer_r,
+        inner_r=inner_r,
+        v_stretch=v_stretch,
+        thickness=thickness,
+        sub_per_arm=1,
+        center=p0 + n0 * proud,
+        tangent_x=tx,
+        tangent_y=ty,
+        normal_z=n0,
+        concavity=0.80,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 1. Analytical Body Surface: PLUMP PEAR (Rounded Head + Wider Soft Hip Skirt
+#    + Two Distinct Tiny Rounded Feet + Soft Belly Pillow, C^inf smooth!)
+# ---------------------------------------------------------------------------
+
+FOOT_DIR_R = Vector((0.37, -0.04, -0.928)).normalized()
+FOOT_DIR_L = Vector((-0.37, -0.04, -0.928)).normalized()
+
+
+def body_point(u: float, v: float) -> Vector:
+    """Evaluate C^inf smooth, watertight, X-mirrored PLUMP PEAR Lumi body surface.
+
+    u in [-pi, pi]: u=0 is front (-Y), u=+pi/2 is +X (viewer's right), u=±pi is back (+Y).
+    v in [0, pi]: v=0 is top of head (+Z), v=pi is bottom arch between feet (-Z).
+    Target size: max width ~2.28 (<=2.30) at soft hip skirt, head clearly narrower (~1.78),
+    total height ~3.28 (Z -1.64..+1.64), two distinct tiny rounded feet under the skirt!
+    """
+    sv = sin(v)
+    cv = cos(v)  # +1 top, -1 bottom
+    ux = sv * sin(u)
+    uy = -sv * cos(u)
+    uz = cv
+
+    # Smooth C^inf vertical mapping (NO fractional power kink at uz=0!):
+    # Top of head at +1.64, soft arch between feet at -1.24 (distinct feet extend to -1.64)
+    z = 0.20 + 1.44 * uz + 0.08 * (uz * (1.0 - uz * uz))
+
+    # PLUMP PEAR silhouette (closer to reference.png!):
+    # - Cute chubby rounded baby head dome around uz = +0.45 (width ~1.86)
+    # - Smooth lush flare into clearly WIDER soft jelly hip-skirt at uz ~ -0.52 (width ~2.28 <= 2.30!)
+    # - Gentle cushion tuck underneath so two distinct tiny rounded feet peek out cleanly!
+    head_round = 0.90 + 0.055 * math.exp(-((uz - 0.48) / 0.36) ** 2)
+    pear_flare = 0.22 * smoothstep(0.40, -0.48, uz)
+    hip_skirt = 0.165 * math.exp(-((uz + 0.54) / 0.25) ** 2)
+    bottom_tuck = 0.125 * smoothstep(-0.60, -0.98, uz)
+
+    rx = head_round + pear_flare + hip_skirt - bottom_tuck
+    ry = (head_round * 0.93) + (pear_flare * 0.89) + (hip_skirt * 0.85) - (bottom_tuck * 0.90)
+
+    x = rx * ux
+    y = ry * uy
+
+    # Soft pillowy belly patch gentle convex contour on lower front (-Y, around uz = -0.36)
+    belly_du = u / 0.55
+    belly_dz = (uz + 0.36) / 0.32
+    belly_r2 = belly_du * belly_du + belly_dz * belly_dz
+    if belly_r2 < 2.5:
+        y -= 0.062 * math.exp(-belly_r2 * 1.45)
+
+    # Two DISTINCT tiny rounded stubby feet tucked cleanly under the wider hip skirt!
+    dvec = Vector((ux, uy, uz))
+    for fdir in (FOOT_DIR_R, FOOT_DIR_L):
+        dot = clamp(dvec.dot(fdir), -1.0, 1.0)
+        ang = math.acos(dot)
+        foot_ang = 0.39  # plump, smoothly rounded distinct little bunny paws!
+        if ang < foot_ang:
+            r = ang / foot_ang
+            r2 = r * r
+            om = 1.0 - r2
+            plateau = (om * om) * (1.0 + 1.80 * r2)
+            foot_h = 0.41 * plateau
+            x += fdir.x * foot_h * 0.16
+            y += fdir.y * foot_h * 0.30
+            z += fdir.z * foot_h * 1.04
+
+    return Vector((x, y, z))
+
+
+def body_normal(u: float, v: float) -> Vector:
+    eps = 1e-3
+    v_lo = max(1e-4, v - eps)
+    v_hi = min(pi - 1e-4, v + eps)
+    du = body_point(u + eps, v) - body_point(u - eps, v)
+    dv = body_point(u, v_hi) - body_point(u, v_lo)
+    n = dv.cross(du)
+    if n.length < 1e-8:
+        return Vector((0, 0, 1 if v < pi * 0.5 else -1))
+    return n.normalized()
+
+
+def body_uv_from_angles(u: float, v: float) -> tuple[float, float]:
+    """Map body (u, v) to UV [0, 1]^2 seamlessly (front u=0 at U=0.5, exact 0.0/1.0 at back seam)."""
+    u_norm = u / pi  # -1..+1
+    u_warped = 0.5 + 0.5 * (0.82 * u_norm + 0.18 * sin(u_norm * pi * 0.5))
+    v_uv = 1.0 - (v / pi)
+    return (clamp(u_warped, 0.0, 1.0), clamp(v_uv, 0.0, 1.0))
+
+
+def build_lumi_body():
+    """1. LumiBody (skin, UVs required, <3500 tris, mirrored, watertight, plump pear)."""
+    n_lon = 44  # 44x32 = 2,728 tris (<3500), even for exact X mirror symmetry
+    n_lat = 32
+    verts = []
+    faces = []
+
+    top_idx = 0
+    verts.append(body_point(0.0, 0.0))
+
+    for iv in range(1, n_lat):
+        v = iv * pi / n_lat
+        for iu in range(n_lon):
+            u = -pi + iu * tau / n_lon
+            verts.append(body_point(u, v))
+
+    bot_idx = len(verts)
+    verts.append(body_point(0.0, pi))
+
+    for iu in range(n_lon):
+        iu2 = (iu + 1) % n_lon
+        faces.append((top_idx, 1 + iu2, 1 + iu))
+    for iv in range(n_lat - 2):
+        r0 = 1 + iv * n_lon
+        r1 = 1 + (iv + 1) * n_lon
+        for iu in range(n_lon):
+            iu2 = (iu + 1) % n_lon
+            faces.append((r0 + iu, r0 + iu2, r1 + iu2, r1 + iu))
+    last_r = 1 + (n_lat - 2) * n_lon
+    for iu in range(n_lon):
+        iu2 = (iu + 1) % n_lon
+        faces.append((last_r + iu, last_r + iu2, bot_idx))
+
+    ob = make_mesh_object("LumiBody", verts, faces, uvs=None, smooth_all=True)
+
+    # Seam-aware per-loop UVs with EXACT 0.0 and 1.0 at the back seam (zero texture gap!)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+
+    def vert_angle(v_idx):
+        if v_idx == top_idx:
+            return (0.0, 0.0, True)
+        if v_idx == bot_idx:
+            return (0.0, pi, True)
+        rel = v_idx - 1
+        iv = rel // n_lon + 1
+        iu = rel % n_lon
+        u = -pi + iu * tau / n_lon
+        v = iv * pi / n_lat
+        return (u, v, False)
+
+    for f in bm.faces:
+        angles = [vert_angle(l.vert.index) for l in f.loops]
+        non_pole_us = [a[0] for a in angles if not a[2]]
+        crosses_seam = (min(non_pole_us) < -2.5 and max(non_pole_us) > 2.0) if non_pole_us else False
+        mean_u = sum(
+            (a[0] + tau if (crosses_seam and a[0] < 0) else a[0]) for a in angles if not a[2]
+        ) / max(1, len(non_pole_us))
+        for loop, (u, v, is_pole) in zip(f.loops, angles):
+            if is_pole:
+                u_eff = mean_u
+            elif crosses_seam and u < 0:
+                u_eff = u + tau  # exact +pi
+            else:
+                u_eff = u
+            if u_eff > pi:
+                u_eff = pi
+            loop[uv_layer].uv = body_uv_from_angles(u_eff, v)
+
+    bm.to_mesh(ob.data)
+    bm.free()
+    return ob
+
+
+# ---------------------------------------------------------------------------
+# 2. LumiBodyInlay: Fewer, Cleaner, Bolder Constellations (0.04+ stud lines)
+#    + Upper-Back Constellation & Small Crescent (clear of front eyes!)
+# ---------------------------------------------------------------------------
+
+CONSTELLATIONS_UV = []
+
+
+def build_lumi_body_inlay():
+    """2. LumiBodyInlay (ivory, <3000 tris, 1% proud, origin (0,0,0))."""
+    CONSTELLATIONS_UV.clear()
+    verts, faces = [], []
+    line_r = 0.0205  # 0.041 studs diameter (>= 0.04 studs bold readability!)
+
+    # A. Iconic large 8-point star on the forehead (clean open spacing below hanging brow tiara!)
+    u_fh, v_fh = 0.0, 0.93
+    v8, f8 = make_eight_point_star_on_surface(
+        body_point, body_normal, u_fh, v_fh,
+        major_v=0.28, major_u=0.19, minor_r=0.115, proud=0.015, thickness=0.026,
+    )
+    append_component(verts, faces, v8, f8)
+    CONSTELLATIONS_UV.append(("star8", [(u_fh, v_fh)]))
+
+    # B. Two clean, open upper-temple wing constellations (3 stars each, spacious framing around forehead star!)
+    brow_left = [(-0.38, 0.90), (-0.64, 1.00), (-0.88, 0.89)]
+    brow_right = [(0.38, 0.90), (0.64, 0.99), (0.88, 0.88)]
+    for chain, sizes in ((brow_left, (0.145, 0.160, 0.145)), (brow_right, (0.145, 0.160, 0.145))):
+        vt, ft = make_surface_tube(body_point, body_normal, chain, radius=line_r, proud=0.013, sides=5, samples_per_seg=2)
+        append_component(verts, faces, vt, ft)
+        for (uu, vv), sz in zip(chain, sizes):
+            vs, fs = make_small_star_on_surface(body_point, body_normal, uu, vv, size=sz, proud=0.014, thickness=0.018)
+            append_component(verts, faces, vs, fs)
+        CONSTELLATIONS_UV.append(("chain", chain))
+
+    # C. Belly patch: crisp crescent moon (spaced cleanly right of inner heart) + clean bold 4-star Dipper + lower moon cradle
+    vc, fc = make_crescent_on_surface(
+        body_point, body_normal, 0.24, 1.88,
+        radius=0.148, thickness_max=0.060, arc_span=4.30, rot_angle=2.45,
+        proud=0.015, depth=0.022, segments=24,
+    )
+    append_component(verts, faces, vc, fc)
+    vs, fs = make_small_star_on_surface(body_point, body_normal, 0.30, 1.87, size=0.130, proud=0.015, thickness=0.018)
+    append_component(verts, faces, vs, fs)
+
+    vc2, fc2 = make_crescent_on_surface(
+        body_point, body_normal, 0.06, 2.04,
+        radius=0.41, thickness_max=0.048, arc_span=2.30, rot_angle=-0.62,
+        proud=0.014, depth=0.019, segments=24,
+    )
+    append_component(verts, faces, vc2, fc2)
+
+    belly_chain = [
+        (-0.36, 1.98),
+        (-0.20, 2.16),
+        (0.00, 2.09),
+        (0.18, 2.04),
+    ]
+    vt, ft = make_surface_tube(body_point, body_normal, belly_chain, radius=line_r, proud=0.014, sides=5, samples_per_seg=2)
+    append_component(verts, faces, vt, ft)
+    for idx, (uu, vv) in enumerate(belly_chain):
+        sz = 0.175 if idx == 0 else 0.150
+        vs, fs = make_small_star_on_surface(body_point, body_normal, uu, vv, size=sz, proud=0.015, thickness=0.020)
+        append_component(verts, faces, vs, fs)
+    CONSTELLATIONS_UV.append(("belly", belly_chain))
+
+    # D. Left Flank: ONE clean bold 4-star constellation on the lower-mid pear skirt (clear of face/cheeks!)
+    flank_left = [
+        (-1.38, 1.72),
+        (-1.58, 1.94),
+        (-1.36, 2.14),
+        (-1.62, 2.28),
+    ]
+    vt, ft = make_surface_tube(body_point, body_normal, flank_left, radius=line_r, proud=0.012, sides=5, samples_per_seg=2)
+    append_component(verts, faces, vt, ft)
+    for idx, (uu, vv) in enumerate(flank_left):
+        sz = 0.175 if idx == 1 else 0.145
+        vs, fs = make_small_star_on_surface(body_point, body_normal, uu, vv, size=sz, proud=0.012, thickness=0.014)
+        append_component(verts, faces, vs, fs)
+    CONSTELLATIONS_UV.append(("chain", flank_left))
+
+    # E. Right Flank: ONE clean bold 4-star asymmetric constellation on the lower-mid pear skirt
+    flank_right = [
+        (1.40, 1.68),
+        (1.60, 1.92),
+        (1.38, 2.12),
+        (1.58, 2.28),
+    ]
+    vt, ft = make_surface_tube(body_point, body_normal, flank_right, radius=line_r, proud=0.012, sides=5, samples_per_seg=2)
+    append_component(verts, faces, vt, ft)
+    for idx, (uu, vv) in enumerate(flank_right):
+        sz = 0.175 if idx == 2 else 0.145
+        vs, fs = make_small_star_on_surface(body_point, body_normal, uu, vv, size=sz, proud=0.012, thickness=0.014)
+        append_component(verts, faces, vs, fs)
+    CONSTELLATIONS_UV.append(("chain", flank_right))
+
+    # F. UPPER BACK signature design (FIX1 #9): ONE clear constellation + ONE crisp small crescent
+    # Placed high in the upper back (v ~ 0.80..1.14, Z ~ +0.70..+1.25) — completely ABOVE the eye line!
+    vc_back, fc_back = make_crescent_on_surface(
+        body_point, body_normal, pi + 0.28, 0.94,
+        radius=0.155, thickness_max=0.060, arc_span=4.35, rot_angle=0.55,
+        proud=0.014, depth=0.020, segments=24,
+    )
+    append_component(verts, faces, vc_back, fc_back)
+
+    back_chain = [
+        (2.42, 1.04),
+        (2.74, 0.88),
+        (pi - 0.06, 1.10),
+        (tau - 2.74, 1.18),
+        (tau - 2.40, 0.98),
+    ]
+    vt, ft = make_surface_tube(body_point, body_normal, back_chain, radius=line_r, proud=0.013, sides=5, samples_per_seg=2)
+    append_component(verts, faces, vt, ft)
+    for idx, (uu, vv) in enumerate(back_chain):
+        sz = 0.185 if idx == 2 else 0.150
+        vs, fs = make_small_star_on_surface(body_point, body_normal, uu, vv, size=sz, proud=0.014, thickness=0.018)
+        append_component(verts, faces, vs, fs)
+    CONSTELLATIONS_UV.append(("chain", back_chain))
+
+    # G. A few crisp accent 4-point sparkle stars around the hips & lower back
+    extras = [
+        (-0.62, 1.88, 0.155, 0.12),
+        (0.64, 1.84, 0.150, -0.15),
+        (-0.44, 2.38, 0.145, 0.0),
+        (0.45, 2.36, 0.145, 0.0),
+        (pi, 1.96, 0.175, 0.0),
+    ]
+    for uu, vv, sz, rot in extras:
+        vs, fs = make_small_star_on_surface(body_point, body_normal, uu, vv, size=sz, proud=0.013, thickness=0.016, rot=rot)
+        append_component(verts, faces, vs, fs)
+        CONSTELLATIONS_UV.append(("star", [(uu, vv)]))
+
+    return make_mesh_object("LumiBodyInlay", verts, faces, smooth_all=True)
+
+
+# ---------------------------------------------------------------------------
+# 3. LumiHeart: Puffy Inner Celestial Star + Mini Tilted Ring (origin at centre)
+# ---------------------------------------------------------------------------
+
+def build_lumi_heart():
+    """3. LumiHeart (ivory or gold, <1200 tris, origin at its centre)."""
+    verts, faces = [], []
+
+    star_tilt = Euler((math.radians(14), math.radians(-16), 0), "XYZ").to_matrix()
+    vs, fs = make_puffy_star_3d(
+        points=6,
+        outer_r=0.19,
+        inner_r=0.090,
+        v_stretch=1.06,
+        thickness=0.095,
+        sub_per_arm=2,
+        center=Vector((0, 0, 0)),
+        tangent_x=star_tilt @ Vector((1, 0, 0)),
+        tangent_y=star_tilt @ Vector((0, 0, 1)),
+        normal_z=star_tilt @ Vector((0, -1, 0)),
+        symmetric_z=True,
+        concavity=0.80,
+    )
+    append_component(verts, faces, vs, fs)
+
+    tilt = Euler((math.radians(28), math.radians(-22), 0), "XYZ").to_matrix()
+    ring_pts = []
+    ring_radii = []
+    n_seg = 24
+    for i in range(n_seg):
+        a = i * tau / n_seg
+        p = tilt @ Vector((0.27 * cos(a), 0.27 * sin(a), 0.0))
+        ring_pts.append(p)
+        ring_radii.append(0.014 + 0.008 * (sin(2 * a) ** 2))
+    vt, ft = make_tube_along_points(ring_pts, ring_radii, sides=6, closed=True)
+    append_component(verts, faces, vt, ft)
+
+    for k in range(4):
+        a = k * tau / 4.0 + pi / 4.0
+        p = tilt @ Vector((0.27 * cos(a), 0.27 * sin(a), 0.0))
+        vb, fb = make_uv_ellipsoid(p, 0.028, 0.028, 0.028, seg_u=8, seg_v=4)
+        append_component(verts, faces, vb, fb)
+
+    return make_mesh_object("LumiHeart", verts, faces, smooth_all=True)
+
+
+# ---------------------------------------------------------------------------
+# 4. LumiEyes (domed + raised rim), LumiEyeShine (<300 tris), LumiEyeShade (<300 tris),
+#    and 5. LumiCheeks
+# ---------------------------------------------------------------------------
+
+EYE_U = 0.44
+EYE_V = 1.32  # sits nicely on the cute rounder head dome (Z ~ +0.52)
+EYE_RX = 0.145
+EYE_RZ = 0.198
+EYE_DOME = 0.058
+EYE_PROUD = 0.015
+
+
+def get_eye_origin() -> Vector:
+    p_r = body_point(EYE_U, EYE_V)
+    p_l = body_point(-EYE_U, EYE_V)
+    return (p_r + p_l) * 0.5
+
+
+def make_eye_surface_projector(u0, v0, tilt_angle=0.0):
+    n0 = body_normal(u0, v0)
+    up = Vector((0, 0, 1))
+    tx = up.cross(n0).normalized()
+    ty = n0.cross(tx).normalized()
+    if abs(tilt_angle) > 1e-5:
+        c, s = cos(tilt_angle), sin(tilt_angle)
+        tx, ty = (tx * c - ty * s).normalized(), (tx * s + ty * c).normalized()
+
+    du_vec = (body_point(u0 + 0.01, v0) - body_point(u0 - 0.01, v0)) / 0.02
+    dv_vec = (body_point(u0, v0 + 0.01) - body_point(u0, v0 - 0.01)) / 0.02
+    du_scale = max(du_vec.length, 0.1)
+    dv_scale = max(dv_vec.length, 0.1)
+    u_dir = du_vec.normalized()
+    v_dir = dv_vec.normalized()
+
+    def proj(dx, dy, lift):
+        vec = tx * dx + ty * dy
+        u_p = u0 + vec.dot(u_dir) / du_scale
+        v_p = clamp(v0 + vec.dot(v_dir) / dv_scale, 0.05, pi - 0.05)
+        return body_point(u_p, v_p) + body_normal(u_p, v_p) * lift
+
+    return proj
+
+
+def make_domed_oval_on_surface(
+    u0, v0, rx, rz, dome=0.055, proud=0.015, seg_u=24, seg_r=3, tilt_angle=0.0, raised_rim=False
+):
+    """Build a watertight domed oval hugging the body surface, optionally with a subtle raised rim."""
+    proj = make_eye_surface_projector(u0, v0, tilt_angle)
+
+    verts = []
+    faces = []
+    front_c = 0
+    back_c = 1
+    verts.append(proj(0.0, 0.0, proud + dome))
+    verts.append(proj(0.0, 0.0, proud - 0.014))
+
+    if raised_rim:
+        # Concentric rings forming a smooth luminous dome + crisp thin raised outer rim!
+        ring_specs = [
+            (0.42, proud + dome * 0.92),
+            (0.76, proud + dome * 0.66),
+            (0.91, proud + dome * 0.78),  # raised subtle luminous rim ridge!
+            (1.02, proud - 0.005),        # outer tucked rim edge
+        ]
+    else:
+        ring_specs = []
+        for ir in range(1, seg_r + 1):
+            frac = ir / seg_r
+            lift = proud - 0.005 if ir == seg_r else proud + dome * sqrt(max(0.0, 1.0 - frac * frac * 0.96))
+            ring_specs.append((frac, lift))
+
+    rings = []
+    for frac, lift in ring_specs:
+        r_start = len(verts)
+        for iu in range(seg_u):
+            ang = iu * tau / seg_u
+            verts.append(proj(rx * frac * cos(ang), rz * frac * sin(ang), lift))
+        rings.append(r_start)
+
+    for iu in range(seg_u):
+        iu2 = (iu + 1) % seg_u
+        faces.append((front_c, rings[0] + iu, rings[0] + iu2))
+    for ir in range(len(rings) - 1):
+        a = rings[ir]
+        b = rings[ir + 1]
+        for iu in range(seg_u):
+            iu2 = (iu + 1) % seg_u
+            faces.append((a + iu, b + iu, b + iu2, a + iu2))
+    outer = rings[-1]
+    for iu in range(seg_u):
+        iu2 = (iu + 1) % seg_u
+        faces.append((outer + iu, back_c, outer + iu2))
+
+    return verts, faces
+
+
+def build_lumi_eyes():
+    """4a. LumiEyes (pale aqua-white, <1200 tris, origin at centre between eyes, domed + raised rim)."""
+    origin = get_eye_origin()
+    verts, faces = [], []
+
+    for sign in (-1, 1):
+        ve, fe = make_domed_oval_on_surface(
+            sign * EYE_U, EYE_V,
+            rx=EYE_RX, rz=EYE_RZ, dome=EYE_DOME, proud=EYE_PROUD,
+            seg_u=24, tilt_angle=sign * 0.05, raised_rim=True,
+        )
+        append_component(verts, faces, ve, fe)
+
+    # Small sweet bunny mouth centered between and slightly below eyes
+    vm, fm = make_domed_oval_on_surface(
+        0.0, EYE_V + 0.145,
+        rx=0.068, rz=0.040, dome=0.028, proud=0.015,
+        seg_u=20, seg_r=2,
+    )
+    append_component(verts, faces, vm, fm)
+
+    verts = [v - origin for v in verts]
+    return make_mesh_object("LumiEyes", verts, faces, smooth_all=True), origin
+
+
+def eye_dome_lift(dx_norm: float, dy_norm: float) -> float:
+    """Height of LumiEyes dome at normalized local eye coords (dx/EYE_RX, dy/EYE_RZ)."""
+    r2 = clamp(dx_norm * dx_norm + dy_norm * dy_norm, 0.0, 0.98)
+    return EYE_PROUD + EYE_DOME * sqrt(max(0.02, 1.0 - r2 * 0.85))
+
+
+def build_lumi_eye_shade():
+    """4b. LumiEyeShade (deep teal, <300 tris, origin (0,0,0), soft lower crescent inside each eye)."""
+    verts, faces = [], []
+    segments = 14  # 2 eyes * (12*8 + 8) = 208 tris (<300!)
+
+    for sign in (-1, 1):
+        proj = make_eye_surface_projector(sign * EYE_U, EYE_V, tilt_angle=sign * 0.05)
+
+        def eye_pt(ex, ey, extra):
+            lift = eye_dome_lift(ex / EYE_RX, ey / EYE_RZ) + extra
+            return proj(ex, ey, lift)
+
+        # Soft lower inner crescent cradling the bottom of each eye (expressive soulful gaze!)
+        a_start = math.radians(-162.0)
+        a_end = math.radians(-18.0)
+        r_outer_f = 0.84
+        r_inner_max = 0.42  # richer lower gaze shade
+
+        c_verts = []
+        c_faces = []
+        tip0 = 0
+        tip1 = 1
+        c_verts.append(eye_pt(EYE_RX * r_outer_f * cos(a_start), EYE_RZ * r_outer_f * sin(a_start), 0.006))
+        c_verts.append(eye_pt(EYE_RX * r_outer_f * cos(a_end), EYE_RZ * r_outer_f * sin(a_end), 0.006))
+
+        rings = []
+        for i in range(1, segments):
+            t = i / segments
+            ang = a_start + (a_end - a_start) * t
+            s = sin(pi * t)
+            ca, sa = cos(ang), sin(ang)
+            r_out = r_outer_f
+            r_in = r_outer_f - r_inner_max * (s ** 0.80)
+            r_mid = 0.5 * (r_out + r_in)
+            d_front = 0.012 * (s ** 0.55) + 0.005
+            ring_idx = len(c_verts)
+            c_verts.append(eye_pt(EYE_RX * r_out * ca, EYE_RZ * r_out * sa, 0.005))
+            c_verts.append(eye_pt(EYE_RX * r_mid * ca, EYE_RZ * r_mid * sa, d_front))
+            c_verts.append(eye_pt(EYE_RX * r_in * ca, EYE_RZ * r_in * sa, 0.005))
+            c_verts.append(eye_pt(EYE_RX * r_mid * ca, EYE_RZ * r_mid * sa, -0.003))
+            rings.append(ring_idx)
+
+        for i in range(len(rings) - 1):
+            a = rings[i]
+            b = rings[i + 1]
+            for k in range(4):
+                k2 = (k + 1) % 4
+                c_faces.append((a + k, b + k, b + k2, a + k2))
+        first = rings[0]
+        last = rings[-1]
+        for k in range(4):
+            k2 = (k + 1) % 4
+            c_faces.append((tip0, first + k2, first + k))
+            c_faces.append((tip1, last + k, last + k2))
+
+        append_component(verts, faces, c_verts, c_faces)
+
+    return make_mesh_object("LumiEyeShade", verts, faces, smooth_all=True)
+
+
+def build_lumi_eye_shine():
+    """4c. LumiEyeShine (ivory, <300 tris, origin (0,0,0), two glossy highlights per eye)."""
+    verts, faces = [], []
+
+    def add_shine_dot(proj, cx, cy, rx, rz, dome, seg_u=12):
+        # Watertight smooth highlight pill sitting cleanly proud of the eye dome
+        v_loc = []
+        f_loc = []
+        lift_c = eye_dome_lift(cx / EYE_RX, cy / EYE_RZ)
+        v_loc.append(proj(cx, cy, lift_c + dome + 0.010))  # 0: front center
+        v_loc.append(proj(cx, cy, lift_c - 0.004))         # 1: back center
+        r_mid = len(v_loc)
+        for iu in range(seg_u):
+            ang = iu * tau / seg_u
+            px = cx + rx * 0.65 * cos(ang)
+            py = cy + rz * 0.65 * sin(ang)
+            v_loc.append(proj(px, py, eye_dome_lift(px / EYE_RX, py / EYE_RZ) + dome * 0.65 + 0.009))
+        r_out = len(v_loc)
+        for iu in range(seg_u):
+            ang = iu * tau / seg_u
+            px = cx + rx * cos(ang)
+            py = cy + rz * sin(ang)
+            v_loc.append(proj(px, py, eye_dome_lift(px / EYE_RX, py / EYE_RZ) + 0.006))
+        for iu in range(seg_u):
+            iu2 = (iu + 1) % seg_u
+            f_loc.append((0, r_mid + iu, r_mid + iu2))
+            f_loc.append((r_mid + iu, r_out + iu, r_out + iu2, r_mid + iu2))
+            f_loc.append((r_out + iu, 1, r_out + iu2))
+        return v_loc, f_loc
+
+    for sign in (-1, 1):
+        proj = make_eye_surface_projector(sign * EYE_U, EYE_V, tilt_angle=sign * 0.05)
+        # Primary upper highlight tucked cleanly inside the eye oval
+        v1, f1 = add_shine_dot(proj, +0.036, +0.072, 0.044, 0.054, 0.014, seg_u=12)
+        append_component(verts, faces, v1, f1)
+        # Secondary tiny crisp pinpoint catchlight neatly inside lower-left of eye
+        v2, f2 = add_shine_dot(proj, -0.040, -0.046, 0.021, 0.023, 0.012, seg_u=10)
+        append_component(verts, faces, v2, f2)
+
+    return make_mesh_object("LumiEyeShine", verts, faces, smooth_all=True)
+
+
+def build_lumi_cheeks():
+    """5. LumiCheeks (rose, <1200 tris, origin (0,0,0), in place)."""
+    verts, faces = [], []
+    for sign in (-1, 1):
+        vc, fc = make_domed_oval_on_surface(
+            sign * 0.68, EYE_V + 0.19,
+            rx=0.132, rz=0.068, dome=0.026, proud=0.015,
+            seg_u=24, seg_r=2, tilt_angle=-sign * 0.10,
+        )
+        append_component(verts, faces, vc, fc)
+    return make_mesh_object("LumiCheeks", verts, faces, smooth_all=True)
+
+
+# ---------------------------------------------------------------------------
+# 6. LumiEar & LumiEarInlay (RIGHT ear on +X, ~0.62 wide, ~1.60 tall, rounder leaf)
+# ---------------------------------------------------------------------------
+
+def ear_point(u: float, t: float) -> Vector:
+    """Evaluate RIGHT ear surface upright along +Z, origin at base (0,0,0).
+
+    FIX1 #4: ~0.62 wide, ~1.60 tall, rounder plush leaf, slightly cupped front.
+    """
+    z_min, z_max = -0.06, 1.56  # total height = 1.62 studs
+    s = 0.5 * (1.0 - cos(pi * t))
+    z = z_min + (z_max - z_min) * s
+
+    # Rounder plush bunny-leaf paddle (fuller upper half, generously rounded tip!)
+    base_cap = (4.0 * s * (1.0 - s)) ** 0.37
+    paddle = 0.78 + 0.30 * smoothstep(0.0, 0.58, s) - 0.06 * smoothstep(0.76, 1.0, s)
+    half_w = 0.312 * base_cap * paddle  # max width ~0.63 studs!
+    half_d = 0.185 * ((4.0 * s * (1.0 - s)) ** 0.42) * (1.06 - 0.24 * s)
+
+    spine_x = 0.042 * sin(pi * s)
+    spine_y = 0.028 * (s ** 1.5)
+
+    su, cu = sin(u), cos(u)
+    x = spine_x + half_w * su
+    y = spine_y - half_d * cu
+
+    # Gentle concave cup on the front inner ear (-Y face, cu > 0)
+    if cu > 0.0:
+        cup_env = sin(pi * s) ** 1.05
+        cup_u = cu ** 1.75
+        y += 0.074 * cup_env * cup_u
+
+    return Vector((x, y, z))
+
+
+def ear_normal(u: float, t: float) -> Vector:
+    eps = 1e-3
+    t_lo = max(1e-4, t - eps)
+    t_hi = min(1.0 - 1e-4, t + eps)
+    du = ear_point(u + eps, t) - ear_point(u - eps, t)
+    dt = ear_point(u, t_hi) - ear_point(u, t_lo)
+    n = du.cross(dt)
+    if n.length < 1e-8:
+        return Vector((0, 0, -1 if t < 0.5 else 1))
+    return n.normalized()
+
+
+def ear_uv_from_angles(u: float, t: float) -> tuple[float, float]:
+    u_uv = 0.5 + (u / tau)
+    v_uv = 0.5 * (1.0 - cos(pi * t))
+    return (clamp(u_uv, 0.0, 1.0), clamp(v_uv, 0.0, 1.0))
+
+
+def build_lumi_ear():
+    """6a. LumiEar (skin, UVs required, RIGHT ear +X, upright, origin at base, <1200 tris)."""
+    n_lon = 24
+    n_lat = 18
+    verts = []
+    faces = []
+
+    bot_idx = 0
+    verts.append(ear_point(0.0, 0.0))
+    for it in range(1, n_lat):
+        t = it / n_lat
+        for iu in range(n_lon):
+            u = -pi + iu * tau / n_lon
+            verts.append(ear_point(u, t))
+    top_idx = len(verts)
+    verts.append(ear_point(0.0, 1.0))
+
+    for iu in range(n_lon):
+        iu2 = (iu + 1) % n_lon
+        faces.append((bot_idx, 1 + iu2, 1 + iu))
+    for it in range(n_lat - 2):
+        r0 = 1 + it * n_lon
+        r1 = 1 + (it + 1) * n_lon
+        for iu in range(n_lon):
+            iu2 = (iu + 1) % n_lon
+            faces.append((r0 + iu, r0 + iu2, r1 + iu2, r1 + iu))
+    last_r = 1 + (n_lat - 2) * n_lon
+    for iu in range(n_lon):
+        iu2 = (iu + 1) % n_lon
+        faces.append((last_r + iu, last_r + iu2, top_idx))
+
+    ob = make_mesh_object("LumiEar", verts, faces, uvs=None, smooth_all=True)
+
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+
+    def vert_ut(v_idx):
+        if v_idx == bot_idx:
+            return (0.0, 0.0, True)
+        if v_idx == top_idx:
+            return (0.0, 1.0, True)
+        rel = v_idx - 1
+        it = rel // n_lon + 1
+        iu = rel % n_lon
+        return (-pi + iu * tau / n_lon, it / n_lat, False)
+
+    for f in bm.faces:
+        angs = [vert_ut(l.vert.index) for l in f.loops]
+        non_pole = [a[0] for a in angs if not a[2]]
+        crosses = (min(non_pole) < -2.4 and max(non_pole) > 2.0) if non_pole else False
+        mean_u = sum((a[0] + tau if (crosses and a[0] < 0) else a[0]) for a in angs if not a[2]) / max(1, len(non_pole))
+        for loop, (u, t, is_pole) in zip(f.loops, angs):
+            u_eff = mean_u if is_pole else (u + tau if (crosses and u < 0) else u)
+            if u_eff > pi:
+                u_eff = pi
+            loop[uv_layer].uv = ear_uv_from_angles(u_eff, t)
+
+    bm.to_mesh(ob.data)
+    bm.free()
+    return ob
+
+
+def build_lumi_ear_inlay():
+    """6b. LumiEarInlay (<1200 tris): smooth luminous rim around larger ear + tiny stars inside."""
+    verts, faces = [], []
+
+    rim_pts = []
+    rim_radii = []
+    n_pts = 29
+    for i in range(n_pts):
+        frac = i / (n_pts - 1)
+        th = 0.14 * pi + 0.72 * pi * frac
+        t = 0.14 + 0.845 * (sin(th) ** 0.58)
+        u = 1.32 * cos(th)
+        p = ear_point(u, t) + ear_normal(u, t) * 0.011
+        rim_pts.append(p)
+        rim_radii.append(0.0185 * (0.78 + 0.24 * sin(th)))
+
+    vt, ft = make_tube_along_points(rim_pts, rim_radii, sides=5, closed=False, cap_ends=True)
+    append_component(verts, faces, vt, ft)
+
+    inner_stars = [
+        (Vector((0.06, 0.00, 1.22)), 0.165, 0.15),
+        (Vector((-0.08, -0.01, 0.88)), 0.145, -0.20),
+        (Vector((0.09, 0.01, 0.58)), 0.135, 0.10),
+        (Vector((-0.02, 0.00, 0.34)), 0.125, 0.0),
+    ]
+    for pos, sz, rot in inner_stars:
+        tx = Vector((cos(rot), 0, sin(rot)))
+        ty = Vector((-sin(rot), 0, cos(rot)))
+        vs, fs = make_puffy_star_3d(
+            points=4, outer_r=sz * 0.5, inner_r=sz * 0.22,
+            v_stretch=1.20, thickness=0.022, sub_per_arm=1,
+            center=pos, tangent_x=tx, tangent_y=ty, normal_z=Vector((0, -1, 0)),
+        )
+        append_component(verts, faces, vs, fs)
+
+    return make_mesh_object("LumiEarInlay", verts, faces, smooth_all=True)
+
+
+# ---------------------------------------------------------------------------
+# 7. LumiArm: Rounder & Bigger (~0.55 wide, ~0.90 long) standing out cleanly!
+# ---------------------------------------------------------------------------
+
+def build_lumi_arm():
+    """7. LumiArm (skin, <1200 tris, origin at shoulder, RIGHT side +X, ~0.55 wide x 0.90 long)."""
+    n_lon = 20
+    n_lat = 12
+    verts = []
+    faces = []
+    uvs = []
+
+    # Stands out visibly from the plump pear body (reads cleanly from 22 studs!)
+    axis = Vector((0.68, -0.32, -0.66)).normalized()
+    up_ref = Vector((0, 0, 1))
+    side_a = axis.cross(up_ref).normalized()
+    side_b = axis.cross(side_a).normalized()
+    length = 0.82  # root at -0.08 -> total length = 0.90 studs!
+
+    def arm_pt(u, t):
+        s = 0.5 * (1.0 - cos(pi * t))
+        along = -0.08 + (length + 0.08) * s
+        # Plump rounded jelly-paw silhouette (~0.55 wide!)
+        r_env = (4.0 * s * (1.0 - s)) ** 0.38 * (0.90 + 0.14 * sin(pi * s))
+        ra = 0.275 * r_env  # diameter ~0.55 studs!
+        rb = 0.245 * r_env
+        return axis * along + side_a * (ra * cos(u)) + side_b * (rb * sin(u))
+
+    verts.append(arm_pt(0.0, 0.0))
+    uvs.append((0.5, 0.0))
+    for it in range(1, n_lat):
+        t = it / n_lat
+        for iu in range(n_lon):
+            u = iu * tau / n_lon
+            verts.append(arm_pt(u, t))
+            uvs.append((iu / n_lon, t))
+    top_idx = len(verts)
+    verts.append(arm_pt(0.0, 1.0))
+    uvs.append((0.5, 1.0))
+
+    for iu in range(n_lon):
+        iu2 = (iu + 1) % n_lon
+        faces.append((0, 1 + iu, 1 + iu2))
+    for it in range(n_lat - 2):
+        r0 = 1 + it * n_lon
+        r1 = 1 + (it + 1) * n_lon
+        for iu in range(n_lon):
+            iu2 = (iu + 1) % n_lon
+            faces.append((r0 + iu, r1 + iu, r1 + iu2, r0 + iu2))
+    last_r = 1 + (n_lat - 2) * n_lon
+    for iu in range(n_lon):
+        iu2 = (iu + 1) % n_lon
+        faces.append((last_r + iu, top_idx, last_r + iu2))
+
+    return make_mesh_object("LumiArm", verts, faces, uvs=uvs, smooth_all=True)
+
+
+# ---------------------------------------------------------------------------
+# 8. LumiJewels: Gold brow tiara with 5 HANGING puffy stars + left crescent
+#    + right star cluster (reads clearly as jewellery from 10 studs!)
+# ---------------------------------------------------------------------------
+
+def build_lumi_jewels():
+    """8. LumiJewels (gold, <1200 tris, origin (0,0,0), in place)."""
+    verts, faces = [], []
+
+    # 1. Clear, bold gold crescent moon above viewer's left eye (-X temple, cleanly clear of hanging stars!)
+    vc, fc = make_crescent_on_surface(
+        body_point, body_normal, -0.86, 0.72,
+        radius=0.165, thickness_max=0.068, arc_span=4.35, rot_angle=0.55,
+        proud=0.022, depth=0.028, segments=24,
+    )
+    append_component(verts, faces, vc, fc)
+
+    # 2. Delicate draped golden brow strand perched gracefully high across the brow (open space above 8-pt star!)
+    brow_curve = []
+    n_chain = 15
+    for i in range(n_chain):
+        t = i / (n_chain - 1)
+        u = -0.58 + 1.16 * t
+        v = 0.49 + 0.105 * sin(pi * t)
+        brow_curve.append((u, v))
+    vt, ft = make_surface_tube(body_point, body_normal, brow_curve, radius=0.019, proud=0.018, sides=5, samples_per_seg=1)
+    append_component(verts, faces, vt, ft)
+
+    # Five separate small puffy stars of DIFFERENT SIZES HANGING from the draped strand via tiny drop links!
+    hanging_stars = [
+        (-0.46, 0.515, 0.068, 0.132, -0.14),
+        (-0.23, 0.562, 0.078, 0.160, -0.07),
+        (0.00, 0.578, 0.088, 0.200, 0.00),
+        (0.23, 0.562, 0.078, 0.156, 0.07),
+        (0.46, 0.515, 0.068, 0.136, 0.14),
+    ]
+    for uu, vv_top, dv_drop, sz, rot in hanging_stars:
+        # Short vertical drop link hanging below the brow strand
+        p_top = body_point(uu, vv_top) + body_normal(uu, vv_top) * 0.020
+        vv_star = vv_top + dv_drop
+        p_bot = body_point(uu, vv_star) + body_normal(uu, vv_star) * 0.024
+        vd, fd = make_tube_along_points([p_top, p_bot], [0.013, 0.012], sides=4, closed=False, cap_ends=True)
+        append_component(verts, faces, vd, fd)
+        vs, fs = make_small_star_on_surface(
+            body_point, body_normal, uu, vv_star,
+            size=sz, v_stretch=1.18, proud=0.025, thickness=0.028, rot=rot,
+        )
+        append_component(verts, faces, vs, fs)
+
+    # 3. Gold star cluster above viewer's right eye (+X temple / right ear base)
+    right_cluster = [
+        (0.76, 0.62, 0.220, 0.12),
+        (0.96, 0.78, 0.155, -0.18),
+        (0.84, 0.94, 0.135, 0.22),
+    ]
+    for uu, vv, sz, rot in right_cluster:
+        vs, fs = make_small_star_on_surface(body_point, body_normal, uu, vv, size=sz, v_stretch=1.18, proud=0.025, thickness=0.026, rot=rot)
+        append_component(verts, faces, vs, fs)
+
+    # 4. Two cascading gold accent stars below the left crescent moon
+    for uu, vv, sz, rot in ((-0.96, 0.92, 0.155, -0.12), (-0.98, 1.10, 0.135, 0.15)):
+        vs, fs = make_small_star_on_surface(body_point, body_normal, uu, vv, size=sz, v_stretch=1.18, proud=0.024, thickness=0.024, rot=rot)
+        append_component(verts, faces, vs, fs)
+
+    return make_mesh_object("LumiJewels", verts, faces, smooth_all=True)
+
+
+# ---------------------------------------------------------------------------
+# 9. LumiEarRing: Snug gold cuff around larger ear + dangling star charm
+# ---------------------------------------------------------------------------
+
+def build_lumi_ear_ring():
+    """9. LumiEarRing (gold, <1200 tris, origin at ring centre, fits larger ear at 1/3 height)."""
+    verts, faces = [], []
+
+    # Matches new wider ear cross-section at Z ~ 0.50 (width ~0.58 -> rx ~0.285, ry ~0.185)
+    a_rx = 0.285
+    b_ry = 0.185
+    n_seg = 28
+    ring_pts = []
+    ring_radii = []
+    for i in range(n_seg):
+        ang = i * tau / n_seg
+        ring_pts.append(Vector((a_rx * cos(ang), b_ry * sin(ang), 0.0)))
+        ring_radii.append(0.020 + 0.006 * (0.5 * (1.0 - cos(ang))))
+    vt, ft = make_tube_along_points(ring_pts, ring_radii, sides=6, closed=True)
+    append_component(verts, faces, vt, ft)
+
+    bail_pos = Vector((-a_rx, 0.0, -0.022))
+    vb, fb = make_uv_ellipsoid(bail_pos, 0.032, 0.032, 0.032, seg_u=8, seg_v=4)
+    append_component(verts, faces, vb, fb)
+
+    chain_pts = [
+        Vector((-a_rx, 0.0, -0.02)),
+        Vector((-a_rx - 0.012, -0.005, -0.105)),
+        Vector((-a_rx - 0.020, -0.010, -0.19)),
+    ]
+    vc, fc = make_tube_along_points(chain_pts, [0.014, 0.013, 0.014], sides=5, closed=False, cap_ends=True)
+    append_component(verts, faces, vc, fc)
+    vb2, fb2 = make_uv_ellipsoid(Vector((-a_rx - 0.012, -0.005, -0.108)), 0.025, 0.025, 0.025, seg_u=8, seg_v=4)
+    append_component(verts, faces, vb2, fb2)
+
+    star_pos = Vector((-a_rx - 0.022, -0.012, -0.285))
+    vs, fs = make_puffy_star_3d(
+        points=4, outer_r=0.105, inner_r=0.042, v_stretch=1.22, thickness=0.030,
+        sub_per_arm=1, center=star_pos,
+        tangent_x=Vector((1, 0, 0)), tangent_y=Vector((0, 0, 1)), normal_z=Vector((0, -1, 0)),
+        symmetric_z=True,
+    )
+    append_component(verts, faces, vs, fs)
+
+    return make_mesh_object("LumiEarRing", verts, faces, smooth_all=True)
+
+
+# ---------------------------------------------------------------------------
+# 10. LumiOrbit: Clearly Swelling & Thinning Band (0.012..0.035 radius!) + 10 Beads (2 sizes)
+# ---------------------------------------------------------------------------
+
+def build_lumi_orbit():
+    """10. LumiOrbit (<1200 tris, radius 1 in XY plane, origin at centre).
+
+    FIX1 #6: Band swells and thins CLEARLY from 0.012 to 0.035 radius at unit scale,
+    with 10 celestial beads of two clearly distinct sizes strung along it.
+    """
+    verts, faces = [], []
+    n_seg = 44
+
+    profile_base = [
+        (1.0, 0.0),
+        (0.55, 0.72),
+        (-0.55, 0.72),
+        (-1.0, 0.0),
+        (-0.55, -0.72),
+        (0.55, -0.72),
+    ]
+    n_p = len(profile_base)
+    ring_start = len(verts)
+    for i in range(n_seg):
+        a = i * tau / n_seg
+        # Dramatic graceful 2-crest harmonic swell from 0.012 (slender waist) to 0.035 (bold crest)!
+        wave = sin(2.0 * a + 0.35) ** 2
+        w_rad = 0.012 + 0.023 * wave  # exact 0.012 .. 0.035!
+        h_z = 0.011 + 0.015 * wave
+        ca, sa = cos(a), sin(a)
+        for pr, pz in profile_base:
+            r = 1.0 + pr * w_rad
+            verts.append(Vector((r * ca, r * sa, pz * h_z)))
+
+    for i in range(n_seg):
+        a = ring_start + i * n_p
+        b = ring_start + ((i + 1) % n_seg) * n_p
+        for k in range(n_p):
+            k2 = (k + 1) % n_p
+            faces.append((a + k, b + k, b + k2, a + k2))
+
+    # 10 beads of two clearly distinct sizes (5 large pearl-gems, 5 small accent beads)
+    n_beads = 10
+    for k in range(n_beads):
+        a = k * tau / n_beads + 0.18
+        pos = Vector((cos(a), sin(a), 0.0))
+        rad = Vector((cos(a), sin(a), 0.0))
+        tan = Vector((-sin(a), cos(a), 0.0))
+        up = Vector((0.0, 0.0, 1.0))
+        rot = Matrix((rad, tan, up)).transposed()
+        if k % 2 == 0:
+            vb, fb = make_uv_ellipsoid(pos, 0.048, 0.056, 0.046, seg_u=8, seg_v=4, rot_mat=rot)
+        else:
+            vb, fb = make_uv_ellipsoid(pos, 0.027, 0.032, 0.026, seg_u=6, seg_v=4, rot_mat=rot)
+        append_component(verts, faces, vb, fb)
+
+    return make_mesh_object("LumiOrbit", verts, faces, smooth_all=True)
+
+
+# ---------------------------------------------------------------------------
+# 11. LumiStarFour (ivory, 1.0 tall) & LumiStarFive (gold, REAL PUFFY 5-PT STAR!)
+# ---------------------------------------------------------------------------
+
+def build_lumi_star_four():
+    """11a. LumiStarFour (ivory, <1200 tris, 1 unit tall, origin at centre, plush concave star)."""
+    verts, faces = make_puffy_star_3d(
+        points=4,
+        outer_r=0.35,
+        inner_r=0.145,
+        v_stretch=0.50 / 0.35,
+        thickness=0.150,
+        sub_per_arm=4,
+        center=Vector((0, 0, 0)),
+        tangent_x=Vector((1, 0, 0)),
+        tangent_y=Vector((0, 0, 1)),
+        normal_z=Vector((0, -1, 0)),
+        symmetric_z=True,
+        concavity=0.80,
+    )
+    return make_mesh_object("LumiStarFour", verts, faces, smooth_all=True)
+
+
+def build_lumi_star_five():
+    """11b. LumiStarFive (gold, <1200 tris, 1 unit across, REAL puffy 5-pt star, inner_r = 45% outer)."""
+    # FIX1 #5: True classic 5-point star with clearly pointed, softly rounded tips & 45% inner radius!
+    outer_r = 0.525
+    inner_r = outer_r * 0.445  # ~44.5% of outer radius -> unmistakable star, NOT a flower!
+    thickness = 0.185
+
+    # Build 10 alternating star corners (5 outer tips, 5 inner valleys)
+    corners = []
+    for k in range(10):
+        ang = pi / 2.0 + k * tau / 10.0
+        r = outer_r if (k % 2 == 0) else inner_r
+        corners.append(Vector((r * cos(ang), r * sin(ang))))
+
+    # Softly round each tip & valley with a tight quadratic fillet (keeps straight tapered star arms!)
+    rim_2d = []
+    for k in range(10):
+        p_prev = corners[(k - 1) % 10]
+        p_curr = corners[k]
+        p_next = corners[(k + 1) % 10]
+        # Tight corner fillet: 16% at outer tips (clearly pointed, softly rounded!), 22% at valleys
+        fillet = 0.16 if (k % 2 == 0) else 0.22
+        a = p_curr.lerp(p_prev, fillet)
+        b = p_curr
+        c = p_curr.lerp(p_next, fillet)
+        # 5 smooth points around each corner + arm
+        for s in range(5):
+            t = s / 5.0
+            omt = 1.0 - t
+            pt = a * (omt * omt) + b * (2.0 * omt * t) + c * (t * t)
+            rim_2d.append((pt.x, pt.y))
+
+    # Normalize exact X span to 1.00
+    xs = [p[0] for p in rim_2d]
+    scale = 1.0 / (max(xs) - min(xs))
+    rim_2d = [(x * scale, y * scale) for x, y in rim_2d]
+
+    n_perim = len(rim_2d)  # 50 points -> 50 * 8 = 400 tris (<1200!)
+    verts = []
+    faces = []
+    front_c = 0
+    back_c = 1
+    verts.append(Vector((0, -thickness, 0)))
+    verts.append(Vector((0, +thickness, 0)))
+
+    # Crisp puffy pillow star profile (ridges puff smoothly toward the 5 points!)
+    ring_defs = [
+        (0.50, -thickness * 0.80),
+        (0.84, -thickness * 0.42),
+        (1.00, 0.0),
+        (0.84, +thickness * 0.42),
+        (0.50, +thickness * 0.80),
+    ]
+    rings = []
+    for rad_f, y_val in ring_defs:
+        r_start = len(verts)
+        for x, z in rim_2d:
+            verts.append(Vector((x * rad_f, y_val, z * rad_f)))
+        rings.append(r_start)
+
+    for i in range(n_perim):
+        j = (i + 1) % n_perim
+        faces.append((front_c, rings[0] + i, rings[0] + j))
+        for r_idx in range(len(rings) - 1):
+            a = rings[r_idx]
+            b = rings[r_idx + 1]
+            faces.append((a + i, b + i, b + j, a + j))
+        faces.append((rings[-1] + i, back_c, rings[-1] + j))
+
+    return make_mesh_object("LumiStarFive", verts, faces, smooth_all=True)
+
+
+# ---------------------------------------------------------------------------
+# Procedural Celestial Textures (100% Seam-Free Periodic Wrap!)
+# ---------------------------------------------------------------------------
+
+def save_rgba_png(arr_rgb: np.ndarray, filepath: Path):
+    h, w, _ = arr_rgb.shape
+    rgba = np.ones((h, w, 4), dtype=np.float32)
+    rgba[:, :, :3] = np.clip(arr_rgb, 0.0, 1.0)
+    img = bpy.data.images.new(filepath.name, width=w, height=h, alpha=False)
+    img.pixels.foreach_set(rgba.ravel())
+    img.filepath_raw = str(filepath)
+    img.file_format = "PNG"
+    img.save()
+    bpy.data.images.remove(img)
+
+
+def draw_glow_dot_periodic(img, cx, cy, radius, color, intensity=1.0, sparkle=False):
+    """Draw a soft glowing star dot wrapping seamlessly across X=0 <-> X=w (zero vertical UV seam!)."""
+    h, w, _ = img.shape
+    r_pad = int(math.ceil(radius * (3.2 if sparkle else 2.8)))
+    y0 = max(0, int(cy) - r_pad)
+    y1 = min(h, int(cy) + r_pad + 1)
+    if y0 >= y1:
+        return
+    xs_raw = np.arange(int(cx) - r_pad, int(cx) + r_pad + 1)
+    xs_mod = xs_raw % w
+    yy = np.arange(y0, y1)[:, None]
+    dx = (xs_raw - cx)[None, :]
+    dy = yy - cy
+    d2 = dx * dx + dy * dy
+
+    core = np.exp(-d2 / max(0.35, (radius * 0.62) ** 2))
+    halo = 0.42 * np.exp(-d2 / max(1.0, (radius * 1.95) ** 2))
+    g = core + halo
+    if sparkle:
+        # Delicate symmetrical tiny twinkle cross (capped short so never paints vertical stripes!)
+        sp_r = min(radius, 5.0)
+        sp_h = np.exp(-(dy * dy) / max(0.3, (sp_r * 0.28) ** 2)) * np.exp(-(dx * dx) / max(1.0, (sp_r * 2.4) ** 2))
+        sp_v = np.exp(-(dx * dx) / max(0.3, (sp_r * 0.28) ** 2)) * np.exp(-(dy * dy) / max(1.0, (sp_r * 2.6) ** 2))
+        g += 0.55 * (sp_h + sp_v)
+    g *= intensity
+    for c in range(3):
+        img[y0:y1, xs_mod, c] += g * color[c]
+
+
+def draw_glow_line_periodic(img, x0, y0, x1, y1, width, color, intensity=0.80):
+    h, w, _ = img.shape
+    # Unwrap shortest horizontal path across periodic boundary
+    if x1 - x0 > w * 0.5:
+        x1 -= w
+    elif x1 - x0 < -w * 0.5:
+        x1 += w
+    pad = int(math.ceil(width * 3.2)) + 2
+    by0 = max(0, int(min(y0, y1)) - pad)
+    by1 = min(h, int(max(y0, y1)) + pad + 1)
+    if by0 >= by1:
+        return
+    xs_raw = np.arange(int(min(x0, x1)) - pad, int(max(x0, x1)) + pad + 1)
+    xs_mod = xs_raw % w
+    yy = np.arange(by0, by1)[:, None]
+    xx = xs_raw[None, :]
+    vx, vy = x1 - x0, y1 - y0
+    l2 = vx * vx + vy * vy
+    if l2 < 1e-6:
+        return
+    t = np.clip(((xx - x0) * vx + (yy - y0) * vy) / l2, 0.0, 1.0)
+    px = x0 + t * vx
+    py = y0 + t * vy
+    d2 = (xx - px) ** 2 + (yy - py) ** 2
+    val = (np.exp(-d2 / max(0.4, (width * 0.55) ** 2)) + 0.32 * np.exp(-d2 / max(1.2, (width * 1.8) ** 2))) * intensity
+    for c in range(3):
+        img[by0:by1, xs_mod, c] += val * color[c]
+
+
+def generate_body_texture():
+    """Generate LumiBodyPaint.png (1024x1024): 100% seamless, smooth face, starry jelly light."""
+    w, h = 1024, 1024
+    img = np.zeros((h, w, 3), dtype=np.float32)
+    yy, xx = np.mgrid[0:h, 0:w]
+    u = xx / float(w)
+    v = yy / float(h)
+
+    # 1. Uniform, seam-free dark luminous aqua-indigo base (NO cos(u) vertical trough!)
+    img[:, :, 0] += 0.012
+    img[:, :, 1] += 0.044 + 0.024 * np.sin(v * pi)
+    img[:, :, 2] += 0.074 + 0.032 * np.sin(v * pi)
+
+    # 2. Soft seamless crown rim glow & glowing little feet
+    crown = np.exp(-((v - 0.89) / 0.13) ** 2)
+    img[:, :, 0] += crown * 0.16
+    img[:, :, 1] += crown * 0.25
+    img[:, :, 2] += crown * 0.30
+
+    feet_glow = np.exp(-((v - 0.14) / 0.10) ** 2)
+    img[:, :, 0] += feet_glow * 0.22
+    img[:, :, 1] += feet_glow * 0.25
+    img[:, :, 2] += feet_glow * 0.22
+
+    # 3. Soft glowing belly patch on lower front (u=0.50, v=0.35)
+    du_b = (u - 0.50) / 0.125
+    dv_b = (v - 0.35) / 0.108
+    r2_b = du_b * du_b + dv_b * dv_b
+    belly_fill = np.exp(-r2_b * 1.50)
+    belly_rim = np.exp(-((np.sqrt(r2_b) - 0.96) / 0.14) ** 2) * 0.42
+    img[:, :, 0] += belly_fill * 0.20 + belly_rim * 0.22
+    img[:, :, 1] += belly_fill * 0.28 + belly_rim * 0.28
+    img[:, :, 2] += belly_fill * 0.34 + belly_rim * 0.30
+
+    # 4. Soft circular aura halos behind 3D constellations (NO vertical forehead bar!)
+    ivory = (1.0, 0.96, 0.84)
+    gold = (1.0, 0.78, 0.34)
+    aqua = (0.56, 0.94, 1.0)
+
+    for kind, pts in CONSTELLATIONS_UV:
+        uv_pts = []
+        for uu, vv in pts:
+            u_wrap = ((uu + pi) % tau) - pi
+            tu, tv = body_uv_from_angles(u_wrap, vv)
+            uv_pts.append((tu * w, tv * h))
+        if kind == "star8":
+            cx, cy = uv_pts[0]
+            # Soft circular halo only (sparkle=False removes any vertical line down the face!)
+            draw_glow_dot_periodic(img, cx, cy, 28.0, ivory, intensity=0.45, sparkle=False)
+            draw_glow_dot_periodic(img, cx, cy, 14.0, gold, intensity=0.42, sparkle=False)
+        elif kind in ("chain", "belly"):
+            for i in range(len(uv_pts) - 1):
+                draw_glow_line_periodic(img, *uv_pts[i], *uv_pts[i + 1], 3.0, ivory, intensity=0.42)
+            for cx, cy in uv_pts:
+                draw_glow_dot_periodic(img, cx, cy, 8.5, ivory, intensity=0.50, sparkle=True)
+        elif kind == "star":
+            cx, cy = uv_pts[0]
+            draw_glow_dot_periodic(img, cx, cy, 9.5, ivory, intensity=0.48, sparkle=True)
+
+    # 5. A few delicate painted hip/back star arcs (completely clear of face & eyes!)
+    extra_constellations = [
+        [(0.27, 0.33), (0.33, 0.27), (0.37, 0.30)],
+        [(0.73, 0.33), (0.67, 0.27), (0.63, 0.30)],
+        [(0.06, 0.42), (0.12, 0.35), (0.09, 0.27)],
+        [(0.94, 0.42), (0.88, 0.35), (0.91, 0.27)],
+    ]
+    for chain in extra_constellations:
+        pts_px = [(pu * w, pv * h) for pu, pv in chain]
+        for i in range(len(pts_px) - 1):
+            draw_glow_line_periodic(img, *pts_px[i], *pts_px[i + 1], 2.0, ivory, intensity=0.48)
+        for cx, cy in pts_px:
+            draw_glow_dot_periodic(img, cx, cy, 4.5, ivory, intensity=0.70, sparkle=True)
+
+    # 6. Seamless periodic star specks across full [0, w) (zero empty border strip at seam!)
+    rng = random.Random(4209)
+    for _ in range(420):
+        sx = rng.uniform(0.0, w)
+        sy = rng.uniform(55, h - 55)
+        u_s, v_s = sx / w, sy / h
+        # Keep eyes/nose zone crisp and open
+        if abs(u_s - 0.50) < 0.11 and 0.48 < v_s < 0.66:
+            continue
+        r = rng.choices([1.3, 2.1, 3.2, 4.4], weights=[56, 28, 12, 4])[0]
+        col = rng.choices([ivory, aqua, gold], weights=[50, 26, 24])[0]
+        draw_glow_dot_periodic(img, sx, sy, r, col, intensity=rng.uniform(0.32, 0.90), sparkle=(r >= 3.8))
+
+    # Warm gold stardust shimmer near lower skirt & feet
+    for _ in range(210):
+        sx = rng.uniform(0.0, w)
+        sy = rng.gauss(0.16 * h, 0.055 * h)
+        if 20 < sy < h - 20:
+            draw_glow_dot_periodic(img, sx, sy, rng.uniform(1.2, 3.0), gold, intensity=rng.uniform(0.30, 0.78), sparkle=False)
+
+    # Seamless periodic wispy nebula mist inside jelly
+    mist = (
+        0.5
+        + 0.25 * np.sin(u * tau * 2.0 + v * pi * 3.0)
+        + 0.25 * np.cos(u * tau * 3.0 - v * pi * 2.0 + 1.2)
+    )
+    mist = (np.clip(mist, 0.0, 1.0) ** 2.3) * np.sin(v * pi)
+    img[:, :, 0] += mist * 0.032
+    img[:, :, 1] += mist * 0.068
+    img[:, :, 2] += mist * 0.100
+
+    save_rgba_png(img, OUT / "LumiBodyPaint.png")
+
+
+def generate_ear_texture():
+    """Generate LumiEarPaint.png (512x1024): night sky inside ear + rich visible gold dust cloud in upper third!"""
+    w, h = 512, 1024
+    img = np.zeros((h, w, 3), dtype=np.float32)
+    yy, xx = np.mgrid[0:h, 0:w]
+    u = xx / float(w)
+    v = yy / float(h)
+
+    # 1. Night-sky deep teal-to-indigo gradient
+    r_grad = 0.015 * (1.0 - v) + 0.040 * (v ** 1.5)
+    g_grad = 0.26 * ((1.0 - v) ** 1.15) + 0.042 * v
+    b_grad = 0.28 * (1.0 - 0.30 * v) + 0.21 * (v ** 1.15)
+    img[:, :, 0] += r_grad
+    img[:, :, 1] += g_grad
+    img[:, :, 2] += b_grad
+
+    # 2. FIX1 #4: Rich, luminous WARM GOLD DUST CLOUD clearly visible in upper third (v ~ 0.64..0.92) + base shimmer
+    swirl = 0.5 + 0.5 * np.sin(u * tau * 2.0 + v * 10.0)
+    swirl2 = 0.5 + 0.5 * np.cos(u * tau * 3.0 - v * 7.0 + 0.8)
+    front_weight = 0.45 + 0.55 * np.cos((u - 0.5) * tau)
+    upper_gold = np.exp(-((v - 0.76) / 0.145) ** 2) * (0.45 + 0.35 * swirl + 0.20 * swirl2) * front_weight
+    base_gold = np.exp(-((v - 0.15) / 0.105) ** 2) * (0.55 + 0.45 * np.cos((u - 0.5) * tau))
+    gold_cloud = upper_gold * 1.15 + base_gold * 0.58
+    img[:, :, 0] += gold_cloud * 1.00
+    img[:, :, 1] += gold_cloud * 0.58
+    img[:, :, 2] += gold_cloud * 0.10
+
+    # 3. Delicate luminous thin turquoise-ivory rim
+    rim_left = np.exp(-((u - 0.25) / 0.022) ** 2)
+    rim_right = np.exp(-((u - 0.75) / 0.022) ** 2)
+    rim_tip = np.exp(-((v - 0.965) / 0.032) ** 2)
+    rim = np.clip((rim_left + rim_right) * (0.28 + 0.62 * np.sin(v * pi)) + rim_tip * 0.72, 0.0, 1.0)
+    img[:, :, 0] += rim * 0.36
+    img[:, :, 1] += rim * 0.68
+    img[:, :, 2] += rim * 0.76
+
+    # 4. Dense cosmic star specks + rich sparkling gold dust grains in upper third
+    ivory = (1.0, 0.97, 0.86)
+    gold = (1.0, 0.74, 0.20)
+    warm_gold = (1.0, 0.62, 0.10)
+    cyan = (0.55, 0.96, 1.0)
+    rng = random.Random(9139)
+
+    for _ in range(340):
+        sx = rng.uniform(0.0, w)
+        sy = rng.uniform(45, h - 35)
+        r = rng.choices([1.2, 2.0, 3.2, 4.6], weights=[50, 28, 15, 7])[0]
+        v_s = sy / h
+        if v_s > 0.58 or v_s < 0.24:
+            col = rng.choices([gold, warm_gold, ivory, cyan], weights=[40, 26, 24, 10])[0]
+        else:
+            col = rng.choices([ivory, cyan, gold], weights=[50, 32, 18])[0]
+        draw_glow_dot_periodic(img, sx, sy, r, col, intensity=rng.uniform(0.42, 1.0), sparkle=(r >= 3.4))
+
+    # Dense glittering gold stardust pocket concentrated in the upper third of the ear!
+    for _ in range(280):
+        sx = rng.gauss(0.50 * w, 0.19 * w) % w
+        sy = rng.gauss(0.76 * h, 0.095 * h)
+        if 20 < sy < h - 20:
+            col = gold if rng.random() < 0.65 else warm_gold
+            draw_glow_dot_periodic(img, sx, sy, rng.uniform(1.2, 3.0), col, intensity=rng.uniform(0.42, 0.98), sparkle=(rng.random() < 0.08))
+
+    save_rgba_png(img, OUT / "LumiEarPaint.png")
+
+
+# ---------------------------------------------------------------------------
+# Export FBX & Clay Previews (exact ref_astral_clock.py FBX settings!)
+# ---------------------------------------------------------------------------
+
+def ensure_uvs_and_export(ob, has_custom_uv: bool, color, view_dir, clay_preview=True):
+    scene = bpy.context.scene
+    mat = bpy.data.materials.new(f"{ob.name}_Mat")
+    mat.diffuse_color = (*color, 1.0)
+    ob.data.materials.clear()
+    ob.data.materials.append(mat)
+
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.context.view_layer.objects.active = ob
+    ob.select_set(True)
+
+    if not has_custom_uv and len(ob.data.uv_layers) == 0:
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(island_margin=0.002)
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+    ob.data.calc_loop_triangles()
+    tris = len(ob.data.loop_triangles)
+    assert tris > 0, f"{ob.name} has 0 tris"
+    assert len(ob.data.uv_layers) == 1, f"{ob.name} uv_layers={len(ob.data.uv_layers)}"
+    assert len(ob.data.materials) == 1, f"{ob.name} materials={len(ob.data.materials)}"
+    assert ob.location.length < 1e-6 and ob.rotation_euler.to_quaternion().angle < 1e-6 and tuple(ob.scale) == (1.0, 1.0, 1.0)
+
+    bpy.ops.export_scene.fbx(
+        filepath=str(OUT / f"{ob.name}.fbx"),
+        use_selection=True,
+        object_types={"MESH"},
+        apply_unit_scale=True,
+        apply_scale_options="FBX_SCALE_ALL",
+        axis_forward="-Z",
+        axis_up="Y",
+        mesh_smooth_type="FACE",
+        use_triangles=True,
+        bake_anim=False,
+        add_leaf_bones=False,
+    )
+
+    lower = Vector(tuple(min(c[i] for c in ob.bound_box) for i in range(3)))
+    upper = Vector(tuple(max(c[i] for c in ob.bound_box) for i in range(3)))
+    size = upper - lower
+    center = (lower + upper) * 0.5
+    extent = max(size.x, size.y, size.z)
+
+    print(
+        f"{ob.name:16s}: {tris:4d} tris | size ({size.x:.3f}, {size.y:.3f}, {size.z:.3f}) | "
+        f"bbox center ({center.x:.3f}, {center.y:.3f}, {center.z:.3f})"
+    )
+
+    if clay_preview:
+        cam_data = bpy.data.cameras.new("ClayCam")
+        cam_data.type = "ORTHO"
+        cam_data.ortho_scale = extent * 1.45
+        cam = bpy.data.objects.new("ClayCam", cam_data)
+        scene.collection.objects.link(cam)
+        cam.location = center + Vector(view_dir).normalized() * max(extent * 3.0, 2.0)
+        cam.rotation_euler = (center - cam.location).to_track_quat("-Z", "Y").to_euler()
+        scene.camera = cam
+
+        scene.render.engine = "BLENDER_WORKBENCH"
+        scene.view_settings.view_transform = "Standard"
+        shading = scene.display.shading
+        shading.light = "STUDIO"
+        shading.color_type = "MATERIAL"
+        shading.show_cavity = True
+        shading.cavity_type = "BOTH"
+        shading.background_type = "WORLD"
+        scene.world.use_nodes = False
+        scene.world.color = (0.019, 0.025, 0.051)
+        scene.render.resolution_x = 1000
+        scene.render.resolution_y = 700
+        scene.render.resolution_percentage = 100
+        scene.render.image_settings.file_format = "PNG"
+        scene.render.filepath = str(OUT / f"{ob.name}_preview.png")
+        bpy.ops.render.render(write_still=True)
+
+        bpy.data.objects.remove(cam, do_unlink=True)
+        bpy.data.cameras.remove(cam_data)
+
+    return {
+        "triangles": tris,
+        "native_size": [round(size.x, 4), round(size.y, 4), round(size.z, 4)],
+        "bbox_center": [round(center.x, 4), round(center.y, 4), round(center.z, 4)],
+        "origin": [0.0, 0.0, 0.0],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Look Renders: Translucent Luminous Glass + Expressive Eyes + Gold Dust Particles
+# ---------------------------------------------------------------------------
+
+def make_jelly_skin_material(name: str, tex_path: Path | None, tint, rim_color, emission_strength=1.9, opacity=0.35):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+
+    lw = nt.nodes.new("ShaderNodeLayerWeight")
+    lw.inputs["Blend"].default_value = 0.40
+
+    transp = nt.nodes.new("ShaderNodeBsdfTransparent")
+    transp.inputs["Color"].default_value = (
+        0.56 + 0.44 * tint[0],
+        0.56 + 0.44 * tint[1],
+        0.56 + 0.44 * tint[2],
+        1.0,
+    )
+
+    princ = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    princ.inputs["Base Color"].default_value = (*tint, 1.0)
+    princ.inputs["Roughness"].default_value = 0.26
+    if "Specular IOR Level" in princ.inputs:
+        princ.inputs["Specular IOR Level"].default_value = 0.55
+    if "Coat Weight" in princ.inputs:
+        princ.inputs["Coat Weight"].default_value = 0.50
+        princ.inputs["Coat Roughness"].default_value = 0.24
+    if "Emission Color" in princ.inputs:
+        princ.inputs["Emission Color"].default_value = (*tint, 1.0)
+        princ.inputs["Emission Strength"].default_value = 0.38
+
+    math_mul = nt.nodes.new("ShaderNodeMath")
+    math_mul.operation = "MULTIPLY"
+    math_mul.inputs[1].default_value = 0.52
+    nt.links.new(lw.outputs["Facing"], math_mul.inputs[0])
+
+    math_add = nt.nodes.new("ShaderNodeMath")
+    math_add.operation = "ADD"
+    math_add.use_clamp = True
+    math_add.inputs[1].default_value = opacity * 0.68
+    nt.links.new(math_mul.outputs["Value"], math_add.inputs[0])
+
+    mix_glass = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(math_add.outputs["Value"], mix_glass.inputs["Fac"])
+    nt.links.new(transp.outputs["BSDF"], mix_glass.inputs[1])
+    nt.links.new(princ.outputs["BSDF"], mix_glass.inputs[2])
+
+    rim_pow = nt.nodes.new("ShaderNodeMath")
+    rim_pow.operation = "POWER"
+    rim_pow.inputs[1].default_value = 2.4
+    nt.links.new(lw.outputs["Facing"], rim_pow.inputs[0])
+
+    rim_str = nt.nodes.new("ShaderNodeMath")
+    rim_str.operation = "MULTIPLY"
+    rim_str.inputs[1].default_value = 1.65
+    nt.links.new(rim_pow.outputs["Value"], rim_str.inputs[0])
+
+    rim_em = nt.nodes.new("ShaderNodeEmission")
+    rim_em.inputs["Color"].default_value = (*rim_color, 1.0)
+    nt.links.new(rim_str.outputs["Value"], rim_em.inputs["Strength"])
+
+    add_rim = nt.nodes.new("ShaderNodeAddShader")
+    nt.links.new(mix_glass.outputs["Shader"], add_rim.inputs[0])
+    nt.links.new(rim_em.outputs["Emission"], add_rim.inputs[1])
+
+    final_shader = add_rim.outputs["Shader"]
+
+    if tex_path is not None and tex_path.exists():
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = bpy.data.images.load(str(tex_path), check_existing=True)
+        tex.extension = "REPEAT"
+        tex_em = nt.nodes.new("ShaderNodeEmission")
+        tex_em.inputs["Strength"].default_value = emission_strength
+        nt.links.new(tex.outputs["Color"], tex_em.inputs["Color"])
+
+        add_tex = nt.nodes.new("ShaderNodeAddShader")
+        nt.links.new(final_shader, add_tex.inputs[0])
+        nt.links.new(tex_em.outputs["Emission"], add_tex.inputs[1])
+        final_shader = add_tex.outputs["Shader"]
+
+    nt.links.new(final_shader, out.inputs["Surface"])
+    return mat
+
+
+def make_emissive_inlay_material(
+    name: str, color, strength=2.6, metallic_tint=False, front_only_glow=False, depth_soften=False
+):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+
+    if metallic_tint:
+        princ = nt.nodes.new("ShaderNodeBsdfPrincipled")
+        princ.inputs["Base Color"].default_value = (min(1.0, color[0] * 1.0), min(1.0, color[1] * 1.35), min(1.0, color[2] * 1.5), 1.0)
+        princ.inputs["Metallic"].default_value = 0.88
+        princ.inputs["Roughness"].default_value = 0.18
+        if "Emission Color" in princ.inputs:
+            princ.inputs["Emission Color"].default_value = (*color, 1.0)
+            princ.inputs["Emission Strength"].default_value = strength
+        front_shader = princ.outputs["BSDF"]
+    else:
+        em = nt.nodes.new("ShaderNodeEmission")
+        em.inputs["Color"].default_value = (*color, 1.0)
+        if depth_soften:
+            # Softens inlays seen through two layers of translucent jelly (Transparent Depth >= 2)
+            # so front constellations are 100% crisp while far-side constellations glow dreamily through the glass!
+            lp = nt.nodes.new("ShaderNodeLightPath")
+            gt_d = nt.nodes.new("ShaderNodeMath")
+            gt_d.operation = "GREATER_THAN"
+            gt_d.inputs[1].default_value = 1.5
+            nt.links.new(lp.outputs["Transparent Depth"], gt_d.inputs[0])
+
+            mix_str = nt.nodes.new("ShaderNodeMix")
+            mix_str.data_type = "FLOAT"
+            mix_str.inputs["A"].default_value = strength
+            mix_str.inputs["B"].default_value = strength * 0.28
+            nt.links.new(gt_d.outputs["Value"], mix_str.inputs["Factor"])
+            nt.links.new(mix_str.outputs["Result"], em.inputs["Strength"])
+        else:
+            em.inputs["Strength"].default_value = strength
+        front_shader = em.outputs["Emission"]
+
+    if front_only_glow:
+        geom = nt.nodes.new("ShaderNodeNewGeometry")
+        sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+        nt.links.new(geom.outputs["Normal"], sep.inputs["Vector"])
+        gt = nt.nodes.new("ShaderNodeMath")
+        gt.operation = "GREATER_THAN"
+        gt.inputs[1].default_value = -0.05
+        nt.links.new(sep.outputs["Y"], gt.inputs[0])
+
+        back_t = nt.nodes.new("ShaderNodeBsdfTransparent")
+        back_t.inputs["Color"].default_value = (0.78, 0.92, 0.98, 1.0)
+        mix = nt.nodes.new("ShaderNodeMixShader")
+        nt.links.new(gt.outputs["Value"], mix.inputs["Fac"])
+        nt.links.new(front_shader, mix.inputs[1])
+        nt.links.new(back_t.outputs["BSDF"], mix.inputs[2])
+        nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    else:
+        nt.links.new(front_shader, out.inputs["Surface"])
+    return mat
+
+
+def make_eye_base_material():
+    """Soft glowing pale aqua-white eye with brighter Fresnel rim + clean back-cap transparency."""
+    mat = bpy.data.materials.new("LookEyes")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+
+    lw = nt.nodes.new("ShaderNodeLayerWeight")
+    lw.inputs["Blend"].default_value = 0.45
+
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.0
+    ramp.color_ramp.elements[0].color = (0.58, 0.94, 1.0, 1.0)
+    ramp.color_ramp.elements[1].position = 0.78
+    ramp.color_ramp.elements[1].color = (1.0, 0.99, 0.94, 1.0)
+    nt.links.new(lw.outputs["Facing"], ramp.inputs["Fac"])
+
+    em_str = nt.nodes.new("ShaderNodeMath")
+    em_str.operation = "MULTIPLY_ADD"
+    em_str.inputs[1].default_value = 1.65
+    em_str.inputs[2].default_value = 1.55
+    nt.links.new(lw.outputs["Facing"], em_str.inputs[0])
+
+    em = nt.nodes.new("ShaderNodeEmission")
+    nt.links.new(ramp.outputs["Color"], em.inputs["Color"])
+    nt.links.new(em_str.outputs["Value"], em.inputs["Strength"])
+
+    geom = nt.nodes.new("ShaderNodeNewGeometry")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(geom.outputs["Normal"], sep.inputs["Vector"])
+    gt = nt.nodes.new("ShaderNodeMath")
+    gt.operation = "GREATER_THAN"
+    gt.inputs[1].default_value = -0.05
+    nt.links.new(sep.outputs["Y"], gt.inputs[0])
+
+    back_t = nt.nodes.new("ShaderNodeBsdfTransparent")
+    back_t.inputs["Color"].default_value = (0.76, 0.92, 0.98, 1.0)
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(gt.outputs["Value"], mix.inputs["Fac"])
+    nt.links.new(em.outputs["Emission"], mix.inputs[1])
+    nt.links.new(back_t.outputs["BSDF"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    return mat
+
+
+def make_eye_shade_material():
+    """Deep luminous teal lower crescent giving the eyes a gentle soulful gaze."""
+    mat = bpy.data.materials.new("LookEyeShade")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+
+    princ = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    princ.inputs["Base Color"].default_value = (0.04, 0.42, 0.56, 1.0)
+    princ.inputs["Roughness"].default_value = 0.30
+    if "Emission Color" in princ.inputs:
+        princ.inputs["Emission Color"].default_value = (0.05, 0.46, 0.62, 1.0)
+        princ.inputs["Emission Strength"].default_value = 0.88
+
+    geom = nt.nodes.new("ShaderNodeNewGeometry")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(geom.outputs["Normal"], sep.inputs["Vector"])
+    gt = nt.nodes.new("ShaderNodeMath")
+    gt.operation = "GREATER_THAN"
+    gt.inputs[1].default_value = -0.05
+    nt.links.new(sep.outputs["Y"], gt.inputs[0])
+
+    back_t = nt.nodes.new("ShaderNodeBsdfTransparent")
+    back_t.inputs["Color"].default_value = (0.76, 0.92, 0.98, 1.0)
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(gt.outputs["Value"], mix.inputs["Fac"])
+    nt.links.new(princ.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(back_t.outputs["BSDF"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    return mat
+
+
+def setup_compositor_bloom(scene):
+    ng = None
+    try:
+        ng = bpy.data.node_groups.new("LumiBloom", "CompositorNodeTree")
+        ng.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+        rl = ng.nodes.new("CompositorNodeRLayers")
+        glare = ng.nodes.new("CompositorNodeGlare")
+        out = ng.nodes.new("NodeGroupOutput")
+
+        if "Type" in glare.inputs:
+            glare.inputs["Type"].default_value = "Fog Glow"
+        if "Quality" in glare.inputs:
+            glare.inputs["Quality"].default_value = "High"
+        if "Threshold" in glare.inputs:
+            glare.inputs["Threshold"].default_value = 0.85
+        if "Size" in glare.inputs:
+            glare.inputs["Size"].default_value = 0.68
+        if "Strength" in glare.inputs:
+            glare.inputs["Strength"].default_value = 0.52
+        if "Mix" in glare.inputs:
+            glare.inputs["Mix"].default_value = 0.0
+
+        ng.links.new(rl.outputs["Image"], glare.inputs["Image"])
+        ng.links.new(glare.outputs["Image"], out.inputs["Image"])
+        scene.compositing_node_group = ng
+        print("Compositor bloom wired successfully.")
+    except Exception as exc:
+        print(f"Compositor bloom fallback note: {exc}")
+        scene.compositing_node_group = None
+        if ng is not None:
+            bpy.data.node_groups.remove(ng)
+
+
+def spawn_look_particle_dust(scene, mat_gold_dust, mat_ivory_dust):
+    """FIX1 #10: Look-renders-only silky fairy-fine gold dust at the feet + delicate drifting specks (NOT meshes!)."""
+    rng = random.Random(2028)
+
+    for pname, mat, count_feet, count_drift in (
+        ("LookOnly_GoldDust", mat_gold_dust, 260, 48),
+        ("LookOnly_IvorySpecks", mat_ivory_dust, 70, 32),
+    ):
+        verts, faces = [], []
+        # Silky fine swirling golden stardust cloud around Lumi's feet (NO chunky hexagons!)
+        for _ in range(count_feet):
+            ang = rng.uniform(0.0, tau)
+            rad = clamp(rng.gauss(1.08, 0.36), 0.25, 1.85)
+            z = clamp(rng.gauss(-1.54, 0.22), -2.02, -0.98)
+            pos = Vector((rad * cos(ang), rad * sin(ang), z))
+            r_dot = rng.uniform(0.007, 0.017)
+            vb, fb = make_uv_ellipsoid(pos, r_dot, r_dot, r_dot, seg_u=10, seg_v=5)
+            append_component(verts, faces, vb, fb)
+
+        # Delicate fine drifting specks around ears and outer orbits (kept clear of the close-up face!)
+        for _ in range(count_drift):
+            ang = rng.uniform(0.0, tau)
+            rad = rng.uniform(1.55, 2.40)
+            z = rng.uniform(-0.8, 3.25)
+            pos = Vector((rad * cos(ang), rad * sin(ang), z))
+            r_dot = rng.uniform(0.006, 0.015)
+            vb, fb = make_uv_ellipsoid(pos, r_dot, r_dot, r_dot, seg_u=10, seg_v=5)
+            append_component(verts, faces, vb, fb)
+
+        data = bpy.data.meshes.new(pname)
+        data.from_pydata(verts, [], faces)
+        for p in data.polygons:
+            p.use_smooth = True
+        data.materials.append(mat)
+        ob = bpy.data.objects.new(pname, data)
+        scene.collection.objects.link(ob)
+
+
+def make_reference_figure():
+    mat = bpy.data.materials.new("GreyFigure")
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = (0.28, 0.30, 0.36, 1.0)
+    bsdf.inputs["Roughness"].default_value = 0.75
+
+    parts = [
+        ("Legs", (0.0, 0.0, 1.0), (0.95, 0.50, 2.0)),
+        ("Torso", (0.0, 0.0, 3.0), (1.05, 0.55, 2.0)),
+        ("ArmL", (-0.78, 0.0, 3.0), (0.45, 0.48, 1.95)),
+        ("ArmR", (0.78, 0.0, 3.0), (0.45, 0.48, 1.95)),
+        ("Head", (0.0, 0.0, 4.5), (0.95, 0.95, 1.0)),
+    ]
+    objs = []
+    base_offset = Vector((-3.6, 0.2, -2.2))
+    for pname, loc, dim in parts:
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=base_offset + Vector(loc))
+        o = bpy.context.active_object
+        o.name = f"RefFig_{pname}"
+        o.scale = Vector(dim)
+        o.data.materials.append(mat)
+        objs.append(o)
+    return objs
+
+
+def render_look_shots(meshes: dict[str, bpy.types.Mesh], placements: dict):
+    scene = bpy.context.scene
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
+
+    # Materials (translucent jelly at ~40% opacity softens far-back inlays naturally while front stays crisp!)
+    mat_body = make_jelly_skin_material(
+        "LookBody", OUT / "LumiBodyPaint.png",
+        tint=(0.24, 0.75, 0.92), rim_color=(0.68, 0.96, 1.0),
+        emission_strength=1.78, opacity=0.40,
+    )
+    mat_ear = make_jelly_skin_material(
+        "LookEar", OUT / "LumiEarPaint.png",
+        tint=(0.04, 0.36, 0.52), rim_color=(0.45, 0.93, 0.99),
+        emission_strength=2.05, opacity=0.40,
+    )
+    mat_arm = make_jelly_skin_material(
+        "LookArm", None,
+        tint=(0.26, 0.77, 0.94), rim_color=(0.74, 0.96, 1.0),
+        emission_strength=1.05, opacity=0.36,
+    )
+    mat_ivory = make_emissive_inlay_material("LookIvory", (1.0, 0.94, 0.76), strength=2.70, depth_soften=True)
+    mat_ear_inlay = make_emissive_inlay_material("LookEarInlay", (0.76, 0.96, 1.0), strength=2.0)
+    mat_eyes = make_eye_base_material()
+    mat_eye_shade = make_eye_shade_material()
+    mat_eye_shine = make_emissive_inlay_material("LookEyeShine", (1.0, 0.99, 0.95), strength=3.9, front_only_glow=True)
+    mat_rose = make_emissive_inlay_material("LookRose", (1.0, 0.24, 0.42), strength=2.0, front_only_glow=True)
+    mat_gold = make_emissive_inlay_material("LookGold", (1.0, 0.42, 0.03), strength=1.85, metallic_tint=True)
+    mat_gold_bright = make_emissive_inlay_material("LookGoldBright", (1.0, 0.52, 0.05), strength=2.55, metallic_tint=True)
+    mat_turq = make_emissive_inlay_material("LookTurquoise", (0.08, 0.86, 0.98), strength=2.45)
+    mat_heart = make_emissive_inlay_material("LookHeart", (1.0, 0.54, 0.07), strength=1.80, metallic_tint=True)
+    mat_gold_dust = make_emissive_inlay_material("LookGoldDust", (1.0, 0.64, 0.14), strength=3.4)
+    mat_ivory_dust = make_emissive_inlay_material("LookIvoryDust", (0.95, 0.98, 1.0), strength=3.0)
+
+    def spawn(key, name, mat, loc=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1)):
+        data = meshes[key].copy()
+        data.materials.clear()
+        data.materials.append(mat)
+        ob = bpy.data.objects.new(name, data)
+        ob.location = Vector(loc)
+        ob.rotation_euler = Euler(rot, "XYZ")
+        ob.scale = Vector(scale)
+        scene.collection.objects.link(ob)
+        return ob
+
+    # In-place pieces
+    spawn("LumiBody", "Inst_Body", mat_body)
+    spawn("LumiBodyInlay", "Inst_BodyInlay", mat_ivory)
+    spawn("LumiEyeShade", "Inst_EyeShade", mat_eye_shade)
+    spawn("LumiEyeShine", "Inst_EyeShine", mat_eye_shine)
+    spawn("LumiCheeks", "Inst_Cheeks", mat_rose)
+    spawn("LumiJewels", "Inst_Jewels", mat_gold)
+
+    # Placed pieces
+    p = placements
+    spawn("LumiEyes", "Inst_Eyes", mat_eyes, loc=p["LumiEyes"]["position"], rot=p["LumiEyes"]["rotation_rad"])
+    spawn("LumiHeart", "Inst_Heart", mat_heart, loc=p["LumiHeart"]["position"], rot=p["LumiHeart"]["rotation_rad"])
+
+    for side_key in ("right", "left"):
+        ep = p["LumiEar"][side_key]
+        spawn("LumiEar", f"Inst_Ear_{side_key}", mat_ear, loc=ep["position"], rot=ep["rotation_rad"], scale=ep["scale"])
+        spawn("LumiEarInlay", f"Inst_EarInlay_{side_key}", mat_ear_inlay, loc=ep["position"], rot=ep["rotation_rad"], scale=ep["scale"])
+
+    er = p["LumiEarRing"]
+    spawn("LumiEarRing", "Inst_EarRing", mat_gold, loc=er["position"], rot=er["rotation_rad"])
+
+    for side_key in ("right", "left"):
+        ap = p["LumiArm"][side_key]
+        spawn("LumiArm", f"Inst_Arm_{side_key}", mat_arm, loc=ap["position"], rot=ap["rotation_rad"], scale=ap["scale"])
+
+    # Two tilted orbit rings at radius 2.1 (gold & turquoise)
+    o_gold = p["LumiOrbit"]["gold"]
+    o_turq = p["LumiOrbit"]["turquoise"]
+    spawn("LumiOrbit", "Inst_Orbit_Gold", mat_gold, loc=o_gold["position"], rot=o_gold["rotation_rad"], scale=[o_gold["scale"]] * 3)
+    spawn("LumiOrbit", "Inst_Orbit_Turq", mat_turq, loc=o_turq["position"], rot=o_turq["rotation_rad"], scale=[o_turq["scale"]] * 3)
+
+    # Riding stars on each orbit ring (crisp 5-pt gold stars & 4-pt turquoise/ivory stars!)
+    for idx, (orb, ang, star_key, mat, s_sz) in enumerate([
+        (o_gold, -0.22, "LumiStarFive", mat_gold_bright, 0.38),
+        (o_gold, pi - 0.18, "LumiStarFive", mat_gold_bright, 0.34),
+        (o_turq, pi + 0.25, "LumiStarFour", mat_turq, 0.38),
+        (o_turq, 0.32, "LumiStarFour", mat_ivory, 0.34),
+    ]):
+        rm = Euler(orb["rotation_rad"], "XYZ").to_matrix()
+        spos = Vector(orb["position"]) + rm @ (Vector((cos(ang), sin(ang), 0.0)) * orb["scale"])
+        spawn(star_key, f"Inst_OrbitStar_{idx}", mat, loc=spos, rot=(0, 0, 0.15 * idx), scale=(s_sz, s_sz, s_sz))
+
+    # Four loose floating stars around Lumi
+    loose_stars = [
+        ("LumiStarFour", mat_ivory, (-1.85, -0.35, 1.55), (0.0, 0.0, 0.12), 0.44),
+        ("LumiStarFive", mat_gold_bright, (1.88, -0.20, 1.15), (0.08, -0.12, -0.10), 0.36),
+        ("LumiStarFive", mat_gold_bright, (-2.05, 0.10, 0.25), (-0.08, 0.12, 0.18), 0.34),
+        ("LumiStarFour", mat_turq, (1.92, -0.30, -0.45), (0.05, 0.10, -0.18), 0.38),
+    ]
+    for idx, (skey, mat, loc, rot, sc) in enumerate(loose_stars):
+        spawn(skey, f"Inst_LooseStar_{idx}", mat, loc=loc, rot=rot, scale=(sc, sc, sc))
+
+    # Look-render-only gold dust cloud at the feet + drifting stardust specks (FIX1 #10)
+    spawn_look_particle_dust(scene, mat_gold_dust, mat_ivory_dust)
+
+    # World: night-blue #0B0C22
+    scene.world.use_nodes = True
+    wnt = scene.world.node_tree
+    wnt.nodes.clear()
+    wout = wnt.nodes.new("ShaderNodeOutputWorld")
+    wbg = wnt.nodes.new("ShaderNodeBackground")
+    wbg.inputs["Color"].default_value = (0.0036, 0.0040, 0.0165, 1.0)
+    wbg.inputs["Strength"].default_value = 1.0
+    wnt.links.new(wbg.outputs["Background"], wout.inputs["Surface"])
+
+    # Soft DISK studio lighting centered over the brow/front so glossy reflections wrap seamlessly
+    # with ZERO dark vertical gap down the center of the face!
+    lights = [
+        ("KeySoft", "AREA", (0.8, -6.2, 4.4), 195.0, (0.86, 0.95, 1.0), 5.2),
+        ("RimBack", "AREA", (-3.2, 4.6, 3.8), 165.0, (0.58, 0.90, 1.0), 4.2),
+        ("WarmUnder", "AREA", (0.0, -3.5, -3.4), 70.0, (1.0, 0.80, 0.45), 3.6),
+    ]
+    for lname, ltype, loc, energy, col, sz in lights:
+        ld = bpy.data.lights.new(lname, type=ltype)
+        ld.energy = energy
+        ld.color = col
+        ld.shape = "DISK"
+        ld.size = sz
+        lo = bpy.data.objects.new(lname, ld)
+        lo.location = Vector(loc)
+        lo.rotation_euler = (Vector((0, 0, 0.35)) - lo.location).to_track_quat("-Z", "Y").to_euler()
+        scene.collection.objects.link(lo)
+
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 72
+    scene.cycles.use_denoising = True
+    scene.cycles.max_bounces = 8
+    scene.cycles.transparent_max_bounces = 12
+    scene.cycles.transmission_bounces = 6
+    scene.view_settings.view_transform = "AgX"
+    try:
+        scene.view_settings.look = "AgX - Medium High Contrast"
+    except Exception:
+        pass
+    scene.view_settings.exposure = 0.05
+
+    setup_compositor_bloom(scene)
+
+    cam_data = bpy.data.cameras.new("LookCam")
+    cam_data.lens = 50.0
+    cam = bpy.data.objects.new("LookCam", cam_data)
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+
+    def render_shot(filename, cam_loc, target, lens=50.0, res=(900, 1050)):
+        cam_data.lens = lens
+        cam.location = Vector(cam_loc)
+        cam.rotation_euler = (Vector(target) - cam.location).to_track_quat("-Z", "Y").to_euler()
+        scene.render.resolution_x = res[0]
+        scene.render.resolution_y = res[1]
+        scene.render.resolution_percentage = 100
+        scene.render.image_settings.file_format = "PNG"
+        scene.render.filepath = str(OUT / filename)
+        bpy.ops.render.render(write_still=True)
+
+    render_shot("LumiLookFront_preview.png", (0.0, -8.8, 1.25), (0.0, 0.0, 0.45), lens=50.0, res=(900, 1050))
+    render_shot("LumiLookThreeQuarter_preview.png", (5.8, -7.0, 1.55), (0.0, 0.0, 0.45), lens=50.0, res=(900, 1050))
+    render_shot("LumiLookBack_preview.png", (0.3, 8.8, 1.25), (0.0, 0.0, 0.45), lens=50.0, res=(900, 1050))
+    render_shot("LumiLookFace_preview.png", (0.0, -4.5, 1.10), (0.0, -0.3, 0.68), lens=62.0, res=(900, 900))
+
+    ref_objs = make_reference_figure()
+    render_shot("LumiLookFar_preview.png", (-1.8, -22.0, 2.2), (-1.6, 0.0, 0.5), lens=45.0, res=(1100, 800))
+    for o in ref_objs:
+        bpy.data.objects.remove(o, do_unlink=True)
+
+
+# ---------------------------------------------------------------------------
+# Main Build Pipeline
+# ---------------------------------------------------------------------------
+
+def main():
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
+
+    # Build all 15 meshes (13 original + LumiEyeShine + LumiEyeShade)
+    body_ob = build_lumi_body()
+    body_inlay_ob = build_lumi_body_inlay()
+    heart_ob = build_lumi_heart()
+    eyes_ob, eye_origin = build_lumi_eyes()
+    eye_shade_ob = build_lumi_eye_shade()
+    eye_shine_ob = build_lumi_eye_shine()
+    cheeks_ob = build_lumi_cheeks()
+    ear_ob = build_lumi_ear()
+    ear_inlay_ob = build_lumi_ear_inlay()
+    arm_ob = build_lumi_arm()
+    jewels_ob = build_lumi_jewels()
+    ear_ring_ob = build_lumi_ear_ring()
+    orbit_ob = build_lumi_orbit()
+    star4_ob = build_lumi_star_four()
+    star5_ob = build_lumi_star_five()
+
+    # Generate both celestial textures (100% periodic & seam-free!)
+    generate_body_texture()
+    generate_ear_texture()
+
+    # Placements for non-in-place pieces
+    ear_base_r = body_point(0.54, 0.42) + Vector((0.02, 0.02, -0.07))
+    ear_base_l = Vector((-ear_base_r.x, ear_base_r.y, ear_base_r.z))
+    ear_lean_y = math.radians(13.5)
+    ear_tilt_x = math.radians(-5.0)
+
+    left_ear_rot = Euler((ear_tilt_x, -ear_lean_y, 0.0), "XYZ")
+    ear_ring_local_z = 0.50
+    ear_ring_pos = ear_base_l + (left_ear_rot.to_matrix() @ Vector((0.0, 0.0, ear_ring_local_z)))
+    ear_ring_rot = (ear_tilt_x, -ear_lean_y, 0.0)
+
+    # Bigger rounder arms mounted clearly on the pear hip/waist flanks so they stand out!
+    arm_r_pos = body_point(1.36, 1.72) + Vector((-0.08, 0.02, 0.04))
+    arm_l_pos = Vector((-arm_r_pos.x, arm_r_pos.y, arm_r_pos.z))
+
+    heart_pos = Vector((0.0, 0.14, -0.58))
+
+    placements = {
+        "LumiEyes": {
+            "position": [round(eye_origin.x, 4), round(eye_origin.y, 4), round(eye_origin.z, 4)],
+            "rotation_rad": [0.0, 0.0, 0.0],
+            "rotation_deg": [0.0, 0.0, 0.0],
+            "note": "Origin at centre between the eyes for vertical blink squash",
+        },
+        "LumiHeart": {
+            "position": [round(heart_pos.x, 4), round(heart_pos.y, 4), round(heart_pos.z, 4)],
+            "rotation_rad": [0.0, 0.0, 0.0],
+            "rotation_deg": [0.0, 0.0, 0.0],
+        },
+        "LumiEar": {
+            "right": {
+                "position": [round(ear_base_r.x, 4), round(ear_base_r.y, 4), round(ear_base_r.z, 4)],
+                "rotation_rad": [round(ear_tilt_x, 4), round(ear_lean_y, 4), 0.0],
+                "rotation_deg": [round(math.degrees(ear_tilt_x), 2), round(math.degrees(ear_lean_y), 2), 0.0],
+                "scale": [1.0, 1.0, 1.0],
+            },
+            "left": {
+                "position": [round(ear_base_l.x, 4), round(ear_base_l.y, 4), round(ear_base_l.z, 4)],
+                "rotation_rad": [round(ear_tilt_x, 4), round(-ear_lean_y, 4), 0.0],
+                "rotation_deg": [round(math.degrees(ear_tilt_x), 2), round(math.degrees(-ear_lean_y), 2), 0.0],
+                "scale": [-1.0, 1.0, 1.0],
+            },
+        },
+        "LumiEarInlay": {
+            "note": "Uses identical transforms to LumiEar (right and mirrored left)",
+        },
+        "LumiEarRing": {
+            "position": [round(ear_ring_pos.x, 4), round(ear_ring_pos.y, 4), round(ear_ring_pos.z, 4)],
+            "rotation_rad": [round(ear_ring_rot[0], 4), round(ear_ring_rot[1], 4), round(ear_ring_rot[2], 4)],
+            "rotation_deg": [round(math.degrees(ear_ring_rot[0]), 2), round(math.degrees(ear_ring_rot[1]), 2), 0.0],
+            "attached_to": "left ear at 1/3 height",
+        },
+        "LumiArm": {
+            "right": {
+                "position": [round(arm_r_pos.x, 4), round(arm_r_pos.y, 4), round(arm_r_pos.z, 4)],
+                "rotation_rad": [0.0, 0.0, 0.0],
+                "rotation_deg": [0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0],
+            },
+            "left": {
+                "position": [round(arm_l_pos.x, 4), round(arm_l_pos.y, 4), round(arm_l_pos.z, 4)],
+                "rotation_rad": [0.0, 0.0, 0.0],
+                "rotation_deg": [0.0, 0.0, 0.0],
+                "scale": [-1.0, 1.0, 1.0],
+            },
+        },
+        "LumiOrbit": {
+            "gold": {
+                "position": [0.0, 0.0, 0.05],
+                "rotation_rad": [round(math.radians(26.0), 4), round(math.radians(32.0), 4), round(math.radians(12.0), 4)],
+                "rotation_deg": [26.0, 32.0, 12.0],
+                "scale": 2.1,
+            },
+            "turquoise": {
+                "position": [0.0, 0.0, 0.05],
+                "rotation_rad": [round(math.radians(34.0), 4), round(math.radians(-30.0), 4), round(math.radians(-16.0), 4)],
+                "rotation_deg": [34.0, -30.0, -16.0],
+                "scale": 2.1,
+            },
+        },
+    }
+
+    skin_col = (0.36, 0.62, 0.68)
+    inlay_col = (0.94, 0.72, 0.22)
+    teal_col = (0.12, 0.44, 0.54)
+    rose_col = (0.92, 0.50, 0.62)
+
+    pieces = [
+        (body_ob, True, skin_col, (0.35, -1.0, 0.22)),
+        (body_inlay_ob, False, inlay_col, (0.35, -1.0, 0.22)),
+        (heart_ob, False, inlay_col, (0.30, -1.0, 0.30)),
+        (eyes_ob, False, inlay_col, (0.20, -1.0, 0.15)),
+        (eye_shade_ob, False, teal_col, (0.20, -1.0, 0.15)),
+        (eye_shine_ob, False, inlay_col, (0.20, -1.0, 0.15)),
+        (cheeks_ob, False, rose_col, (0.20, -1.0, 0.15)),
+        (ear_ob, True, skin_col, (0.35, -1.0, 0.18)),
+        (ear_inlay_ob, False, inlay_col, (0.35, -1.0, 0.18)),
+        (arm_ob, True, skin_col, (0.45, -1.0, 0.25)),
+        (jewels_ob, False, inlay_col, (0.25, -1.0, 0.45)),
+        (ear_ring_ob, False, inlay_col, (0.35, -1.0, 0.35)),
+        (orbit_ob, False, inlay_col, (0.30, -0.70, 0.85)),
+        (star4_ob, False, inlay_col, (0.32, -1.0, 0.20)),
+        (star5_ob, False, inlay_col, (0.32, -1.0, 0.20)),
+    ]
+
+    for ob, *_ in pieces:
+        ob.hide_render = True
+
+    metrics_meshes = {}
+    saved_mesh_data = {}
+    total_tris = 0
+
+    for ob, has_uv, col, vdir in pieces:
+        ob.hide_render = False
+        info = ensure_uvs_and_export(ob, has_uv, col, vdir, clay_preview=True)
+        ob.hide_render = True
+        metrics_meshes[ob.name] = info
+        saved_mesh_data[ob.name] = ob.data.copy()
+        total_tris += info["triangles"]
+
+    print(f"TOTAL UNIQUE TRIANGLES: {total_tris}")
+    assert metrics_meshes["LumiBody"]["triangles"] < 3500
+    assert metrics_meshes["LumiBodyInlay"]["triangles"] < 3000
+    assert metrics_meshes["LumiEyeShade"]["triangles"] < 300, f"LumiEyeShade tris: {metrics_meshes['LumiEyeShade']['triangles']}"
+    assert metrics_meshes["LumiEyeShine"]["triangles"] < 300, f"LumiEyeShine tris: {metrics_meshes['LumiEyeShine']['triangles']}"
+    for k, v in metrics_meshes.items():
+        if k not in ("LumiBody", "LumiBodyInlay"):
+            assert v["triangles"] < 1200, f"{k} exceeded 1200 tris: {v['triangles']}"
+    assert total_tris < 12000, f"Total triangles {total_tris} >= 12000"
+
+    metrics = {
+        "total_triangles": total_tris,
+        "meshes": metrics_meshes,
+        "placements": placements,
+        "textures": {
+            "LumiBodyPaint.png": [1024, 1024],
+            "LumiEarPaint.png": [512, 1024],
+        },
+    }
+    (OUT / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+
+    render_look_shots(saved_mesh_data, placements)
+    print("Round build complete!")
+
+
+if __name__ == "__main__":
+    main()
