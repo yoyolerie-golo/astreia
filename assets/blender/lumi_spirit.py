@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import json
 import math
-from math import cos, pi, sin, sqrt, tau
+from math import atan2, cos, pi, sin, sqrt, tau
 from pathlib import Path
 import random
+import sys
 
 import bmesh
 import bpy
@@ -735,6 +736,112 @@ def build_lumi_body_inlay():
     return make_mesh_object("LumiBodyInlay", verts, faces, smooth_all=True)
 
 
+def build_lumi_body_inlay2():
+    """FIX3 #3: Cleaner LumiBodyInlay2 (<3000 tris, 1% proud, origin (0,0,0)).
+
+    - Forehead & brow: ONLY the 8-point star, 25% larger, centred, nothing else within 0.3+ studs.
+    - Belly crescent, companion star, lower moon cradle & 4-star Dipper kept intact.
+    - One constellation on each flank + upper-back constellation with its crescent, lines 0.045 studs thick.
+    - Nothing on the cheeks or around the eyes and mouth.
+    """
+    verts, faces = [], []
+    belly_r = 0.0205   # kept exact from LumiBodyInlay
+    bold_r = 0.0225    # exact 0.045 studs thick for flank & upper-back constellations!
+
+    # A. ONLY the iconic 8-point star on the forehead — 25% larger than LumiBodyInlay!
+    # (Previous: major_v=0.28, major_u=0.19, minor_r=0.115 -> +25%: 0.35, 0.2375, 0.144)
+    u_fh, v_fh = 0.0, 0.94
+    v8, f8 = make_eight_point_star_on_surface(
+        body_point, body_normal, u_fh, v_fh,
+        major_v=0.35, major_u=0.2375, minor_r=0.144, proud=0.015, thickness=0.028,
+    )
+    append_component(verts, faces, v8, f8)
+
+    # (NO brow_left, NO brow_right, NO temple/forehead/cheek stars or lines!)
+
+    # B. Belly patch: kept exact from LumiBodyInlay!
+    vc, fc = make_crescent_on_surface(
+        body_point, body_normal, 0.24, 1.88,
+        radius=0.148, thickness_max=0.060, arc_span=4.30, rot_angle=2.45,
+        proud=0.015, depth=0.022, segments=24,
+    )
+    append_component(verts, faces, vc, fc)
+    vs, fs = make_small_star_on_surface(body_point, body_normal, 0.30, 1.87, size=0.130, proud=0.015, thickness=0.018)
+    append_component(verts, faces, vs, fs)
+
+    vc2, fc2 = make_crescent_on_surface(
+        body_point, body_normal, 0.06, 2.04,
+        radius=0.41, thickness_max=0.048, arc_span=2.30, rot_angle=-0.62,
+        proud=0.014, depth=0.019, segments=24,
+    )
+    append_component(verts, faces, vc2, fc2)
+
+    belly_chain = [
+        (-0.36, 1.98),
+        (-0.20, 2.16),
+        (0.00, 2.09),
+        (0.18, 2.04),
+    ]
+    vt, ft = make_surface_tube(body_point, body_normal, belly_chain, radius=belly_r, proud=0.014, sides=5, samples_per_seg=2)
+    append_component(verts, faces, vt, ft)
+    for idx, (uu, vv) in enumerate(belly_chain):
+        sz = 0.175 if idx == 0 else 0.150
+        vs, fs = make_small_star_on_surface(body_point, body_normal, uu, vv, size=sz, proud=0.015, thickness=0.020)
+        append_component(verts, faces, vs, fs)
+
+    # C. Left Flank: one clean constellation, lines 0.045 studs thick, real star at every node
+    flank_left = [
+        (-1.38, 1.72),
+        (-1.58, 1.94),
+        (-1.36, 2.14),
+        (-1.62, 2.28),
+    ]
+    vt, ft = make_surface_tube(body_point, body_normal, flank_left, radius=bold_r, proud=0.013, sides=5, samples_per_seg=2)
+    append_component(verts, faces, vt, ft)
+    for idx, (uu, vv) in enumerate(flank_left):
+        sz = 0.180 if idx == 1 else 0.150
+        vs, fs = make_small_star_on_surface(body_point, body_normal, uu, vv, size=sz, proud=0.013, thickness=0.016)
+        append_component(verts, faces, vs, fs)
+
+    # D. Right Flank: one clean asymmetric constellation, lines 0.045 studs thick, real star at every node
+    flank_right = [
+        (1.40, 1.68),
+        (1.60, 1.92),
+        (1.38, 2.12),
+        (1.58, 2.28),
+    ]
+    vt, ft = make_surface_tube(body_point, body_normal, flank_right, radius=bold_r, proud=0.013, sides=5, samples_per_seg=2)
+    append_component(verts, faces, vt, ft)
+    for idx, (uu, vv) in enumerate(flank_right):
+        sz = 0.180 if idx == 2 else 0.150
+        vs, fs = make_small_star_on_surface(body_point, body_normal, uu, vv, size=sz, proud=0.013, thickness=0.016)
+        append_component(verts, faces, vs, fs)
+
+    # E. Upper Back: one clear constellation + its small crescent, lines 0.045 studs thick
+    vc_back, fc_back = make_crescent_on_surface(
+        body_point, body_normal, pi + 0.28, 0.96,
+        radius=0.160, thickness_max=0.062, arc_span=4.35, rot_angle=0.55,
+        proud=0.015, depth=0.022, segments=24,
+    )
+    append_component(verts, faces, vc_back, fc_back)
+
+    back_chain = [
+        (2.42, 1.06),
+        (2.74, 0.90),
+        (pi - 0.06, 1.12),
+        (tau - 2.74, 1.20),
+        (tau - 2.40, 1.00),
+    ]
+    vt, ft = make_surface_tube(body_point, body_normal, back_chain, radius=bold_r, proud=0.014, sides=5, samples_per_seg=2)
+    append_component(verts, faces, vt, ft)
+    for idx, (uu, vv) in enumerate(back_chain):
+        sz = 0.190 if idx == 2 else 0.155
+        vs, fs = make_small_star_on_surface(body_point, body_normal, uu, vv, size=sz, proud=0.015, thickness=0.020)
+        append_component(verts, faces, vs, fs)
+
+    return make_mesh_object("LumiBodyInlay2", verts, faces, smooth_all=True)
+
+
 # ---------------------------------------------------------------------------
 # 3. LumiHeart: Puffy Inner Celestial Star + Mini Tilted Ring (origin at centre)
 # ---------------------------------------------------------------------------
@@ -1408,6 +1515,83 @@ def build_lumi_orbit():
     return make_mesh_object("LumiOrbit", verts, faces, smooth_all=True)
 
 
+def build_lumi_orbit_fine():
+    """FIX2 #1: Fine calligraphic orbit wire (radius 1 in XY, <1200 tris, 96 segs, 6 tiny round beads).
+
+    - Tube radius 0.006 over most of the turn, swelling smoothly to 0.014 on one side only.
+    - 96 segments around so it stays perfectly round at scale 2.1.
+    - 6 tiny round beads (radius 0.02) spaced unevenly; no spikes, no star shapes.
+    """
+    verts, faces = [], []
+    n_seg = 96
+    sides = 4
+    a_peak = math.radians(35.0)
+
+    ring_pts = []
+    ring_radii = []
+    for i in range(n_seg):
+        a = i * tau / n_seg
+        ring_pts.append(Vector((cos(a), sin(a), 0.0)))
+        da = atan2(sin(a - a_peak), cos(a - a_peak))
+        # Smooth calligraphic swell on ONE side only: 0.006 over most of the turn -> 0.014 at peak
+        swell = math.exp(-((da / 0.58) ** 2))
+        ring_radii.append(0.006 + 0.008 * swell)
+
+    vt, ft = make_tube_along_points(ring_pts, ring_radii, sides=sides, closed=True)
+    append_component(verts, faces, vt, ft)
+
+    # Six tiny round beads (radius 0.020) spaced unevenly around the orbit
+    bead_angles_deg = (18.0, 76.0, 145.0, 198.0, 266.0, 326.0)
+    for deg in bead_angles_deg:
+        a = math.radians(deg)
+        pos = Vector((cos(a), sin(a), 0.0))
+        vb, fb = make_uv_ellipsoid(pos, 0.020, 0.020, 0.020, seg_u=8, seg_v=5)
+        append_component(verts, faces, vb, fb)
+
+    return make_mesh_object("LumiOrbitFine", verts, faces, smooth_all=True)
+
+
+def build_mirrored_yz_mesh(src_ob: bpy.types.Object, new_name: str) -> bpy.types.Object:
+    """FIX2 #2: Exact YZ-plane mirror (X -> -X) of src_ob with outward normals, same origin & same UVs."""
+    data = src_ob.data.copy()
+    data.name = new_name
+
+    bm = bmesh.new()
+    bm.from_mesh(data)
+    for v in bm.verts:
+        v.co.x = -v.co.x
+    # Mirroring X -> -X reverses face orientation; flip every face while preserving per-loop UVs!
+    for f in bm.faces:
+        f.normal_flip()
+    bm.normal_update()
+
+    # Verify manifold, outward normals (positive volume), and exact triangle count parity!
+    bad_e = [e for e in bm.edges if not (e.is_manifold and e.is_contiguous)]
+    assert not bad_e, f"{new_name}: {len(bad_e)} non-manifold/non-contiguous edges after mirror"
+    vol = bm.calc_volume()
+    if vol < 0:
+        bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+        vol = bm.calc_volume()
+    assert vol > 0, f"{new_name}: inverted normals after mirror (vol={vol})"
+
+    bm.to_mesh(data)
+    bm.free()
+
+    for p in data.polygons:
+        p.use_smooth = True
+    assert not data.validate(verbose=True), f"Invalid mirrored mesh: {new_name}"
+
+    src_ob.data.calc_loop_triangles()
+    data.calc_loop_triangles()
+    assert len(data.loop_triangles) == len(src_ob.data.loop_triangles), (
+        f"{new_name} tris {len(data.loop_triangles)} != {src_ob.name} tris {len(src_ob.data.loop_triangles)}"
+    )
+
+    ob = bpy.data.objects.new(new_name, data)
+    bpy.context.collection.objects.link(ob)
+    return ob
+
+
 # ---------------------------------------------------------------------------
 # 11. LumiStarFour (ivory, 1.0 tall) & LumiStarFive (gold, REAL PUFFY 5-PT STAR!)
 # ---------------------------------------------------------------------------
@@ -1682,6 +1866,335 @@ def generate_body_texture():
     img[:, :, 2] += mist * 0.100
 
     save_rgba_png(img, OUT / "LumiBodyPaint.png")
+
+
+def srgb_to_linear(arr: np.ndarray) -> np.ndarray:
+    """Convert sRGB float array [0,1] to linear RGB for accurate Blender PNG export."""
+    a = np.clip(arr, 0.0, 1.0)
+    return np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+
+
+def hex_srgb(h: str) -> np.ndarray:
+    h = h.lstrip("#")
+    return np.array([int(h[0:2], 16) / 255.0, int(h[2:4], 16) / 255.0, int(h[4:6], 16) / 255.0], dtype=np.float32)
+
+
+def save_srgb_png(arr_srgb: np.ndarray, filepath: Path):
+    """Save sRGB [0,1] HxWx3 image accurately as PNG via Blender (exact hex colors preserved!)."""
+    lin = srgb_to_linear(arr_srgb)
+    save_rgba_png(lin, filepath)
+
+
+def invert_body_u_from_uv(u_uv_arr: np.ndarray) -> np.ndarray:
+    """Invert U = 0.5 + 0.5*(0.82*u_n + 0.18*sin(u_n*pi/2)) via Newton iterations -> exact u in [-pi, pi]."""
+    target = (u_uv_arr - 0.5) * 2.0  # in [-1, 1]
+    x = target.copy()
+    for _ in range(7):
+        f = 0.82 * x + 0.18 * np.sin(x * (pi * 0.5)) - target
+        df = 0.82 + 0.18 * (pi * 0.5) * np.cos(x * (pi * 0.5))
+        x = np.clip(x - f / df, -1.0, 1.0)
+    return x * pi
+
+
+def eval_body_grid(u_arr: np.ndarray, v_arr: np.ndarray):
+    """Vectorized exact LumiBody surface position (X, Y, Z) matching body_point(u, v) to 1e-6."""
+    sv = np.sin(v_arr)
+    cv = np.cos(v_arr)
+    ux = sv * np.sin(u_arr)
+    uy = -sv * np.cos(u_arr)
+    uz = cv
+
+    def ss(e0, e1, val):
+        t = np.clip((val - e0) / (e1 - e0), 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+
+    z = 0.20 + 1.44 * uz + 0.08 * (uz * (1.0 - uz * uz))
+    head_round = 0.90 + 0.055 * np.exp(-((uz - 0.48) / 0.36) ** 2)
+    pear_flare = 0.22 * ss(0.40, -0.48, uz)
+    hip_skirt = 0.165 * np.exp(-((uz + 0.54) / 0.25) ** 2)
+    bottom_tuck = 0.125 * ss(-0.60, -0.98, uz)
+
+    rx = head_round + pear_flare + hip_skirt - bottom_tuck
+    ry = (head_round * 0.93) + (pear_flare * 0.89) + (hip_skirt * 0.85) - (bottom_tuck * 0.90)
+
+    x = rx * ux
+    y = ry * uy
+
+    belly_du = u_arr / 0.55
+    belly_dz = (uz + 0.36) / 0.32
+    belly_r2 = belly_du * belly_du + belly_dz * belly_dz
+    # Smooth everywhere (no hard cutoff at belly_r2 == 2.5 -> zero dotted ring artifact!)
+    y = y - 0.062 * np.exp(-belly_r2 * 1.45)
+
+    for fdir in (FOOT_DIR_R, FOOT_DIR_L):
+        dot = np.clip(ux * fdir.x + uy * fdir.y + uz * fdir.z, -1.0, 1.0)
+        ang = np.arccos(dot)
+        foot_ang = 0.39
+        mask = ang < foot_ang
+        r = np.where(mask, ang / foot_ang, 1.0)
+        r2 = r * r
+        om = 1.0 - r2
+        plateau = (om * om) * (1.0 + 1.80 * r2)
+        foot_h = np.where(mask, 0.41 * plateau, 0.0)
+        x = x + fdir.x * foot_h * 0.16
+        y = y + fdir.y * foot_h * 0.30
+        z = z + fdir.z * foot_h * 1.04
+
+    return x, y, z
+
+
+def compute_body_normals_grid(u_arr: np.ndarray, v_arr: np.ndarray):
+    """Vectorized exact outward surface normals (nx, ny, nz) for every texel of LumiBody."""
+    eps = 1e-3
+    xu1, yu1, zu1 = eval_body_grid(u_arr + eps, v_arr)
+    xu0, yu0, zu0 = eval_body_grid(u_arr - eps, v_arr)
+    dux, duy, duz = xu1 - xu0, yu1 - yu0, zu1 - zu0
+
+    v_hi = np.clip(v_arr + eps, 1e-4, pi - 1e-4)
+    v_lo = np.clip(v_arr - eps, 1e-4, pi - 1e-4)
+    xv1, yv1, zv1 = eval_body_grid(u_arr, v_hi)
+    xv0, yv0, zv0 = eval_body_grid(u_arr, v_lo)
+    dvx, dvy, dvz = xv1 - xv0, yv1 - yv0, zv1 - zv0
+
+    # Outward normal = dv x du
+    nx = dvy * duz - dvz * duy
+    ny = dvz * dux - dvx * duz
+    nz = dvx * duy - dvy * dux
+    length = np.sqrt(nx * nx + ny * ny + nz * nz)
+    safe = np.maximum(length, 1e-8)
+    nx, ny, nz = nx / safe, ny / safe, nz / safe
+    # Clean pole fallback
+    pole_top = v_arr < 0.015
+    pole_bot = v_arr > pi - 0.015
+    nx = np.where(pole_top | pole_bot, 0.0, nx)
+    ny = np.where(pole_top | pole_bot, 0.0, ny)
+    nz = np.where(pole_top, 1.0, np.where(pole_bot, -1.0, nz))
+    return nx, ny, nz
+
+
+def draw_painted_speck_periodic(img, cx, cy, radius, color_srgb, alpha=1.0, sparkle=False):
+    """Alpha-blend a painterly crisp glowing star speck onto a full-colour sRGB texture (periodic X)."""
+    h, w, _ = img.shape
+    r_pad = int(math.ceil(radius * (3.4 if sparkle else 2.8)))
+    y0 = max(0, int(cy) - r_pad)
+    y1 = min(h, int(cy) + r_pad + 1)
+    if y0 >= y1:
+        return
+    xs_raw = np.arange(int(cx) - r_pad, int(cx) + r_pad + 1)
+    xs_mod = xs_raw % w
+    yy = np.arange(y0, y1)[:, None]
+    dx = (xs_raw - cx)[None, :]
+    dy = yy - cy
+    d2 = dx * dx + dy * dy
+
+    core = np.exp(-d2 / max(0.30, (radius * 0.58) ** 2))
+    halo = 0.45 * np.exp(-d2 / max(1.0, (radius * 1.85) ** 2))
+    g = core + halo
+    if sparkle:
+        sp_r = min(radius, 4.2)
+        sp_h = np.exp(-(dy * dy) / max(0.28, (sp_r * 0.24) ** 2)) * np.exp(-(dx * dx) / max(1.0, (sp_r * 2.5) ** 2))
+        sp_v = np.exp(-(dx * dx) / max(0.28, (sp_r * 0.24) ** 2)) * np.exp(-(dy * dy) / max(1.0, (sp_r * 2.7) ** 2))
+        g += 0.65 * (sp_h + sp_v)
+    a_mask = np.clip(g * alpha, 0.0, 1.0)[:, :, None]
+    col = np.array(color_srgb, dtype=np.float32)[None, None, :]
+    # Screen-like luminous blend so specks brighten softly without harsh clipping
+    patch = img[y0:y1, xs_mod, :]
+    blended = patch * (1.0 - a_mask) + np.maximum(patch, col) * a_mask
+    img[y0:y1, xs_mod, :] = np.clip(blended + (col * (core[:, :, None] * alpha * 0.25)), 0.0, 1.0)
+
+
+def generate_body_color_texture():
+    """FIX3 #1: LumiBodyColor.png (1024x1024) — full-colour hand-painted luminous glass volume skin."""
+    w, h = 1024, 1024
+    u_1d = (np.arange(w, dtype=np.float32) + 0.5) / float(w)
+    v_1d = (np.arange(h, dtype=np.float32) + 0.5) / float(h)
+    u_angle_1d = invert_body_u_from_uv(u_1d)
+    v_angle_1d = (1.0 - v_1d) * pi
+    u_grid, v_grid = np.meshgrid(u_angle_1d, v_angle_1d)
+
+    px, py, pz = eval_body_grid(u_grid, v_grid)
+    nx, ny, nz = compute_body_normals_grid(u_grid, v_grid)
+
+    # Hand-painted translucent glass palette (exact FIX3.md hex hues, calibrated for base + 0.6 emission!)
+    c_core_pale  = hex_srgb("#D6F5F5")  # dreamy luminous frosted pale ivory-aqua across face & torso
+    c_ivory_hi   = hex_srgb("#EAFBF7")  # pale warm ivory-aqua (#EAFBF7 from brief!)
+    c_mid_aqua   = hex_srgb("#7FD6DE")  # turning sideways (#7FD6DE from brief!)
+    c_deep_teal  = hex_srgb("#4FB6C6")  # thin deeper teal silhouette band (#4FB6C6 from brief!)
+    c_top_hi     = hex_srgb("#F4FEFC")  # soft upward highlight (crown, shoulders, hip-skirt shelf)
+    c_down_cool  = hex_srgb("#5BC2D2")  # downward-facing cooler aqua
+    c_belly_warm = hex_srgb("#F0FBF6")  # lighter, warmer ivory-aqua belly patch
+    c_belly_rim  = hex_srgb("#FAFEFB")  # soft luminous feathered belly rim
+
+    def ss(e0, e1, val):
+        t = np.clip((val - e0) / (e1 - e0), 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+
+    # 1. Smooth 3D glass volume painted from exact surface normal (nx, ny, nz):
+    # Broad luminous pale ivory-aqua face & center -> smooth aqua turn -> crisp thin deeper teal edge band!
+    side = np.abs(nx)
+    center_lit = (1.0 - ss(0.0, 0.52, side)) * 0.55
+    t_aqua = ss(0.32, 0.80, side)
+    t_teal = ss(0.76, 0.96, side)
+
+    img = np.zeros((h, w, 3), dtype=np.float32)
+    for c in range(3):
+        base = c_core_pale[c] * (1.0 - center_lit) + c_ivory_hi[c] * center_lit
+        col = base * (1.0 - t_aqua) + c_mid_aqua[c] * t_aqua
+        col = col * (1.0 - t_teal * 0.92) + c_deep_teal[c] * (t_teal * 0.92)
+        img[:, :, c] = col
+
+    # Subtle bright icy glass reflection right at the extreme silhouette rim
+    rim_glint = np.exp(-((side - 0.985) / 0.032) ** 2) * (0.30 + 0.55 * ss(-0.5, 0.7, nz))
+    img = img * (1.0 - rim_glint[:, :, None] * 0.34) + c_ivory_hi[None, None, :] * (rim_glint[:, :, None] * 0.34)
+
+    # 2. Upward-facing surfaces (top of head, shoulders, top of hip skirt) -> soft painterly white highlight
+    up_hi = ss(0.28, 0.88, nz) * (0.34 + 0.24 * (1.0 - side))
+    skirt_shelf = np.exp(-((pz + 0.30) / 0.24) ** 2) * ss(0.08, 0.52, nz) * 0.20
+    up_total = np.clip(up_hi * 0.44 + skirt_shelf, 0.0, 0.42)[:, :, None]
+    img = img * (1.0 - up_total) + c_top_hi[None, None, :] * up_total
+
+    # 3. Downward-facing surfaces -> smooth cooler aqua (buttery smooth transition into feet, zero ankle dimples!)
+    foot_zone = ss(-0.85, -1.28, pz)
+    down_shade = ss(0.12, 0.82, -nz) * (0.42 * (1.0 - 0.82 * foot_zone))
+    img = img * (1.0 - down_shade[:, :, None]) + c_down_cool[None, None, :] * down_shade[:, :, None]
+
+    # Soft glowing icy tips on the two little feet (echoing owner's drawing!)
+    foot_glow = ss(-1.26, -1.58, pz) * (0.38 + 0.42 * ss(-0.3, 0.7, -py))
+    img = img * (1.0 - foot_glow[:, :, None] * 0.52) + c_ivory_hi[None, None, :] * (foot_glow[:, :, None] * 0.52)
+
+    # 4. Lighter, warmer belly patch with a soft feathered edge + delicate lower contour shadow for 3D pillow feel
+    du_b = u_grid / 0.52
+    dv_b = (v_grid - 1.98) / 0.35
+    r2_b = du_b * du_b + dv_b * dv_b
+    front_mask = ss(0.15, 0.65, -ny)
+    # Soft subtle aqua cradle shadow just around the belly patch so the lighter warm belly reads as 3D!
+    belly_cradle = np.exp(-((np.sqrt(r2_b) - 1.12) / 0.24) ** 2) * front_mask * 0.24
+    img = img * (1.0 - belly_cradle[:, :, None]) + c_mid_aqua[None, None, :] * belly_cradle[:, :, None]
+    # Warm pale ivory-aqua belly fill + soft feathered luminous border
+    belly_soft = np.exp(-r2_b * 1.45) * front_mask
+    belly_edge = np.exp(-((np.sqrt(r2_b) - 0.90) / 0.16) ** 2) * front_mask * 0.26
+    img = img * (1.0 - belly_soft[:, :, None] * 0.45) + c_belly_warm[None, None, :] * (belly_soft[:, :, None] * 0.45)
+    img = img * (1.0 - belly_edge[:, :, None]) + c_belly_rim[None, None, :] * belly_edge[:, :, None]
+
+    # 5. Subtle painterly organic brushwork variation (100% periodic in u_grid, zero seams!)
+    swirl = (
+        0.5
+        + 0.26 * np.sin(u_grid * 2.0 + v_grid * 3.0)
+        + 0.24 * np.cos(u_grid * 3.0 - v_grid * 2.5 + 1.1)
+    )
+    swirl = (swirl - 0.5) * 0.036 * np.sin(v_grid)
+    img = np.clip(img + swirl[:, :, None], 0.0, 1.0)
+
+    # 6. Glitter specks: ivory, warm honey-gold, turquoise — denser near feet, sparse on face, ZERO lines!
+    c_speck_ivory = (1.0, 0.99, 0.94)
+    c_speck_gold = (1.0, 0.78, 0.28)
+    c_speck_gold_amber = (1.0, 0.64, 0.16)
+    c_speck_turq = (0.55, 0.97, 1.0)
+
+    rng = random.Random(7302)
+    for _ in range(560):
+        sx = rng.uniform(0.0, w)
+        sy = rng.uniform(36, h - 36)
+        u_s = sx / w
+        v_s = sy / h
+        if abs(u_s - 0.50) < 0.14 and 0.44 < v_s < 0.78:
+            if rng.random() < 0.86:
+                continue
+        r = rng.choices([1.1, 1.8, 2.7, 3.8], weights=[54, 28, 13, 5])[0]
+        col = rng.choices([c_speck_ivory, c_speck_gold, c_speck_turq], weights=[58, 28, 14])[0]
+        draw_painted_speck_periodic(img, sx, sy, r, col, alpha=rng.uniform(0.50, 0.96), sparkle=(r >= 3.3))
+
+    # Warm honey-gold stardust band near lower skirt & feet (warm peach-gold tint avoids greenish shift on aqua!)
+    gold_band = np.exp(-((v_1d[:, None] - 0.165) / 0.075) ** 2) * 0.16
+    c_warm_dust = hex_srgb("#FFD685")
+    img = img * (1.0 - gold_band[:, :, None]) + c_warm_dust[None, None, :] * gold_band[:, :, None]
+
+    for _ in range(420):
+        sx = rng.uniform(0.0, w)
+        sy = rng.gauss(0.165 * h, 0.060 * h)
+        if 16 < sy < h - 16:
+            r = rng.choices([1.1, 1.9, 2.8, 3.9], weights=[46, 32, 16, 6])[0]
+            col = rng.choices([c_speck_gold, c_speck_gold_amber, c_speck_ivory], weights=[48, 30, 22])[0]
+            draw_painted_speck_periodic(img, sx, sy, r, col, alpha=rng.uniform(0.58, 0.98), sparkle=(r >= 3.4))
+
+    save_srgb_png(img, OUT / "LumiBodyColor.png")
+    save_srgb_png(img, OUT / "LumiBodyColor_preview.png")
+
+
+def generate_ear_color_texture():
+    """FIX3 #2: LumiEarColor.png (512x1024) — full-colour translucent teal glass ears with warm gold dust cloud."""
+    w, h = 512, 1024
+    yy, xx = np.mgrid[0:h, 0:w]
+    u = (xx + 0.5) / float(w)
+    v = (yy + 0.5) / float(h)
+
+    c_base_teal = hex_srgb("#8FE0DC")  # light aqua-teal at base (#8FE0DC from brief!)
+    c_tip_teal  = hex_srgb("#3E9FB0")  # medium sea-teal toward tip (#3E9FB0 from brief, NEVER navy/black!)
+    c_pale_mid  = hex_srgb("#B8F2EE")  # slightly paler luminous centre
+    c_rim_hi    = hex_srgb("#E6FEFB")  # brighter thin luminous glass rim
+    # Warm golden-amber-peach cloud cancels teal's blue-green bias so it reads as TRUE WARM GOLD, not olive-green!
+    c_gold_glow = hex_srgb("#FFC966")
+    c_gold_core = hex_srgb("#FFE8A3")
+
+    # 1. Smooth vertical aqua-teal -> medium teal gradient (base -> tip)
+    t_vert = np.clip(v ** 0.90, 0.0, 1.0)
+    img = np.zeros((h, w, 3), dtype=np.float32)
+    for c in range(3):
+        img[:, :, c] = c_base_teal[c] * (1.0 - t_vert) + c_tip_teal[c] * t_vert
+
+    # 2. Slightly paler luminous translucent centre + ultra-soft painterly glass wall depth inside rim
+    dist_rim = np.minimum(np.abs(u - 0.25), np.abs(u - 0.75))
+    center_soft = (np.clip(dist_rim / 0.25, 0.0, 1.0) ** 1.30) * (np.sin(v * pi) ** 0.52)
+    inner_depth = np.exp(-((dist_rim - 0.068) / 0.062) ** 2) * (0.30 + 0.70 * v)
+    img = img * (1.0 - inner_depth[:, :, None] * 0.09)
+    img = img * (1.0 - center_soft[:, :, None] * 0.28) + c_pale_mid[None, None, :] * (center_soft[:, :, None] * 0.28)
+
+    # 3. Unified smooth bright thin rim along side edges & tip
+    rim_side = np.exp(-((dist_rim) / 0.020) ** 2) * (0.30 + 0.70 * (np.sin(v * pi) ** 0.50))
+    rim_tip = np.exp(-((v - 0.978) / 0.026) ** 2) * 0.88
+    rim = np.maximum(rim_side * 0.88, rim_tip)[:, :, None]
+    img = img * (1.0 - rim) + c_rim_hi[None, None, :] * rim
+
+    # 4. Clearly visible WARM HONEY-GOLD DUST CLOUD in upper third (V ~ 0.64..0.90) + soft warm golden base kiss!
+    swirl1 = 0.5 + 0.5 * np.sin(u * tau * 2.0 + v * 10.0)
+    swirl2 = 0.5 + 0.5 * np.cos(u * tau * 3.0 - v * 7.5 + 0.7)
+    front_bias = 0.54 + 0.46 * np.cos((u - 0.5) * tau)
+    gold_upper = np.exp(-((v - 0.76) / 0.128) ** 2) * (0.50 + 0.32 * swirl1 + 0.18 * swirl2) * front_bias
+    gold_base = np.exp(-((v - 0.13) / 0.095) ** 2) * 0.45 * front_bias
+    g_outer = np.clip(gold_upper * 0.72 + gold_base * 0.45, 0.0, 0.82)[:, :, None]
+    g_inner = np.clip((gold_upper ** 1.7) * 0.58, 0.0, 0.64)[:, :, None]
+    img = img * (1.0 - g_outer) + c_gold_glow[None, None, :] * g_outer
+    img = img * (1.0 - g_inner) + c_gold_core[None, None, :] * g_inner
+
+    # 5. Dense tiny ivory star specks + rich sparkling warm honey-gold dust grains in upper third!
+    c_ivory = (1.0, 0.99, 0.94)
+    c_aqua_sp = (0.76, 0.99, 1.0)
+    c_gold = (1.0, 0.80, 0.30)
+    c_gold_warm = (1.0, 0.66, 0.16)
+    rng = random.Random(8412)
+
+    for _ in range(420):
+        sx = rng.uniform(0.0, w)
+        sy = rng.uniform(32, h - 28)
+        r = rng.choices([1.1, 1.8, 2.7, 3.8], weights=[52, 28, 14, 6])[0]
+        v_s = sy / h
+        if v_s > 0.58:
+            col = rng.choices([c_gold, c_ivory, c_gold_warm, c_aqua_sp], weights=[40, 34, 18, 8])[0]
+        else:
+            col = rng.choices([c_ivory, c_aqua_sp, c_gold], weights=[64, 24, 12])[0]
+        draw_painted_speck_periodic(img, sx, sy, r, col, alpha=rng.uniform(0.50, 0.98), sparkle=(r >= 3.3))
+
+    # Dense glittering warm-gold stardust specks in upper third + base kiss!
+    for _ in range(380):
+        sx = rng.gauss(0.50 * w, 0.21 * w) % w
+        sy = rng.gauss(0.76 * h, 0.092 * h)
+        if 20 < sy < h - 20:
+            r = rng.choices([1.0, 1.7, 2.7, 3.8], weights=[46, 32, 16, 6])[0]
+            col = rng.choices([c_gold, c_gold_warm, c_ivory], weights=[46, 32, 22])[0]
+            draw_painted_speck_periodic(img, sx, sy, r, col, alpha=rng.uniform(0.60, 0.99), sparkle=(r >= 3.3))
+
+    save_srgb_png(img, OUT / "LumiEarColor.png")
+    save_srgb_png(img, OUT / "LumiEarColor_preview.png")
 
 
 def generate_ear_texture():
@@ -2164,7 +2677,7 @@ def make_reference_figure():
     return objs
 
 
-def render_look_shots(meshes: dict[str, bpy.types.Mesh], placements: dict):
+def render_look_shots(meshes: dict[str, bpy.types.Mesh], placements: dict, only_fine_front: bool = False):
     scene = bpy.context.scene
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
@@ -2222,10 +2735,18 @@ def render_look_shots(meshes: dict[str, bpy.types.Mesh], placements: dict):
     spawn("LumiEyes", "Inst_Eyes", mat_eyes, loc=p["LumiEyes"]["position"], rot=p["LumiEyes"]["rotation_rad"])
     spawn("LumiHeart", "Inst_Heart", mat_heart, loc=p["LumiHeart"]["position"], rot=p["LumiHeart"]["rotation_rad"])
 
-    for side_key in ("right", "left"):
-        ep = p["LumiEar"][side_key]
-        spawn("LumiEar", f"Inst_Ear_{side_key}", mat_ear, loc=ep["position"], rot=ep["rotation_rad"], scale=ep["scale"])
-        spawn("LumiEarInlay", f"Inst_EarInlay_{side_key}", mat_ear_inlay, loc=ep["position"], rot=ep["rotation_rad"], scale=ep["scale"])
+    if only_fine_front and "LumiEarLeft" in meshes and "LumiEarInlayLeft" in meshes:
+        ep_r = p["LumiEar"]["right"]
+        spawn("LumiEar", "Inst_Ear_right", mat_ear, loc=ep_r["position"], rot=ep_r["rotation_rad"], scale=ep_r["scale"])
+        spawn("LumiEarInlay", "Inst_EarInlay_right", mat_ear_inlay, loc=ep_r["position"], rot=ep_r["rotation_rad"], scale=ep_r["scale"])
+        ep_l = p["LumiEarLeft"]
+        spawn("LumiEarLeft", "Inst_Ear_left", mat_ear, loc=ep_l["position"], rot=ep_l["rotation_rad"], scale=ep_l["scale"])
+        spawn("LumiEarInlayLeft", "Inst_EarInlay_left", mat_ear_inlay, loc=ep_l["position"], rot=ep_l["rotation_rad"], scale=ep_l["scale"])
+    else:
+        for side_key in ("right", "left"):
+            ep = p["LumiEar"][side_key]
+            spawn("LumiEar", f"Inst_Ear_{side_key}", mat_ear, loc=ep["position"], rot=ep["rotation_rad"], scale=ep["scale"])
+            spawn("LumiEarInlay", f"Inst_EarInlay_{side_key}", mat_ear_inlay, loc=ep["position"], rot=ep["rotation_rad"], scale=ep["scale"])
 
     er = p["LumiEarRing"]
     spawn("LumiEarRing", "Inst_EarRing", mat_gold, loc=er["position"], rot=er["rotation_rad"])
@@ -2237,8 +2758,9 @@ def render_look_shots(meshes: dict[str, bpy.types.Mesh], placements: dict):
     # Two tilted orbit rings at radius 2.1 (gold & turquoise)
     o_gold = p["LumiOrbit"]["gold"]
     o_turq = p["LumiOrbit"]["turquoise"]
-    spawn("LumiOrbit", "Inst_Orbit_Gold", mat_gold, loc=o_gold["position"], rot=o_gold["rotation_rad"], scale=[o_gold["scale"]] * 3)
-    spawn("LumiOrbit", "Inst_Orbit_Turq", mat_turq, loc=o_turq["position"], rot=o_turq["rotation_rad"], scale=[o_turq["scale"]] * 3)
+    orbit_key = "LumiOrbitFine" if (only_fine_front and "LumiOrbitFine" in meshes) else "LumiOrbit"
+    spawn(orbit_key, "Inst_Orbit_Gold", mat_gold, loc=o_gold["position"], rot=o_gold["rotation_rad"], scale=[o_gold["scale"]] * 3)
+    spawn(orbit_key, "Inst_Orbit_Turq", mat_turq, loc=o_turq["position"], rot=o_turq["rotation_rad"], scale=[o_turq["scale"]] * 3)
 
     # Riding stars on each orbit ring (crisp 5-pt gold stars & 4-pt turquoise/ivory stars!)
     for idx, (orb, ang, star_key, mat, s_sz) in enumerate([
@@ -2324,6 +2846,10 @@ def render_look_shots(meshes: dict[str, bpy.types.Mesh], placements: dict):
         scene.render.image_settings.file_format = "PNG"
         scene.render.filepath = str(OUT / filename)
         bpy.ops.render.render(write_still=True)
+
+    if only_fine_front:
+        render_shot("LumiLookFine_preview.png", (0.0, -8.8, 1.25), (0.0, 0.0, 0.45), lens=50.0, res=(900, 1050))
+        return
 
     render_shot("LumiLookFront_preview.png", (0.0, -8.8, 1.25), (0.0, 0.0, 0.45), lens=50.0, res=(900, 1050))
     render_shot("LumiLookThreeQuarter_preview.png", (5.8, -7.0, 1.55), (0.0, 0.0, 0.45), lens=50.0, res=(900, 1050))
@@ -2510,5 +3036,369 @@ def main():
     print("Round build complete!")
 
 
+def run_fix2():
+    """Export ONLY the 3 new FIX2 pieces + their previews + LumiLookFine_preview.png + metrics.json update.
+
+    Does NOT overwrite or modify any existing FBX, texture, or preview file.
+    """
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
+
+    # Build base meshes in memory only (needed for mirroring LumiEar/LumiEarInlay and for LumiLookFine_preview)
+    body_ob = build_lumi_body()
+    body_inlay_ob = build_lumi_body_inlay()
+    heart_ob = build_lumi_heart()
+    eyes_ob, _ = build_lumi_eyes()
+    eye_shade_ob = build_lumi_eye_shade()
+    eye_shine_ob = build_lumi_eye_shine()
+    cheeks_ob = build_lumi_cheeks()
+    ear_ob = build_lumi_ear()
+    ear_inlay_ob = build_lumi_ear_inlay()
+    arm_ob = build_lumi_arm()
+    jewels_ob = build_lumi_jewels()
+    ear_ring_ob = build_lumi_ear_ring()
+    star4_ob = build_lumi_star_four()
+    star5_ob = build_lumi_star_five()
+
+    # Build the 3 new FIX2 pieces
+    orbit_fine_ob = build_lumi_orbit_fine()
+    ear_left_ob = build_mirrored_yz_mesh(ear_ob, "LumiEarLeft")
+    ear_inlay_left_ob = build_mirrored_yz_mesh(ear_inlay_ob, "LumiEarInlayLeft")
+
+    all_scene_obs = [
+        body_ob, body_inlay_ob, heart_ob, eyes_ob, eye_shade_ob, eye_shine_ob,
+        cheeks_ob, ear_ob, ear_inlay_ob, arm_ob, jewels_ob, ear_ring_ob,
+        star4_ob, star5_ob, orbit_fine_ob, ear_left_ob, ear_inlay_left_ob,
+    ]
+    for ob in all_scene_obs:
+        ob.hide_render = True
+
+    skin_col = (0.36, 0.62, 0.68)
+    inlay_col = (0.94, 0.72, 0.22)
+
+    new_pieces = [
+        (orbit_fine_ob, False, inlay_col, (0.30, -0.70, 0.85)),
+        (ear_left_ob, True, skin_col, (-0.35, -1.0, 0.18)),
+        (ear_inlay_left_ob, False, inlay_col, (-0.35, -1.0, 0.18)),
+    ]
+
+    new_metrics = {}
+    for ob, has_uv, col, vdir in new_pieces:
+        ob.hide_render = False
+        info = ensure_uvs_and_export(ob, has_uv, col, vdir, clay_preview=True)
+        ob.hide_render = True
+        new_metrics[ob.name] = info
+
+    assert new_metrics["LumiOrbitFine"]["triangles"] < 1200, f"LumiOrbitFine tris: {new_metrics['LumiOrbitFine']['triangles']}"
+
+    # Update metrics.json preserving all existing entries intact
+    metrics_path = OUT / "metrics.json"
+    metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+    assert new_metrics["LumiEarLeft"]["triangles"] == metrics["meshes"]["LumiEar"]["triangles"]
+    assert new_metrics["LumiEarInlayLeft"]["triangles"] == metrics["meshes"]["LumiEarInlay"]["triangles"]
+
+    metrics["meshes"]["LumiOrbitFine"] = new_metrics["LumiOrbitFine"]
+    metrics["meshes"]["LumiEarLeft"] = new_metrics["LumiEarLeft"]
+    metrics["meshes"]["LumiEarInlayLeft"] = new_metrics["LumiEarInlayLeft"]
+
+    left_ear_src = metrics["placements"]["LumiEar"]["left"]
+    metrics["placements"]["LumiEarLeft"] = {
+        "position": list(left_ear_src["position"]),
+        "rotation_rad": list(left_ear_src["rotation_rad"]),
+        "rotation_deg": list(left_ear_src["rotation_deg"]),
+        "scale": [1.0, 1.0, 1.0],
+    }
+    metrics["placements"]["LumiEarInlayLeft"] = {
+        "position": list(left_ear_src["position"]),
+        "rotation_rad": list(left_ear_src["rotation_rad"]),
+        "rotation_deg": list(left_ear_src["rotation_deg"]),
+        "scale": [1.0, 1.0, 1.0],
+        "note": "Uses identical transform to LumiEarLeft",
+    }
+    metrics["placements"]["LumiOrbitFine"] = {
+        "note": "Drop-in replacement for LumiOrbit using the exact same gold and turquoise placements",
+    }
+    metrics_path.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+
+    # Render front look preview using the two fine rings and true left ear (scale [1,1,1])
+    saved_mesh_data = {ob.name: ob.data.copy() for ob in all_scene_obs}
+    render_look_shots(saved_mesh_data, metrics["placements"], only_fine_front=True)
+    print("FIX2 export and look render complete!")
+
+
+def make_flat_game_skin_material(name: str, tex_path: Path | None, fallback_srgb=(0.68, 0.90, 0.93), alpha=0.90, em_strength=0.60):
+    """FIX3 game-like flat material: painted colour texture as base colour AND emission 0.6, alpha 0.9.
+
+    NO transmission, NO refraction, NO glossy highlights, NO Fresnel cheat!
+    """
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+
+    princ = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    princ.inputs["Roughness"].default_value = 1.0
+    if "Specular IOR Level" in princ.inputs:
+        princ.inputs["Specular IOR Level"].default_value = 0.0
+    if "Coat Weight" in princ.inputs:
+        princ.inputs["Coat Weight"].default_value = 0.0
+    if "Transmission Weight" in princ.inputs:
+        princ.inputs["Transmission Weight"].default_value = 0.0
+    if "Emission Strength" in princ.inputs:
+        princ.inputs["Emission Strength"].default_value = em_strength
+
+    if tex_path is not None and tex_path.exists():
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = bpy.data.images.load(str(tex_path), check_existing=False)
+        tex.extension = "REPEAT"
+        nt.links.new(tex.outputs["Color"], princ.inputs["Base Color"])
+        if "Emission Color" in princ.inputs:
+            nt.links.new(tex.outputs["Color"], princ.inputs["Emission Color"])
+    else:
+        lin = srgb_to_linear(np.array(fallback_srgb, dtype=np.float32))
+        col4 = (float(lin[0]), float(lin[1]), float(lin[2]), 1.0)
+        princ.inputs["Base Color"].default_value = col4
+        if "Emission Color" in princ.inputs:
+            princ.inputs["Emission Color"].default_value = col4
+
+    transp = nt.nodes.new("ShaderNodeBsdfTransparent")
+    transp.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    mix.inputs["Fac"].default_value = alpha
+    nt.links.new(transp.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(princ.outputs["BSDF"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    return mat
+
+
+def make_flat_game_emissive(name: str, hex_col: str, strength: float = 1.0):
+    """Flat Roblox-style Neon/emissive inlay material (no bloom, exact sRGB color)."""
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    lin = srgb_to_linear(hex_srgb(hex_col))
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs["Color"].default_value = (float(lin[0]), float(lin[1]), float(lin[2]), 1.0)
+    em.inputs["Strength"].default_value = strength
+    nt.links.new(em.outputs["Emission"], out.inputs["Surface"])
+    return mat
+
+
+def render_look_painted_triptych(meshes: dict[str, bpy.types.Mesh], placements: dict):
+    """FIX3: Flat game-like Front + Three-Quarter + Back side-by-side render (NO glass/refraction/gloss/bloom)."""
+    scene = bpy.context.scene
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
+
+    # Disable compositor bloom completely!
+    scene.compositing_node_group = None
+
+    mat_body = make_flat_game_skin_material("FlatBody", OUT / "LumiBodyColor.png", alpha=0.90, em_strength=0.60)
+    mat_ear = make_flat_game_skin_material("FlatEar", OUT / "LumiEarColor.png", alpha=0.90, em_strength=0.60)
+    mat_arm = make_flat_game_skin_material("FlatArm", None, fallback_srgb=(0.56, 0.85, 0.90), alpha=0.90, em_strength=0.60)
+    mat_ivory = make_flat_game_emissive("FlatIvory", "#FFFBF0", strength=1.0)
+    mat_ear_inlay = make_flat_game_emissive("FlatEarInlay", "#E0FCFA", strength=0.95)
+    mat_gold = make_flat_game_emissive("FlatGold", "#F5C443", strength=1.0)
+    mat_turq = make_flat_game_emissive("FlatTurq", "#58E6F5", strength=1.0)
+    mat_eyes = make_flat_game_emissive("FlatEyes", "#DDF9FC", strength=0.95)
+    mat_eye_shade = make_flat_game_emissive("FlatEyeShade", "#48A6BC", strength=0.85)
+    mat_eye_shine = make_flat_game_emissive("FlatEyeShine", "#FFFFFF", strength=1.05)
+    mat_rose = make_flat_game_emissive("FlatRose", "#FFA3BA", strength=0.95)
+    mat_heart = make_flat_game_emissive("FlatHeart", "#FFE074", strength=1.0)
+
+    def spawn_companion_at(offset_x: float, yaw_deg: float, tag: str):
+        parent = bpy.data.objects.new(f"Root_{tag}", None)
+        parent.location = Vector((offset_x, 0.0, 0.0))
+        parent.rotation_euler = Euler((0.0, 0.0, math.radians(yaw_deg)), "XYZ")
+        scene.collection.objects.link(parent)
+
+        def sp(key, name, mat, loc=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1)):
+            data = meshes[key].copy()
+            data.materials.clear()
+            data.materials.append(mat)
+            ob = bpy.data.objects.new(f"{tag}_{name}", data)
+            ob.parent = parent
+            ob.location = Vector(loc)
+            ob.rotation_euler = Euler(rot, "XYZ")
+            ob.scale = Vector(scale)
+            scene.collection.objects.link(ob)
+            return ob
+
+        p = placements
+        sp("LumiBody", "Body", mat_body)
+        sp("LumiBodyInlay2", "Inlay2", mat_ivory)
+        sp("LumiEyeShade", "EyeShade", mat_eye_shade)
+        sp("LumiEyeShine", "EyeShine", mat_eye_shine)
+        sp("LumiCheeks", "Cheeks", mat_rose)
+        sp("LumiJewels", "Jewels", mat_gold)
+        sp("LumiEyes", "Eyes", mat_eyes, loc=p["LumiEyes"]["position"], rot=p["LumiEyes"]["rotation_rad"])
+        sp("LumiHeart", "Heart", mat_heart, loc=p["LumiHeart"]["position"], rot=p["LumiHeart"]["rotation_rad"])
+
+        ep_r = p["LumiEar"]["right"]
+        sp("LumiEar", "EarR", mat_ear, loc=ep_r["position"], rot=ep_r["rotation_rad"], scale=ep_r["scale"])
+        sp("LumiEarInlay", "EarInlayR", mat_ear_inlay, loc=ep_r["position"], rot=ep_r["rotation_rad"], scale=ep_r["scale"])
+        ep_l = p["LumiEarLeft"]
+        sp("LumiEarLeft", "EarL", mat_ear, loc=ep_l["position"], rot=ep_l["rotation_rad"], scale=ep_l["scale"])
+        sp("LumiEarInlayLeft", "EarInlayL", mat_ear_inlay, loc=ep_l["position"], rot=ep_l["rotation_rad"], scale=ep_l["scale"])
+
+        er = p["LumiEarRing"]
+        sp("LumiEarRing", "EarRing", mat_gold, loc=er["position"], rot=er["rotation_rad"])
+
+        for side_key in ("right", "left"):
+            ap = p["LumiArm"][side_key]
+            sp("LumiArm", f"Arm_{side_key}", mat_arm, loc=ap["position"], rot=ap["rotation_rad"], scale=ap["scale"])
+
+        o_gold = p["LumiOrbit"]["gold"]
+        o_turq = p["LumiOrbit"]["turquoise"]
+        sp("LumiOrbitFine", "OrbitGold", mat_gold, loc=o_gold["position"], rot=o_gold["rotation_rad"], scale=[o_gold["scale"]] * 3)
+        sp("LumiOrbitFine", "OrbitTurq", mat_turq, loc=o_turq["position"], rot=o_turq["rotation_rad"], scale=[o_turq["scale"]] * 3)
+
+        for idx, (orb, ang, star_key, mat, s_sz) in enumerate([
+            (o_gold, -0.22, "LumiStarFive", mat_gold, 0.36),
+            (o_gold, pi - 0.18, "LumiStarFive", mat_gold, 0.32),
+            (o_turq, pi + 0.25, "LumiStarFour", mat_turq, 0.36),
+            (o_turq, 0.32, "LumiStarFour", mat_ivory, 0.32),
+        ]):
+            rm = Euler(orb["rotation_rad"], "XYZ").to_matrix()
+            spos = Vector(orb["position"]) + rm @ (Vector((cos(ang), sin(ang), 0.0)) * orb["scale"])
+            sp(star_key, f"OrbitStar_{idx}", mat, loc=spos, rot=(0, 0, 0.15 * idx), scale=(s_sz, s_sz, s_sz))
+
+        for idx, (skey, mat, loc, rot, sc) in enumerate([
+            ("LumiStarFour", mat_ivory, (-1.85, -0.35, 1.55), (0.0, 0.0, 0.12), 0.42),
+            ("LumiStarFive", mat_gold, (1.88, -0.20, 1.15), (0.08, -0.12, -0.10), 0.34),
+            ("LumiStarFive", mat_gold, (-2.05, 0.10, 0.25), (-0.08, 0.12, 0.18), 0.32),
+            ("LumiStarFour", mat_turq, (1.92, -0.30, -0.45), (0.05, 0.10, -0.18), 0.36),
+        ]):
+            sp(skey, f"LooseStar_{idx}", mat, loc=loc, rot=rot, scale=(sc, sc, sc))
+
+    # Three side-by-side copies: Front (0°), Three-Quarter (-38°), Back (180°)
+    spawn_companion_at(-4.8, 0.0, "Front")
+    spawn_companion_at(0.0, -38.0, "ThreeQuarter")
+    spawn_companion_at(+4.8, 180.0, "Back")
+
+    # World: Night-blue #0B0C22 (pure flat background, soft diffuse ambient for the 0.4 diffuse component)
+    scene.world.use_nodes = True
+    wnt = scene.world.node_tree
+    wnt.nodes.clear()
+    wout = wnt.nodes.new("ShaderNodeOutputWorld")
+    lp = wnt.nodes.new("ShaderNodeLightPath")
+    bg_cam = wnt.nodes.new("ShaderNodeBackground")
+    bg_cam.inputs["Color"].default_value = (0.0036, 0.0040, 0.0165, 1.0)
+    bg_cam.inputs["Strength"].default_value = 1.0
+    bg_amb = wnt.nodes.new("ShaderNodeBackground")
+    bg_amb.inputs["Color"].default_value = (0.72, 0.80, 0.92, 1.0)
+    bg_amb.inputs["Strength"].default_value = 0.25  # balanced Roblox-style ambient (so 0.6 emission + 0.4 diffuse = ~1.0!)
+    mix_bg = wnt.nodes.new("ShaderNodeMixShader")
+    nt_links = wnt.links
+    nt_links.new(lp.outputs["Is Camera Ray"], mix_bg.inputs["Fac"])
+    nt_links.new(bg_amb.outputs["Background"], mix_bg.inputs[1])
+    nt_links.new(bg_cam.outputs["Background"], mix_bg.inputs[2])
+    nt_links.new(mix_bg.outputs["Shader"], wout.inputs["Surface"])
+
+    # Gentle soft front sun light (no specular since Roughness=1, Specular=0!)
+    ld = bpy.data.lights.new("GameSun", type="SUN")
+    ld.energy = 0.40
+    ld.color = (0.95, 0.97, 1.0)
+    lo = bpy.data.objects.new("GameSun", ld)
+    lo.rotation_euler = Euler((math.radians(52.0), 0.0, math.radians(-18.0)), "XYZ")
+    scene.collection.objects.link(lo)
+
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 48
+    scene.cycles.use_denoising = True
+    scene.cycles.max_bounces = 4
+    scene.cycles.transparent_max_bounces = 8
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.exposure = 0.0
+
+    cam_data = bpy.data.cameras.new("PaintedCam")
+    cam_data.type = "ORTHO"
+    cam_data.ortho_scale = 15.2
+    cam = bpy.data.objects.new("PaintedCam", cam_data)
+    scene.collection.objects.link(cam)
+    cam.location = Vector((0.0, -14.0, 2.0))
+    cam.rotation_euler = (Vector((0.0, 0.0, 0.62)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+    scene.camera = cam
+
+    scene.render.resolution_x = 1800
+    scene.render.resolution_y = 760
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.filepath = str(OUT / "LumiLookPainted_preview.png")
+    bpy.ops.render.render(write_still=True)
+
+
+def run_fix3():
+    """FIX3: Produce LumiBodyColor.png, LumiEarColor.png, LumiBodyInlay2.fbx, previews & flat game look render.
+
+    Does NOT modify any existing FBX or the two existing textures (LumiBodyPaint.png, LumiEarPaint.png).
+    """
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
+
+    # Build base meshes in memory only (NO export of existing meshes!)
+    body_ob = build_lumi_body()
+    heart_ob = build_lumi_heart()
+    eyes_ob, _ = build_lumi_eyes()
+    eye_shade_ob = build_lumi_eye_shade()
+    eye_shine_ob = build_lumi_eye_shine()
+    cheeks_ob = build_lumi_cheeks()
+    ear_ob = build_lumi_ear()
+    ear_inlay_ob = build_lumi_ear_inlay()
+    ear_left_ob = build_mirrored_yz_mesh(ear_ob, "LumiEarLeft")
+    ear_inlay_left_ob = build_mirrored_yz_mesh(ear_inlay_ob, "LumiEarInlayLeft")
+    arm_ob = build_lumi_arm()
+    jewels_ob = build_lumi_jewels()
+    ear_ring_ob = build_lumi_ear_ring()
+    orbit_fine_ob = build_lumi_orbit_fine()
+    star4_ob = build_lumi_star_four()
+    star5_ob = build_lumi_star_five()
+
+    # Build new cleaner inlay mesh
+    inlay2_ob = build_lumi_body_inlay2()
+
+    # Paint the two full-colour textures + their flat previews
+    generate_body_color_texture()
+    generate_ear_color_texture()
+
+    all_scene_obs = [
+        body_ob, inlay2_ob, heart_ob, eyes_ob, eye_shade_ob, eye_shine_ob,
+        cheeks_ob, ear_ob, ear_inlay_ob, ear_left_ob, ear_inlay_left_ob,
+        arm_ob, jewels_ob, ear_ring_ob, orbit_fine_ob, star4_ob, star5_ob,
+    ]
+    for ob in all_scene_obs:
+        ob.hide_render = True
+
+    # Export ONLY LumiBodyInlay2.fbx and render its clay preview
+    inlay2_ob.hide_render = False
+    inlay2_info = ensure_uvs_and_export(inlay2_ob, False, (0.94, 0.72, 0.22), (0.35, -1.0, 0.22), clay_preview=True)
+    inlay2_ob.hide_render = True
+    assert inlay2_info["triangles"] < 3000, f"LumiBodyInlay2 tris {inlay2_info['triangles']} >= 3000"
+
+    # Update metrics.json preserving all existing entries
+    metrics_path = OUT / "metrics.json"
+    metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+    metrics["meshes"]["LumiBodyInlay2"] = inlay2_info
+    metrics["textures"]["LumiBodyColor.png"] = [1024, 1024]
+    metrics["textures"]["LumiEarColor.png"] = [512, 1024]
+    metrics_path.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+
+    # Render flat Roblox-like triptych (Front | Three-Quarter | Back)
+    saved_mesh_data = {ob.name: ob.data.copy() for ob in all_scene_obs}
+    render_look_painted_triptych(saved_mesh_data, metrics["placements"])
+    print("FIX3 export, textures, and flat look render complete!")
+
+
 if __name__ == "__main__":
-    main()
+    extra_args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if "--fix3" in extra_args or "fix3" in extra_args:
+        run_fix3()
+    elif "--fix2" in extra_args or "fix2" in extra_args:
+        run_fix2()
+    else:
+        main()

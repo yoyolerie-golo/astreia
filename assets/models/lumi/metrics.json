@@ -270,6 +270,78 @@
         0.0,
         0.0
       ]
+    },
+    "LumiOrbitFine": {
+      "triangles": 1152,
+      "native_size": [
+        2.0146,
+        2.0231,
+        0.04
+      ],
+      "bbox_center": [
+        0.0013,
+        -0.005,
+        0.0
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEarLeft": {
+      "triangles": 816,
+      "native_size": [
+        0.6668,
+        0.294,
+        1.62
+      ],
+      "bbox_center": [
+        -0.0407,
+        0.0368,
+        0.75
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiEarInlayLeft": {
+      "triangles": 482,
+      "native_size": [
+        0.6162,
+        0.0818,
+        1.3209
+      ],
+      "bbox_center": [
+        -0.0308,
+        -0.0082,
+        0.9254
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "LumiBodyInlay2": {
+      "triangles": 1812,
+      "native_size": [
+        2.3215,
+        1.9577,
+        2.221
+      ],
+      "bbox_center": [
+        -0.0009,
+        -0.1364,
+        0.2551
+      ],
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ]
     }
   },
   "placements": {
@@ -458,6 +530,54 @@
         ],
         "scale": 2.1
       }
+    },
+    "LumiEarLeft": {
+      "position": [
+        -0.2114,
+        -0.2769,
+        1.457
+      ],
+      "rotation_rad": [
+        -0.0873,
+        -0.2356,
+        0.0
+      ],
+      "rotation_deg": [
+        -5.0,
+        -13.5,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "LumiEarInlayLeft": {
+      "position": [
+        -0.2114,
+        -0.2769,
+        1.457
+      ],
+      "rotation_rad": [
+        -0.0873,
+        -0.2356,
+        0.0
+      ],
+      "rotation_deg": [
+        -5.0,
+        -13.5,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "note": "Uses identical transform to LumiEarLeft"
+    },
+    "LumiOrbitFine": {
+      "note": "Drop-in replacement for LumiOrbit using the exact same gold and turquoise placements"
     }
   },
   "textures": {
@@ -466,6 +586,14 @@
       1024
     ],
     "LumiEarPaint.png": [
+      512,
+      1024
+    ],
+    "LumiBodyColor.png": [
+      1024,
+      1024
+    ],
+    "LumiEarColor.png": [
       512,
       1024
     ]

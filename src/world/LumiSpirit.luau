@@ -44,6 +44,7 @@ end
 local CENTRE: { [string]: Vector3 } = {
 	LumiBody = V(0, -0.0308, 0.0332),
 	LumiBodyInlay = V(-0.0008, -0.0256, 0.1967),
+	LumiBodyInlay2 = V(-0.0009, -0.1364, 0.2551), -- Blender bbox center; toMesh maps it to Roblox axes
 	LumiHeart = V(0.0003, 0, 0),
 	LumiEyes = V(0, -0.0508, -0.0289),
 	LumiEyeShade = V(0, -0.8365, 0.4827),
@@ -63,9 +64,9 @@ local CENTRE: { [string]: Vector3 } = {
 }
 
 local EYES_AT = V(0, -0.7768, 0.576)
-local BROW_STAR_AT = V(0, -0.95, 1.0) -- just in front of the inlay's forehead star
+local BROW_STAR_AT = V(0, -0.91, 1.10) -- aligned with the sculpted star
 local BROW_GLINT_NEAR = 10
-local HEART_AT = V(0, 0.14, -0.58)
+local HEART_AT = V(-0.045, -1.14, -0.25) -- front of the belly, inside the crescent
 -- Right, left. MeshParts cannot mirror and the ear is not symmetric about a plane, so the left ear has its
 -- own mirrored meshes (LumiEarLeft, LumiEarInlayLeft) at the same placement; without them the right mesh is
 -- turned outward instead (its bow then points in, its inlay stars swap sides).
@@ -134,38 +135,36 @@ local DEFAULT_MAIN = Color3.fromRGB(150, 240, 230)
 local DEFAULT_ACCENT = Color3.fromRGB(255, 220, 160)
 -- Warm ivory: on the pale chest a cold white line disappears, a warm one reads.
 local IVORY = Color3.fromRGB(255, 231, 183)
-local INLAY_IVORY = Color3.fromRGB(215, 166, 121)
-local SKIN = Color3.fromRGB(121, 171, 152)
-local BODY_DEPTH = Color3.fromRGB(100, 147, 132)
+local INLAY_IVORY = Color3.fromRGB(252, 216, 167)
+local SKIN = Color3.fromRGB(86, 145, 137)
+local WHITE = Color3.new(1, 1, 1)
+local BODY_PAINT_TINT = Color3.fromRGB(220, 243, 224)
+local BODY_EMISSIVE_TINT = Color3.fromRGB(158, 239, 209)
+local EAR_EMISSIVE_TINT = Color3.fromRGB(110, 184, 158)
 local CORE_OUTER = Color3.fromRGB(227, 247, 232)
 -- A soft round blob built into the client (no upload).
 local INNER_GLOW = "rbxasset://textures/particles/smoke_main.dds"
-local EAR_SKY = Color3.fromRGB(172, 213, 186)
-local EAR_CORE = Color3.fromRGB(112, 166, 134)
+local EAR_SKY = Color3.fromRGB(83, 164, 159)
 local EAR_RIM = Color3.fromRGB(145, 197, 174)
 local RIM = Color3.fromRGB(154, 207, 194)
 local ROSE = Color3.fromRGB(228, 131, 151)
 local EYE_SHADE = Color3.fromRGB(75, 141, 124)
 
--- Keep the low-emission skin and its edge distinct from the soft lights inside.
--- An opaque or Neon backing hid the belly marks or made a white cut-out from behind.
--- The clear outer rim and non-emissive inner gel hold up over bright scenery without either effect.
--- Use a lower-value warm ivory for Neon etching; bright white fused the lines across the forehead.
+-- The colour maps carry the shading and glitter. Use only a soft emissive lift at night,
+-- not a second body shell or a bright ear core that would flatten the painted gradients.
 local LOOK = {
-	bodyTransparency = 0.13,
-	bodyDepthTransparency = 0.10,
-	bodyGlow = 1.8,
-	innerGlowTransparency = 0.63,
+	bodyTransparency = 0,
+	bodyGlow = 0.50,
+	armGlow = 1.1,
+	innerGlowTransparency = 0.76,
 	inlayScale = 1.02,
-	inlayTransparency = 0.075,
+	inlayTransparency = 0,
 	jewelScale = 1.055,
-	rimTransparency = 0.27,
+	rimTransparency = 0.55,
 	eyeTransparency = 0.51,
-	-- Keep the painted ear's darker tip and specks. The very faint core only lifts its shadow.
-	earTransparency = 0.48,
-	earGlow = 1.44,
-	earCoreTransparency = 0.84,
-	armTransparency = 0.18,
+	earTransparency = 0,
+	earGlow = 0.75,
+	armTransparency = 0.09,
 	ringTransparency = 0.28,
 	lightBrightness = 0.42,
 	lightRange = 8,
@@ -181,7 +180,6 @@ type Palette = {
 	ivory: Color3,
 	eyes: Color3,
 	earSkin: Color3,
-	earCore: Color3,
 }
 
 -- The default (no star) is the reference look; a star's colours shift the hues.
@@ -192,11 +190,10 @@ local function paletteFor(main: Color3, accent: Color3): Palette
 		skin = main:Lerp(SKIN, 0.8),
 		core = CORE_OUTER:Lerp(main, 0.1),
 		earSkin = main:Lerp(EAR_SKY, 0.8),
-		earCore = main:Lerp(EAR_CORE, 0.85),
 		turquoise = Color3.fromHSV(h, 0.50, 0.72),
 		-- Neon pushes gold toward lemon. Reserve the brighter gold for the small stars.
 		gold = Color3.fromHSV((ah - 0.025) % 1, 0.80, 0.73),
-		jewel = Color3.fromHSV((ah - 0.033) % 1, 0.78, 0.74),
+		jewel = Color3.fromHSV((ah - 0.018) % 1, 0.78, 0.69),
 		star = Color3.fromHSV((ah - 0.03) % 1, 0.63, 0.95),
 		ivory = IVORY:Lerp(accent, 0.15),
 		eyes = main:Lerp(Color3.fromRGB(128, 201, 168), 0.85),
@@ -208,7 +205,9 @@ end
 -- ============================================================================
 
 local templates: { [string]: MeshPart } = {}
-local OPTIONAL: { [string]: boolean } = { LumiOrbitFine = true, LumiEarLeft = true, LumiEarInlayLeft = true }
+local OPTIONAL: { [string]: boolean } = {
+	LumiBodyInlay2 = true, LumiOrbitFine = true, LumiEarLeft = true, LumiEarInlayLeft = true,
+}
 local state: "idle" | "loading" | "ready" | "failed" = "idle"
 local retryAt = 0
 local waiting: { (boolean) -> () } = {}
@@ -267,7 +266,10 @@ function LumiSpirit.load(callback: (boolean) -> ())
 					else
 						-- An optional piece that fails only falls back to the older one.
 						failed = failed or not OPTIONAL[key]
+						-- A new inlay that is not available yet uses the original without noise.
+					if key ~= "LumiBodyInlay2" then
 						warn("[ASTREIA.Lumi] mesh did not load", key, made)
+					end
 					end
 					pending -= 1
 				end)
@@ -378,23 +380,26 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 	local FEET_REST = CFrame.new(0, FEET_Z, 0)
 	local HALO_REST = CFrame.new(0, 0.3, 0)
 
-	local function piece(name: string, key: string, rest: CFrame, scale: Vector3?): Piece
+	local function piece(name: string, key: string, rest: CFrame, scale: Vector3?, turnMesh: CFrame?): Piece
 		local part = templates[key]:Clone()
 		local k = scale or Vector3.one
 		part.Name = name
 		part.Size = part.MeshSize * k
 		part.Parent = model
 		local centre = toMesh(CENTRE[key]) * k
+		local pose = rest * CFrame.new(centre) * (turnMesh or CFrame.identity)
 		table.insert(parts, part)
-		table.insert(cframes, rest * CFrame.new(centre))
-		local p: Piece = { part = part, index = #parts, rest = rest * CFrame.new(centre), size = part.Size, centre = centre }
+		table.insert(cframes, pose)
+		local p: Piece = { part = part, index = #parts, rest = pose, size = part.Size, centre = centre }
 		return p
 	end
 
-	-- Body and what lies on it (breathes with it).
-	local body = piece("Body", "LumiBody", at(Vector3.zero))
-	local bodyDepth = piece("BodyDepth", "LumiBody", at(Vector3.zero), Vector3.one * 0.95)
-	local inlay = piece("BodyInlay", "LumiBodyInlay", at(Vector3.zero), Vector3.one * LOOK.inlayScale)
+	-- The painted front and the new etchings face the camera after a mesh-local half turn.
+	-- Turn around each MeshPart's bbox centre, not the sculpt's origin, so the inlay seats on both sides.
+	local body = piece("Body", "LumiBody", at(Vector3.zero), nil, FACE)
+	local cleanInlay = templates.LumiBodyInlay2 ~= nil
+	local inlayKey = if cleanInlay then "LumiBodyInlay2" else "LumiBodyInlay"
+	local inlay = piece("BodyInlay", inlayKey, at(Vector3.zero), Vector3.one * LOOK.inlayScale, if cleanInlay then FACE else nil)
 	local jewels = piece("Jewels", "LumiJewels", at(Vector3.zero), Vector3.one * LOOK.jewelScale)
 	local cheeks = piece("Cheeks", "LumiCheeks", at(Vector3.zero), Vector3.one * 1.045)
 	local eyes = piece("Eyes", "LumiEyes", at(EYES_AT))
@@ -402,30 +407,29 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 	-- without moving outwards across the face. Both still squish with the original blink.
 	local eyeShade = piece("EyeShade", "LumiEyeShade", at(Vector3.zero), Vector3.new(1, 1, 1.10))
 	local eyeShine = piece("EyeShine", "LumiEyeShine", at(Vector3.zero), Vector3.new(1, 1, 1.085))
-	local heart = piece("Heart", "LumiHeart", at(HEART_AT))
-	local onBody = { body, bodyDepth, inlay, jewels, cheeks }
+	local heart = piece("Heart", "LumiHeart", at(HEART_AT), Vector3.one * 0.45)
+	local onBody = { body, inlay, jewels, cheeks }
 	local eyePieces = { eyes, eyeShade, eyeShine }
 	local eyeOrigin = at(EYES_AT).Position
 
 	-- Ears and arms swing around their base joints.
 	type Limb = { pieces: { Piece }, hinge: CFrame, side: number }
 	local ears: { Limb } = {}
+	local mirroredEars = templates.LumiEarLeft ~= nil and templates.LumiEarInlayLeft ~= nil
 	for i = 1, 2 do
 		local hinge = at(EAR_AT[i], EAR_TURN[i])
-		local left = i == 2 and templates.LumiEarLeft ~= nil and templates.LumiEarInlayLeft ~= nil
-		local ear = piece(if i == 1 then "EarRight" else "EarLeft", if left then "LumiEarLeft" else "LumiEar", hinge)
-		-- A faint glow under the painted shell; never the dominant colour of the ear.
-		local earCore = piece(
-			if i == 1 then "EarCoreRight" else "EarCoreLeft",
-			if left then "LumiEarLeft" else "LumiEar",
-			hinge,
-			Vector3.new(0.9, 0.92, 0.85)
-		)
+		local left = i == 2 and mirroredEars
+		local earKey = if left then "LumiEarLeft" else "LumiEar"
+		-- The half turn puts the painted gold on the front. Swap the mirrored shells so the bows
+		-- and their bbox centres still meet the original rim inlays and the cuff.
+		local shellKey = if i == 1 and mirroredEars then "LumiEarLeft" else "LumiEar"
+		local shellHinge = hinge * CFrame.new(toMesh(CENTRE[earKey] - CENTRE[shellKey]))
+		local ear = piece(if i == 1 then "EarRight" else "EarLeft", shellKey, shellHinge, nil, FACE)
 		local earInlay = piece(if i == 1 then "EarInlayRight" else "EarInlayLeft", if left then "LumiEarInlayLeft" else "LumiEarInlay", hinge)
-		table.insert(ears, { pieces = { ear, earInlay, earCore }, hinge = hinge, side = if i == 1 then 1 else -1 })
+		table.insert(ears, { pieces = { ear, earInlay }, hinge = hinge, side = if i == 1 then 1 else -1 })
 	end
 	-- The true left ear is mirrored: its outer rim is on its own -X (the turned right ear keeps +X).
-	local bow = if templates.LumiEarLeft ~= nil and templates.LumiEarInlayLeft ~= nil then -1 else 1
+	local bow = if mirroredEars then -1 else 1
 	local earRingFromEar = CFrame.new(toMesh(Vector3.new(EAR_RING_SPINE.X * bow, EAR_RING_SPINE.Y, EAR_RING_SPINE.Z)))
 	local earRing = piece("EarRing", "LumiEarRing", ears[2].hinge * earRingFromEar, EAR_RING_SCALE)
 	local arms: { Limb } = {}
@@ -471,34 +475,28 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 	end
 
 	-- Materials.
-	local function skin(p: Piece, map: string?, transparency: number)
+	local function skin(p: Piece, map: string, transparency: number)
 		p.part.Material = Enum.Material.SmoothPlastic
 		p.part.Transparency = transparency
-		local template = if map then paintTemplate(map) else nil
+		local template = paintTemplate(map)
 		if template then
 			template:Clone().Parent = p.part
-		else
-			p.part.Material = Enum.Material.Glass
 		end
 	end
-	skin(body, LumiMeshes.Paints.LumiBodyPaint, LOOK.bodyTransparency)
-	bodyDepth.part.Material = Enum.Material.SmoothPlastic
-	bodyDepth.part.Transparency = LOOK.bodyDepthTransparency
+	skin(body, LumiMeshes.Paints.LumiBodyColor, LOOK.bodyTransparency)
 	inlay.part.Transparency = LOOK.inlayTransparency
 	for _, ear in ears do
-		skin(ear.pieces[1], LumiMeshes.Paints.LumiEarPaint, LOOK.earTransparency)
-		ear.pieces[2].part.Transparency = 0.4
-		ear.pieces[3].part.Transparency = LOOK.earCoreTransparency
+		skin(ear.pieces[1], LumiMeshes.Paints.LumiEarColor, LOOK.earTransparency)
+		ear.pieces[2].part.Transparency = 0.52
 	end
 	for _, arm in arms do
-		-- The arms wear the body's skin (their UVs only scatter its specks).
+		-- The old emissive map gives them specks. Their UVs don't fit the painted body.
 		skin(arm.pieces[1], LumiMeshes.Paints.LumiBodyPaint, LOOK.armTransparency)
-		arm.pieces[2].part.Transparency = 0.57
+		arm.pieces[2].part.Transparency = 0.72
 	end
 	local glowing = { inlay, jewels, cheeks, eyeShine, heart, earRing }
 	for _, limb in ears do
 		table.insert(glowing, limb.pieces[2])
-		table.insert(glowing, limb.pieces[3])
 	end
 	for _, limb in arms do
 		table.insert(glowing, limb.pieces[2])
@@ -711,8 +709,7 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 	for _, e in emissions do
 		e.emitter.Rate = 0
 	end
-	-- Two small, ear-locked layers. The cloud sprite already contains the fine specks;
-	-- a single short sparkle breaks them up without making the tips white-hot.
+	-- One short, ear-locked sparkle over each painted dust cloud.
 	local earDusts: { ParticleEmitter } = {}
 	local function earDust(parent: BasePart, position: Vector3, texture: string, size: number, brightness: number, clear: number)
 		local mount = plain("Attachment", { Name = "EarDust", Position = position, Parent = parent })
@@ -742,7 +739,6 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 	for _, ear in ears do
 		local parent = ear.pieces[1].part
 		local side = if parent.MeshId == LumiMeshes.Meshes.LumiEarLeft then -1 else 1
-		earDust(parent, V(-0.015 * side, 0.42, 0.045), LumiMeshes.Specks.Cloud, 0.33, 1.15, 0.28)
 		earDust(parent, V(0.071 * side, 0.36, 0.115), LumiMeshes.Specks.Dust, 0.044, 1.65, 0.12)
 	end
 	local tier = 1
@@ -753,12 +749,13 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 			return if role == "gold" then pal.star elseif role == "turquoise" then pal.turquoise else pal.ivory
 		end
 		body.part.Color = pal.skin
-		bodyDepth.part.Color = BODY_DEPTH:Lerp(newMain, 0.08)
 		rim.OutlineColor = RIM:Lerp(newMain, 0.2)
+		-- Keep the baked hues for the default spirit. Equipped star colours only tint the paint lightly.
+		local paintTint = if newMain == DEFAULT_MAIN then WHITE else WHITE:Lerp(newMain, 0.2)
 		local bodyPaint = body.part:FindFirstChildOfClass("SurfaceAppearance")
 		if bodyPaint then
-			bodyPaint.Color = pal.skin
-			bodyPaint.EmissiveTint = pal.skin
+			bodyPaint.Color = if newMain == DEFAULT_MAIN then BODY_PAINT_TINT else BODY_PAINT_TINT:Lerp(newMain, 0.16)
+			bodyPaint.EmissiveTint = if newMain == DEFAULT_MAIN then BODY_EMISSIVE_TINT else BODY_EMISSIVE_TINT:Lerp(newMain, 0.12)
 			bodyPaint.EmissiveStrength = LOOK.bodyGlow
 		end
 		for _, ear in ears do
@@ -766,12 +763,11 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 			part.Color = pal.earSkin
 			local paint = part:FindFirstChildOfClass("SurfaceAppearance")
 			if paint then
-				paint.Color = pal.earSkin
-				paint.EmissiveTint = pal.earSkin
+				paint.Color = paintTint
+				paint.EmissiveTint = if newMain == DEFAULT_MAIN then EAR_EMISSIVE_TINT else EAR_EMISSIVE_TINT:Lerp(newMain, 0.12)
 				paint.EmissiveStrength = LOOK.earGlow
 			end
 			ear.pieces[2].part.Color = EAR_RIM
-			ear.pieces[3].part.Color = pal.earCore
 		end
 		for _, arm in arms do
 			local part = arm.pieces[1].part
@@ -781,14 +777,14 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 			if paint then
 				paint.Color = pal.skin
 				paint.EmissiveTint = pal.skin
-				paint.EmissiveStrength = LOOK.bodyGlow
+				paint.EmissiveStrength = LOOK.armGlow
 			end
 		end
 		inlay.part.Color = INLAY_IVORY:Lerp(newAccent, 0.06)
 		eyes.part.Color = pal.eyes
 		jewels.part.Color = pal.jewel
 		earRing.part.Color = pal.jewel
-		heart.part.Color = pal.star
+		heart.part.Color = pal.jewel:Lerp(pal.star, 0.28)
 		rings[1].piece.part.Color = pal.gold
 		rings[2].piece.part.Color = pal.turquoise
 		for _, s in stars do
@@ -971,7 +967,7 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 				end
 			end
 
-			-- Heart: pulses and slowly spins inside the belly.
+			-- Heart: pulses and slowly spins over the painted belly.
 			local beat = math.max(0, math.sin(safeT * 2.6)) ^ 4
 			local heartRest = heart.rest
 			cframes[heart.index] = cf * CFrame.new(heartRest.Position * k) * CFrame.Angles(0, safeT * 0.7, 0) * heartRest.Rotation
@@ -987,9 +983,9 @@ function LumiSpirit.create(main: Color3?, accent: Color3?, parent: Instance?): C
 				local hinge = CFrame.new(limb.hinge.Position * k) * limb.hinge.Rotation
 					* CFrame.Angles(nod, 0, -(sway + earDroop) * limb.side)
 				for _, p in limb.pieces do
-					cframes[p.index] = cf * hinge * CFrame.new(p.centre)
-				end
-				if limb.side < 0 then
+					cframes[p.index] = cf * hinge * limb.hinge:ToObjectSpace(p.rest)
+					end
+					if limb.side < 0 then
 					cframes[earRing.index] = cf * hinge * earRingFromEar * CFrame.new(earRing.centre)
 				end
 			end

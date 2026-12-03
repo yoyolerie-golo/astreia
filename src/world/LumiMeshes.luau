@@ -1,6 +1,6 @@
 --!strict
 -- MeshIds of the uploaded assets/models/lumi FBXs (assets/models/lumi/ids.json), drawn as MeshParts by LumiSpirit.
--- The two paints are also keys of AuraTextures (client) so scripts/aura-paints.luau makes their templates.
+-- Paints are also keys of AuraTextures (client) so scripts/aura-paints.luau makes their templates.
 return {
 	Meshes = {
 		LumiBody = "rbxassetid://138359805201957",
@@ -18,14 +18,16 @@ return {
 		LumiOrbit = "rbxassetid://70783025452427",
 		LumiStarFour = "rbxassetid://128025848410068",
 		LumiStarFive = "rbxassetid://96180282618775",
-		-- Optional (an empty id keeps the older piece): the fine orbit wire and true left ears.
+		-- Optional (an empty id keeps the older piece): clean inlay, fine orbit wire and true left ears.
+		LumiBodyInlay2 = "rbxassetid://78674592036425",
 		LumiOrbitFine = "rbxassetid://110935113061070",
 		LumiEarLeft = "rbxassetid://87696185504925",
 		LumiEarInlayLeft = "rbxassetid://83558896130441",
 	} :: { [string]: string },
 	Paints = {
 		LumiBodyPaint = "rbxassetid://79243316001195",
-		LumiEarPaint = "rbxassetid://84604588275125",
+		LumiBodyColor = "rbxassetid://83088731504199",
+		LumiEarColor = "rbxassetid://70590056370285",
 	},
 	-- Particle sprites already uploaded for the auras (AuraTextures.StarPoint, .Sparkle and .LibGalaxy).
 	Specks = {
