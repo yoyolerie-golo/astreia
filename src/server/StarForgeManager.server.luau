@@ -55,6 +55,9 @@ local cooldowns = ServerUtils.CreateCooldownTracker()
 
 local starsByRarity: { [Types.RarityId]: { Types.StarConfig } } = {}
 for _, starCfg in ipairs(Config.Stars) do
+	if starCfg.SecretCondition ~= nil then
+		continue
+	end
 	local bucket = starsByRarity[starCfg.Rarity]
 	if not bucket then
 		bucket = {}
@@ -111,14 +114,15 @@ local function rollForgeMutation(player: Player, profile: Types.PlayerProfile, r
 		profile.Equipment.EquippedNet,
 		profile.Equipment.EquippedLantern
 	)
-	local codexBonus = CodexRewards.GetPermanentBonuses(profile).MutationBonus
+	local codexBonus = CodexRewards.GetBonus(profile).MutationBonus
+	local constBonus = CodexRewards.GetConstellationBonus(profile)
 	local boostMut = 0.0
 	local dailyLogin = Services.GetOptional("DailyLoginManager") :: ServerTypes.DailyLoginManagerApi?
 	if dailyLogin then
 		boostMut = dailyLogin.GetActiveBoostMultipliers(player).MutationBonus
 	end
 
-	local totalBonus = equipStats.MutationBonus + codexBonus + boostMut + math.max(0, recipeBonus)
+	local totalBonus = equipStats.MutationBonus + codexBonus + constBonus.MutationBonus + boostMut + math.max(0, recipeBonus)
 
 	for i = #Config.Mutations, 1, -1 do
 		local mutCfg = Config.Mutations[i]
@@ -220,9 +224,12 @@ local function applySpeedWalkBonus(player: Player, speedMultiplier: number)
 	if not humanoid then
 		return
 	end
+	local baseWalkSpeed = 16 * (tonumber(player:GetAttribute("ConstellationWalkSpeedMultiplier")) or 1)
 	if speedMultiplier > 1.0 then
 		local walkFactor = math.min(1.25, 1.0 + (speedMultiplier - 1.0) * 0.45)
-		humanoid.WalkSpeed = math.floor(16 * walkFactor + 0.5)
+		humanoid.WalkSpeed = math.floor(baseWalkSpeed * walkFactor + 0.5)
+	else
+		humanoid.WalkSpeed = baseWalkSpeed
 	end
 end
 

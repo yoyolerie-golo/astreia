@@ -49,6 +49,18 @@ local ROLL_TIMEOUT = 15
 local LEFT_WIDTH = 520
 local DEFAULT_FEATURED_STAR_ID: Types.StarId = "AstreiaHeart"
 
+-- Secret Stars (Lieu & Météo) are never summonable in the Gacha Observatory.
+local function isGachaStar(star: Types.StarConfig): boolean
+	return star.SecretCondition == nil
+end
+
+local GACHA_STARS: { Types.StarConfig } = {}
+for _, star in Config.Stars do
+	if isGachaStar(star) then
+		table.insert(GACHA_STARS, star)
+	end
+end
+
 ClientState.Start()
 
 local panel = Panel.new({
@@ -202,11 +214,15 @@ end
 local function resolveFeaturedStar(starId: Types.StarId?): Types.StarConfig
 	if starId then
 		local found = Config.StarsById[starId]
-		if found then
+		if found and isGachaStar(found) then
 			return found
 		end
 	end
-	return Config.StarsById[DEFAULT_FEATURED_STAR_ID] or Config.Stars[#Config.Stars]
+	local defaultStar = Config.StarsById[DEFAULT_FEATURED_STAR_ID]
+	if defaultStar and isGachaStar(defaultStar) then
+		return defaultStar
+	end
+	return GACHA_STARS[#GACHA_STARS] or Config.Stars[#Config.Stars]
 end
 
 local function setAltarStar(starId: Types.StarId?, animatePop: boolean?)
@@ -506,8 +522,8 @@ end
 
 local function computeOddsSignature(profile: Types.PlayerProfile?): string
 	local parts: { string } = {}
-	for i = 1, #Config.Stars do
-		local star = Config.Stars[i]
+	for i = 1, #GACHA_STARS do
+		local star = GACHA_STARS[i]
 		local discovered = profile ~= nil and profile.UnlockedAuras[star.Id] ~= nil
 		parts[i] = if discovered then "1" else "0"
 	end
@@ -538,9 +554,9 @@ local function renderOdds(profile: Types.PlayerProfile?)
 		ZIndex = 5,
 		Parent = odds,
 	})
-	-- Rarest first: that is what people scroll for.
-	for i = #Config.Stars, 1, -1 do
-		local star = Config.Stars[i]
+	-- Rarest first (summonable Gacha stars only; Secret Stars excluded).
+	for i = #GACHA_STARS, 1, -1 do
+		local star = GACHA_STARS[i]
 		local rarity = Config.RaritiesById[star.Rarity]
 		local discovered = profile ~= nil and profile.UnlockedAuras[star.Id] ~= nil
 
@@ -551,7 +567,7 @@ local function renderOdds(profile: Types.PlayerProfile?)
 			BackgroundColor3 = D.SecondaryBg,
 			BackgroundTransparency = 0.45,
 			Size = UDim2.new(1, 0, 0, 44),
-			LayoutOrder = #Config.Stars - i + 1,
+			LayoutOrder = #GACHA_STARS - i + 1,
 			ZIndex = 5,
 			Parent = odds,
 		}, {
@@ -640,13 +656,13 @@ local function renderOdds(profile: Types.PlayerProfile?)
 	refreshOddsRowHighlights()
 end
 
--- Clicking the 3D altar cycles through the default star + discovered stars
+-- Clicking the 3D altar cycles through the default star + discovered summonable stars
 altarButton.Activated:Connect(function()
 	local profile = ClientState.GetProfile()
 	local cycleList: { Types.StarId } = { DEFAULT_FEATURED_STAR_ID }
 	if profile then
-		for i = #Config.Stars, 1, -1 do
-			local star = Config.Stars[i]
+		for i = #GACHA_STARS, 1, -1 do
+			local star = GACHA_STARS[i]
 			if star.Id ~= DEFAULT_FEATURED_STAR_ID and profile.UnlockedAuras[star.Id] ~= nil then
 				table.insert(cycleList, star.Id)
 			end

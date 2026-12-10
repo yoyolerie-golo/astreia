@@ -471,6 +471,7 @@ RequestCatchCompleteRemote.OnServerInvoke = function(
 		currentProfile.Equipment.EquippedLantern
 	)
 	local codexBonus = CodexRewards.GetBonus(currentProfile)
+	local constBonus = CodexRewards.GetConstellationBonus(currentProfile)
 
 	-- Inactivity timeout check before computing the new streak
 	local nowClock = os.clock()
@@ -509,6 +510,7 @@ RequestCatchCompleteRemote.OnServerInvoke = function(
 		weather,
 		equipStats.MutationBonus
 			+ codexBonus.MutationBonus
+			+ constBonus.MutationBonus
 			+ streakMutationBonus
 			+ streakLuckBonus
 			+ campfireMutationBonus
@@ -523,7 +525,14 @@ RequestCatchCompleteRemote.OnServerInvoke = function(
 	local baseCatchStardust = math.max(1, math.floor(stardustValue * CATCH_IMMEDIATE_STARDUST_RATIO + 0.5))
 	local baseStardustEarned = math.max(
 		1,
-		math.floor(baseCatchStardust * streakStardustMultiplier * launchStardustMultiplier * goldenHourMultiplier + 0.5)
+		math.floor(
+			baseCatchStardust
+				* streakStardustMultiplier
+				* launchStardustMultiplier
+				* goldenHourMultiplier
+				* constBonus.StardustMultiplier
+				+ 0.5
+		)
 	)
 	local stardustEarned = baseStardustEarned
 

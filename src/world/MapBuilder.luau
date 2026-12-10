@@ -101,6 +101,19 @@ local ISLAND_THEME = {
 local GROUND_THICKNESS = 6
 local SEED = 18072
 
+-- V7 Phase 4: Lore Fragments & Dormant Celestial Portal constants
+local DORMANT_PORTAL_POSITION = Vector3.new(-254, 140, -276)
+local TWILIGHT_STONE_DARK = Color3.fromRGB(22, 30, 54) -- #161E36
+local TWILIGHT_STONE_MID = Color3.fromRGB(29, 39, 69) -- #1D2745
+local GOLD_TRIM = Color3.fromRGB(230, 194, 122) -- #E6C27A
+local DORMANT_RUNE_COLOR = Color3.fromRGB(40, 58, 94) -- #283A5E
+
+local LORE_CRYSTAL_COLORS: { [string]: Color3 } = {
+	SanctuaryIsle = Color3.fromRGB(240, 206, 126), -- #F0CE7E Or champagne
+	WhisperingAtoll = Color3.fromRGB(116, 234, 239), -- #74EAEF Turquoise aurore
+	CelestialSpire = Color3.fromRGB(198, 155, 255), -- #C69BFF Lavande céleste
+}
+
 -- ============================================================================
 -- Part helpers
 -- ============================================================================
@@ -177,6 +190,26 @@ local function horizontalDir(from: Vector3, to: Vector3): Vector3
 	return if d.Magnitude > 0 then d.Unit else Vector3.new(0, 0, -1)
 end
 
+-- Downward raycast onto the island's walkable ground / Terrain so shrines and
+-- portals sit flush on the surface without floating or sinking.
+local function findIslandGroundY(islandModel: Model, worldX: number, worldZ: number, fallbackY: number): number
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	local filterList: { Instance } = { islandModel }
+	if Workspace.Terrain then
+		table.insert(filterList, Workspace.Terrain)
+	end
+	params.FilterDescendantsInstances = filterList
+	params.IgnoreWater = true
+
+	local origin = Vector3.new(worldX, fallbackY + 40, worldZ)
+	local result = Workspace:Raycast(origin, Vector3.new(0, -90, 0), params)
+	if result then
+		return result.Position.Y
+	end
+	return fallbackY
+end
+
 -- ============================================================================
 -- Reserved areas (kept flat and free of blocking decor)
 -- ============================================================================
@@ -210,6 +243,18 @@ local function reservedFor(island: any): { Reserved }
 		end
 	else
 		table.insert(list, { position = island.Center, radius = 30 }) -- comet zone
+	end
+	-- V7 Phase 4: reserve clearance around Lore Fragments on this island
+	if type(Config.LoreFragments) == "table" then
+		for _, frag in ipairs(Config.LoreFragments) do
+			if frag.IslandId == island.Id and typeof(frag.Position) == "Vector3" then
+				table.insert(list, { position = frag.Position, radius = 4.5 })
+			end
+		end
+	end
+	-- V7 Phase 4: reserve clearance for the Dormant Celestial Portal on CelestialSpire
+	if island.Id == "CelestialSpire" then
+		table.insert(list, { position = DORMANT_PORTAL_POSITION, radius = 12 })
 	end
 	return list
 end
@@ -993,6 +1038,12 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 
 	-- ---------------- Stylised telescope (north) ----------------
 	local base = Vector3.new(c.X, top + 1.4, c.Z - 12)
+	local twilightStone = Color3.fromRGB(22, 30, 54) -- #161E36
+	local champagneGold = Color3.fromRGB(230, 194, 122) -- #E6C27A
+	local lensTurquoise = Color3.fromRGB(130, 240, 255) -- #82F0FF
+	local pedestalHeight = 0.56
+	local pedestalTop = base + Vector3.new(0, pedestalHeight, 0)
+
 	-- Imported Blender hero mesh (assets/blender/export/AstreiaTelescope.fbx),
 	-- via AssetModels.TryCloneImported (AstreiaAssets / AstreiaMeshes / AstreiaWorld).
 	local importedScope: Model? = nil
@@ -1006,6 +1057,8 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 			end
 		end
 	end
+
+	local scopeModel: Model
 	if importedScope then
 		local clone = importedScope
 		clone.Name = "Telescope"
@@ -1024,9 +1077,9 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 		-- Model pivot = between the tripod feet; optional "YawDegrees" attribute
 		-- on the source model lets you turn it toward the north sky.
 		local yaw = clone:GetAttribute("YawDegrees")
-		clone:PivotTo(CFrame.new(base) * CFrame.Angles(0, math.rad(if type(yaw) == "number" then yaw else 0), 0))
+		clone:PivotTo(CFrame.new(pedestalTop) * CFrame.Angles(0, math.rad(if type(yaw) == "number" then yaw else 0), 0))
 		clone.Parent = obs
-		-- Lens glow (FBX has no lights)
+		-- Soft bioluminescent lens glow (FBX has no lights)
 		local lens: BasePart? = nil
 		for _, d in clone:GetDescendants() do
 			if d:IsA("BasePart") and string.find(d.Name, "^Lens") then
@@ -1035,18 +1088,34 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 			end
 		end
 		if lens then
-			light(lens, C.AuroraTeal, 12, 1.1)
+			lens.Material = Enum.Material.Neon
+			lens.Color = lensTurquoise
+			lens.Transparency = 0.28
+			light(lens, lensTurquoise, 10, 0.85)
+		else
+			local fallbackLens = decor("Part", {
+				Name = "LensGlow",
+				Shape = Enum.PartType.Cylinder,
+				Material = Enum.Material.Neon,
+				Color = lensTurquoise,
+				Transparency = 0.28,
+				Size = Vector3.new(0.24, 1.5, 1.5),
+				CFrame = CFrame.new(pedestalTop + Vector3.new(0, 9.65, -4.45)) * CFrame.Angles(math.rad(38), 0, 0) * CFrame.Angles(0, math.rad(90), 0),
+				Parent = clone,
+			})
+			light(fallbackLens, lensTurquoise, 10, 0.85)
 		end
+		scopeModel = clone
 	else
 		local scope = model("Telescope", obs)
 		scope:SetAttribute("AstreiaRole", "Telescope")
 		setPersistent(scope)
 		CollectionService:AddTag(scope, "AstreiaTelescope")
-		-- Tripod
+		-- Tripod resting on the twilight pedestal
 		for i = 0, 2 do
 			local a = i * math.pi * 2 / 3
-			local foot = base + Vector3.new(math.cos(a) * 3.2, 0, math.sin(a) * 3.2)
-			local head = base + Vector3.new(0, 6, 0)
+			local foot = pedestalTop + Vector3.new(math.cos(a) * 3.1, 0, math.sin(a) * 3.1)
+			local head = pedestalTop + Vector3.new(0, 6, 0)
 			local mid = (foot + head) / 2
 			decor("Part", {
 				Name = "Leg",
@@ -1057,14 +1126,23 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 				CanCollide = true,
 				Parent = scope,
 			})
+			decor("Part", {
+				Name = "LegFoot",
+				Shape = Enum.PartType.Cylinder,
+				Material = Enum.Material.Metal,
+				Color = champagneGold,
+				Size = Vector3.new(0.18, 0.72, 0.72),
+				CFrame = discCFrame(foot, pedestalTop.Y + 0.18, 0.18),
+				Parent = scope,
+			})
 		end
 		local mount = decor("Part", {
 			Name = "Mount",
 			Shape = Enum.PartType.Ball,
 			Material = Enum.Material.Metal,
-			Color = C.Brass,
+			Color = champagneGold,
 			Size = Vector3.one * 1.4,
-			CFrame = CFrame.new(base + Vector3.new(0, 6.2, 0)),
+			CFrame = CFrame.new(pedestalTop + Vector3.new(0, 6.2, 0)),
 			Parent = scope,
 		})
 		-- Tube pointing up toward the north sky (local +X = objective end)
@@ -1074,7 +1152,7 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 			Name = "Tube",
 			Shape = Enum.PartType.Cylinder,
 			Material = Enum.Material.Metal,
-			Color = C.Brass,
+			Color = champagneGold,
 			Size = Vector3.new(tubeLength, 2, 2),
 			CFrame = tubeCF * CFrame.new(tubeLength * 0.25, 0, 0),
 			Parent = scope,
@@ -1083,16 +1161,25 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 			Name = "TubeBand",
 			Shape = Enum.PartType.Cylinder,
 			Material = Enum.Material.Metal,
-			Color = Color3.fromRGB(90, 70, 120),
-			Size = Vector3.new(0.6, 2.3, 2.3),
-			CFrame = tubeCF * CFrame.new(tubeLength * 0.6, 0, 0),
+			Color = twilightStone,
+			Size = Vector3.new(0.7, 2.28, 2.28),
+			CFrame = tubeCF * CFrame.new(tubeLength * 0.58, 0, 0),
+			Parent = scope,
+		})
+		decor("Part", {
+			Name = "TubeTrimFront",
+			Shape = Enum.PartType.Cylinder,
+			Material = Enum.Material.Metal,
+			Color = champagneGold,
+			Size = Vector3.new(0.24, 2.34, 2.34),
+			CFrame = tubeCF * CFrame.new(tubeLength * 0.72, 0, 0),
 			Parent = scope,
 		})
 		decor("Part", {
 			Name = "Eyepiece",
 			Shape = Enum.PartType.Cylinder,
 			Material = Enum.Material.Metal,
-			Color = C.Brass,
+			Color = champagneGold,
 			Size = Vector3.new(2, 0.9, 0.9),
 			CFrame = tubeCF * CFrame.new(-tubeLength * 0.3, 0, 0),
 			Parent = scope,
@@ -1101,14 +1188,103 @@ local function buildObservatory(island: any, parent: Model, rng: Random)
 			Name = "Lens",
 			Shape = Enum.PartType.Cylinder,
 			Material = Enum.Material.Neon,
-			Color = C.AuroraTeal,
-			Transparency = 0.24,
+			Color = lensTurquoise,
+			Transparency = 0.28,
 			Size = Vector3.new(0.3, 2.1, 2.1),
 			CFrame = tubeCF * CFrame.new(tubeLength * 0.75 + 0.1, 0, 0),
 			Parent = scope,
 		})
-		light(lens, C.AuroraTeal, 12, 1.2)
+		light(lens, lensTurquoise, 10, 0.85)
+		scopeModel = scope
 	end
+
+	-- Twilight stone pedestal + double champagne-gold trim + discreet turquoise runic ring (both branches)
+	decor("Part", {
+		Name = "PedestalBase",
+		Shape = Enum.PartType.Cylinder,
+		Material = Enum.Material.Slate,
+		Color = twilightStone,
+		Size = Vector3.new(0.32, 8.2, 8.2),
+		CFrame = discCFrame(base, base.Y + 0.32, 0.32),
+		Parent = scopeModel,
+	})
+	decor("Part", {
+		Name = "PedestalTop",
+		Shape = Enum.PartType.Cylinder,
+		Material = Enum.Material.Slate,
+		Color = twilightStone,
+		Size = Vector3.new(0.24, 7.4, 7.4),
+		CFrame = discCFrame(base, base.Y + pedestalHeight, 0.24),
+		Parent = scopeModel,
+	})
+	decor("Part", {
+		Name = "PedestalTrimLower",
+		Shape = Enum.PartType.Cylinder,
+		Material = Enum.Material.Metal,
+		Color = champagneGold,
+		Size = Vector3.new(0.06, 8.32, 8.32),
+		CFrame = discCFrame(base, base.Y + 0.30, 0.06),
+		Parent = scopeModel,
+	})
+	decor("Part", {
+		Name = "PedestalTrimUpper",
+		Shape = Enum.PartType.Cylinder,
+		Material = Enum.Material.Metal,
+		Color = champagneGold,
+		Size = Vector3.new(0.06, 7.52, 7.52),
+		CFrame = discCFrame(base, base.Y + 0.54, 0.06),
+		Parent = scopeModel,
+	})
+	local runeCount = 16
+	local runeRadius = 4.45
+	local runeArc = runeRadius * 2 * math.pi / runeCount * 0.52
+	for i = 1, runeCount do
+		local a = (i / runeCount) * math.pi * 2
+		decor("Part", {
+			Name = "PedestalRune",
+			Material = Enum.Material.Neon,
+			Color = lensTurquoise,
+			Transparency = 0.45,
+			Size = Vector3.new(0.26, 0.06, runeArc),
+			CFrame = CFrame.new(base + Vector3.new(math.cos(a) * runeRadius, 0.04, math.sin(a) * runeRadius))
+				* CFrame.Angles(0, -a, 0),
+			Parent = scopeModel,
+		})
+	end
+
+	-- Guaranteed interaction ProximityPrompt (both imported and procedural branches)
+	local promptAnchor = decor("Part", {
+		Name = "PromptAnchor",
+		Transparency = 1,
+		Size = Vector3.new(2, 2, 2),
+		CFrame = CFrame.new(c.X, top + 1.4 + 3.4, c.Z - 12),
+		CanCollide = false,
+		Parent = scopeModel,
+	})
+	local telescopePrompt: ProximityPrompt = make("ProximityPrompt", {
+		Name = "ObservatoryTelescopePrompt",
+		ActionText = "Observer le ciel",
+		ObjectText = "Télescope de l'Observatoire",
+		KeyboardKeyCode = Enum.KeyCode.E,
+		GamepadKeyCode = Enum.KeyCode.ButtonX,
+		HoldDuration = 0,
+		MaxActivationDistance = 12,
+		RequiresLineOfSight = false,
+		Parent = promptAnchor,
+	})
+	CollectionService:AddTag(telescopePrompt, "AstreiaTelescopePrompt")
+
+	-- Observatory sky camera anchor (read directly by ObservatorySky.client.luau)
+	local cameraAnchorPos = Vector3.new(c.X, top + 14, c.Z - 15)
+	local cameraAnchorTarget = Vector3.new(c.X, top + 60, c.Z - 140)
+	decor("Part", {
+		Name = "CameraAnchor",
+		Transparency = 1,
+		Size = Vector3.new(1, 1, 1),
+		CFrame = CFrame.lookAt(cameraAnchorPos, cameraAnchorTarget),
+		CanCollide = false,
+		Parent = scopeModel,
+	})
 
 	-- ---------------- Lantern posts around the plaza ----------------
 	for i = 0, 7 do
@@ -1490,6 +1666,530 @@ local function buildSky(rng: Random)
 end
 
 -- ============================================================================
+-- Lore Fragments (10 crystals) & Dormant Celestial Portal (V7 Phase 4)
+-- ============================================================================
+
+local function buildLoreFragments(island: any, islandModel: Model)
+	if type(Config.LoreFragments) ~= "table" then
+		return
+	end
+
+	local loreFolder: Folder? = nil
+	local crystalColor = LORE_CRYSTAL_COLORS[island.Id] or LORE_CRYSTAL_COLORS.SanctuaryIsle
+
+	for _, frag in ipairs(Config.LoreFragments) do
+		if frag.IslandId == island.Id and typeof(frag.Position) == "Vector3" then
+			if not loreFolder then
+				loreFolder = folder("LoreFragments", islandModel)
+			end
+			local targetFolder = loreFolder :: Folder
+
+			local fragId = tostring(frag.Id)
+			local fragIndex = if type(frag.Index) == "number" then frag.Index else 0
+			local groundY = findIslandGroundY(islandModel, frag.Position.X, frag.Position.Z, island.Center.Y)
+			local basePos = Vector3.new(frag.Position.X, groundY, frag.Position.Z)
+
+			local crystalModel = model("LoreCrystal_" .. fragId, targetFolder)
+			setPersistent(crystalModel)
+			crystalModel:SetAttribute("FragmentId", fragId)
+			crystalModel:SetAttribute("FragmentIndex", fragIndex)
+			crystalModel:SetAttribute("IslandId", island.Id)
+			CollectionService:AddTag(crystalModel, "AstreiaLoreFragment")
+
+			-- Octagonal twilight stone plinth anchored into the ground (-1.2 stud skirt)
+			local plinthHeight = 1.85 -- from groundY - 1.20 to groundY + 0.65
+			local plinthCenterY = groundY - 1.2 + plinthHeight * 0.5
+			for rot = 0, 1 do
+				local yaw = rot * math.rad(45)
+				decor("Part", {
+					Name = "PlinthBase",
+					Material = Enum.Material.Slate,
+					Color = TWILIGHT_STONE_DARK,
+					Size = Vector3.new(2.05, plinthHeight, 2.05),
+					CFrame = CFrame.new(basePos.X, plinthCenterY, basePos.Z) * CFrame.Angles(0, yaw, 0),
+					CanCollide = true,
+					Parent = crystalModel,
+				})
+				decor("Part", {
+					Name = "PlinthCap",
+					Material = Enum.Material.Slate,
+					Color = TWILIGHT_STONE_MID,
+					Size = Vector3.new(1.56, 0.28, 1.56),
+					CFrame = CFrame.new(basePos.X, groundY + 0.79, basePos.Z) * CFrame.Angles(0, yaw, 0),
+					CanCollide = true,
+					Parent = crystalModel,
+				})
+				-- Metallic champagne-gold trim bands
+				decor("Part", {
+					Name = "PlinthGoldBand",
+					Material = Enum.Material.Metal,
+					Color = GOLD_TRIM,
+					Size = Vector3.new(2.14, 0.08, 2.14),
+					CFrame = CFrame.new(basePos.X, groundY + 0.61, basePos.Z) * CFrame.Angles(0, yaw, 0),
+					Parent = crystalModel,
+				})
+				decor("Part", {
+					Name = "PlinthGoldCollar",
+					Material = Enum.Material.Metal,
+					Color = GOLD_TRIM,
+					Size = Vector3.new(1.64, 0.07, 1.64),
+					CFrame = CFrame.new(basePos.X, groundY + 0.94, basePos.Z) * CFrame.Angles(0, yaw, 0),
+					Parent = crystalModel,
+				})
+			end
+
+			-- Floating faceted crystal group centered at groundY + 2.3
+			local crystalPos = Vector3.new(basePos.X, groundY + 2.3, basePos.Z)
+			local crystalGroup = model("CrystalGroup", crystalModel)
+
+			local crystalCore: BasePart = decor("Part", {
+				Name = "Crystal",
+				Shape = Enum.PartType.Ball,
+				Material = Enum.Material.Neon,
+				Color = crystalColor,
+				Transparency = 0.25,
+				Size = Vector3.one * 0.42,
+				CFrame = CFrame.new(crystalPos),
+				Parent = crystalGroup,
+			})
+			crystalCore:SetAttribute("AstreiaLoreCrystalPart", true)
+			crystalCore:SetAttribute("BaseTransparency", 0.25)
+			crystalGroup.PrimaryPart = crystalCore
+
+			-- Octahedral faceted diamond built from mirrored CornerWedgeParts
+			local facetW = 0.44
+			local facetTopH = 0.96
+			local facetBotH = 0.78
+			for i = 0, 3 do
+				local yaw = i * math.pi * 0.5
+				local topFacet: BasePart = decor("CornerWedgePart", {
+					Name = "CrystalFacetTop",
+					Material = Enum.Material.Neon,
+					Color = crystalColor,
+					Transparency = 0.15,
+					Size = Vector3.new(facetW, facetTopH, facetW),
+					CFrame = CFrame.new(crystalPos + Vector3.new(0, facetTopH * 0.5, 0))
+						* CFrame.Angles(0, yaw, 0)
+						* CFrame.new(-facetW * 0.5, 0, facetW * 0.5),
+					Parent = crystalGroup,
+				})
+				topFacet:SetAttribute("AstreiaLoreCrystalPart", true)
+				topFacet:SetAttribute("BaseTransparency", 0.15)
+
+				local botFacet: BasePart = decor("CornerWedgePart", {
+					Name = "CrystalFacetBottom",
+					Material = Enum.Material.Neon,
+					Color = crystalColor,
+					Transparency = 0.15,
+					Size = Vector3.new(facetW, facetBotH, facetW),
+					CFrame = CFrame.new(crystalPos - Vector3.new(0, facetBotH * 0.5, 0))
+						* CFrame.Angles(math.rad(180), yaw, 0)
+						* CFrame.new(-facetW * 0.5, 0, facetW * 0.5),
+					Parent = crystalGroup,
+				})
+				botFacet:SetAttribute("AstreiaLoreCrystalPart", true)
+				botFacet:SetAttribute("BaseTransparency", 0.15)
+			end
+
+			-- Soft bioluminescent PointLight (calm bloom <= 0.9)
+			make("PointLight", {
+				Name = "CrystalLight",
+				Color = crystalColor,
+				Brightness = 0.7,
+				Range = 9,
+				Shadows = false,
+				Parent = crystalCore,
+			})
+
+			-- Fine tilted metallic gold ring orbiting the crystal
+			local crystalRing = model("CrystalRing", crystalModel)
+			local ringPivot: BasePart = decor("Part", {
+				Name = "RingPivot",
+				Transparency = 1,
+				Size = Vector3.one * 0.2,
+				CFrame = CFrame.new(crystalPos),
+				Parent = crystalRing,
+			})
+			crystalRing.PrimaryPart = ringPivot
+
+			local ringTilt = CFrame.new(crystalPos) * CFrame.Angles(math.rad(24), 0, math.rad(16))
+			local ringRadius = 1.02
+			local ringSegs = 12
+			local ringSegLen = (2 * math.pi * ringRadius / ringSegs) * 1.08
+			for s = 1, ringSegs do
+				local a = (s / ringSegs) * math.pi * 2
+				local segCF = ringTilt
+					* CFrame.new(math.cos(a) * ringRadius, 0, math.sin(a) * ringRadius)
+					* CFrame.Angles(0, -a, 0)
+				decor("Part", {
+					Name = "RingSegment",
+					Material = Enum.Material.Metal,
+					Color = GOLD_TRIM,
+					Size = Vector3.new(0.06, 0.06, ringSegLen),
+					CFrame = segCF,
+					Parent = crystalRing,
+				})
+			end
+
+			-- Interaction anchor & ProximityPrompt
+			local promptAnchor: BasePart = decor("Part", {
+				Name = "PromptAnchor",
+				Transparency = 1,
+				Size = Vector3.new(1.5, 1.5, 1.5),
+				CFrame = CFrame.new(basePos.X, groundY + 1.6, basePos.Z),
+				Parent = crystalModel,
+			})
+			crystalModel.PrimaryPart = promptAnchor
+
+			make("ProximityPrompt", {
+				Name = "CollectLorePrompt",
+				ActionText = "Recueillir le fragment",
+				ObjectText = "Fragment d'Histoire",
+				KeyboardKeyCode = Enum.KeyCode.E,
+				GamepadKeyCode = Enum.KeyCode.ButtonX,
+				HoldDuration = 0,
+				MaxActivationDistance = 11,
+				RequiresLineOfSight = false,
+				Parent = promptAnchor,
+			})
+		end
+	end
+end
+
+local function buildDormantPortal(island: any, islandModel: Model)
+	if island.Id ~= "CelestialSpire" then
+		return
+	end
+
+	local groundY = findIslandGroundY(islandModel, DORMANT_PORTAL_POSITION.X, DORMANT_PORTAL_POSITION.Z, island.Center.Y)
+	local basePos = Vector3.new(DORMANT_PORTAL_POSITION.X, groundY, DORMANT_PORTAL_POSITION.Z)
+	-- Face the center of CelestialSpire (-210, 140, -240) so local -Z points toward the player
+	local lookTarget = Vector3.new(island.Center.X, groundY, island.Center.Z)
+	local portalCF = CFrame.lookAt(basePos, lookTarget)
+
+	local portalModel = model("DormantCelestialPortal", islandModel)
+	setPersistent(portalModel)
+	portalModel:SetAttribute("AstreiaRole", "DormantPortal")
+	CollectionService:AddTag(portalModel, "AstreiaDormantPortal")
+
+	local function makeDormantRune(name: string, size: Vector3, cf: CFrame)
+		local rune: BasePart = decor("Part", {
+			Name = name,
+			Material = Enum.Material.Neon,
+			Color = DORMANT_RUNE_COLOR,
+			Transparency = 0.55,
+			Size = size,
+			CFrame = cf,
+			Parent = portalModel,
+		})
+		rune:SetAttribute("AstreiaDormantRune", true)
+		return rune
+	end
+
+	-- Stepped circular twilight stone dais (radius 7.5 studs) + -3 stud foundation skirt
+	local daisSkirtHeight = 3.6 -- groundY - 3.0 to groundY + 0.6
+	decor("Part", {
+		Name = "DaisBase",
+		Shape = Enum.PartType.Cylinder,
+		Material = Enum.Material.Slate,
+		Color = TWILIGHT_STONE_DARK,
+		Size = Vector3.new(daisSkirtHeight, 15.0, 15.0),
+		CFrame = discCFrame(basePos, groundY + 0.6, daisSkirtHeight),
+		CanCollide = true,
+		Parent = portalModel,
+	})
+	decor("Part", {
+		Name = "DaisBaseGoldTrim",
+		Shape = Enum.PartType.Cylinder,
+		Material = Enum.Material.Metal,
+		Color = GOLD_TRIM,
+		Size = Vector3.new(0.12, 15.22, 15.22),
+		CFrame = discCFrame(basePos, groundY + 0.56, 0.12),
+		Parent = portalModel,
+	})
+	decor("Part", {
+		Name = "DaisUpper",
+		Shape = Enum.PartType.Cylinder,
+		Material = Enum.Material.Slate,
+		Color = TWILIGHT_STONE_MID,
+		Size = Vector3.new(0.55, 12.2, 12.2),
+		CFrame = discCFrame(basePos, groundY + 1.15, 0.55),
+		CanCollide = true,
+		Parent = portalModel,
+	})
+	decor("Part", {
+		Name = "DaisUpperGoldTrim",
+		Shape = Enum.PartType.Cylinder,
+		Material = Enum.Material.Metal,
+		Color = GOLD_TRIM,
+		Size = Vector3.new(0.10, 12.42, 12.42),
+		CFrame = discCFrame(basePos, groundY + 1.12, 0.10),
+		Parent = portalModel,
+	})
+
+	-- Dormant inlaid rune circle on the upper dais
+	local floorRuneCount = 12
+	local floorRuneRadius = 4.2
+	local floorRuneArc = (2 * math.pi * floorRuneRadius / floorRuneCount) * 0.52
+	for i = 1, floorRuneCount do
+		local a = (i / floorRuneCount) * math.pi * 2
+		local rCF = portalCF
+			* CFrame.new(math.cos(a) * floorRuneRadius, 1.18, math.sin(a) * floorRuneRadius)
+			* CFrame.Angles(0, -a, 0)
+		makeDormantRune("DaisRune", Vector3.new(0.24, 0.06, floorRuneArc), rCF)
+	end
+
+	-- Two monumental sculpted pillars (13 studs tall above dais, local X = +-4.6)
+	local pillarX = 4.6
+	for side = -1, 1, 2 do
+		local x = side * pillarX
+		-- Stepped plinth at pillar base
+		decor("Part", {
+			Name = "PillarPlinth",
+			Material = Enum.Material.Slate,
+			Color = TWILIGHT_STONE_MID,
+			Size = Vector3.new(2.9, 1.1, 3.1),
+			CFrame = portalCF * CFrame.new(x, 1.70, 0),
+			CanCollide = true,
+			Parent = portalModel,
+		})
+		decor("Part", {
+			Name = "PillarPlinthTrim",
+			Material = Enum.Material.Metal,
+			Color = GOLD_TRIM,
+			Size = Vector3.new(3.04, 0.14, 3.24),
+			CFrame = portalCF * CFrame.new(x, 2.25, 0),
+			Parent = portalModel,
+		})
+		-- Main pillar shaft + recessed sculptural rib
+		decor("Part", {
+			Name = "PillarShaft",
+			Material = Enum.Material.Slate,
+			Color = TWILIGHT_STONE_DARK,
+			Size = Vector3.new(2.1, 11.4, 2.3),
+			CFrame = portalCF * CFrame.new(x, 7.95, 0),
+			CanCollide = true,
+			Parent = portalModel,
+		})
+		decor("Part", {
+			Name = "PillarRib",
+			Material = Enum.Material.Slate,
+			Color = TWILIGHT_STONE_MID,
+			Size = Vector3.new(1.5, 11.1, 2.52),
+			CFrame = portalCF * CFrame.new(x, 7.95, 0),
+			Parent = portalModel,
+		})
+		-- Horizontal champagne-gold molding bands
+		for _, bandY in ipairs({ 5.2, 9.4, 13.45 }) do
+			decor("Part", {
+				Name = "PillarGoldBand",
+				Material = Enum.Material.Metal,
+				Color = GOLD_TRIM,
+				Size = Vector3.new(2.26, 0.16, 2.46),
+				CFrame = portalCF * CFrame.new(x, bandY, 0),
+				Parent = portalModel,
+			})
+		end
+		-- Carved pillar capital
+		decor("Part", {
+			Name = "PillarCapital",
+			Material = Enum.Material.Slate,
+			Color = TWILIGHT_STONE_MID,
+			Size = Vector3.new(2.75, 0.75, 2.95),
+			CFrame = portalCF * CFrame.new(x, 14.025, 0),
+			Parent = portalModel,
+		})
+		decor("Part", {
+			Name = "PillarCapitalTrim",
+			Material = Enum.Material.Metal,
+			Color = GOLD_TRIM,
+			Size = Vector3.new(2.92, 0.14, 3.12),
+			CFrame = portalCF * CFrame.new(x, 14.38, 0),
+			Parent = portalModel,
+		})
+		-- Outer ornamental stone finial
+		decor("Part", {
+			Name = "PillarFinial",
+			Material = Enum.Material.Slate,
+			Color = TWILIGHT_STONE_DARK,
+			Size = Vector3.new(0.75, 1.35, 0.75),
+			CFrame = portalCF * CFrame.new(side * 5.35, 15.05, 0) * CFrame.Angles(0, math.rad(45), 0),
+			Parent = portalModel,
+		})
+		decor("Part", {
+			Name = "PillarFinialTip",
+			Material = Enum.Material.Metal,
+			Color = GOLD_TRIM,
+			Size = Vector3.new(0.45, 0.45, 0.45),
+			CFrame = portalCF * CFrame.new(side * 5.35, 15.9, 0) * CFrame.Angles(math.rad(45), math.rad(45), 0),
+			Parent = portalModel,
+		})
+
+		-- Engraved dormant geometric runes along the front face (local -Z) and inner face
+		local frontRuneYs = { 3.3, 4.2, 6.4, 7.35, 8.3, 10.6, 11.55, 12.5 }
+		for idx, ry in ipairs(frontRuneYs) do
+			if idx % 2 == 1 then
+				makeDormantRune(
+					"PillarRuneBar",
+					Vector3.new(0.22, 0.66, 0.08),
+					portalCF * CFrame.new(x, ry, -1.28)
+				)
+			else
+				makeDormantRune(
+					"PillarRuneDiamond",
+					Vector3.new(0.42, 0.42, 0.08),
+					portalCF * CFrame.new(x, ry, -1.28) * CFrame.Angles(0, 0, math.rad(45))
+				)
+			end
+		end
+		for _, ry in ipairs({ 4.1, 7.35, 11.4 }) do
+			makeDormantRune(
+				"PillarInnerRune",
+				Vector3.new(0.08, 1.45, 0.28),
+				portalCF * CFrame.new(x - side * 1.07, ry, 0)
+			)
+		end
+	end
+
+	-- Curved stone & gold arch spanning between the pillars, cresting around ~16.5 studs
+	local archCenterY = 13.5
+	local archRx = pillarX
+	local archRy = 3.0
+	local archSegments = 11
+	for i = 1, archSegments do
+		local theta = ((i - 0.5) / archSegments) * math.pi
+		local lx = -math.cos(theta) * archRx
+		local ly = archCenterY + math.sin(theta) * archRy
+		local dx = math.sin(theta) * archRx
+		local dy = math.cos(theta) * archRy
+		local angZ = math.atan2(dy, dx)
+
+		decor("Part", {
+			Name = "ArchVoussoir",
+			Material = Enum.Material.Slate,
+			Color = if i % 2 == 0 then TWILIGHT_STONE_MID else TWILIGHT_STONE_DARK,
+			Size = Vector3.new(1.58, 1.32, 2.18),
+			CFrame = portalCF * CFrame.new(lx, ly, 0) * CFrame.Angles(0, 0, angZ),
+			Parent = portalModel,
+		})
+
+		-- Outer and inner gilded arch moldings
+		local outerX = -math.cos(theta) * (archRx + 0.68)
+		local outerY = archCenterY + math.sin(theta) * (archRy + 0.68)
+		decor("Part", {
+			Name = "ArchOuterTrim",
+			Material = Enum.Material.Metal,
+			Color = GOLD_TRIM,
+			Size = Vector3.new(1.72, 0.16, 2.34),
+			CFrame = portalCF * CFrame.new(outerX, outerY, 0) * CFrame.Angles(0, 0, angZ),
+			Parent = portalModel,
+		})
+
+		local innerX = -math.cos(theta) * (archRx - 0.68)
+		local innerY = archCenterY + math.sin(theta) * (archRy - 0.68)
+		decor("Part", {
+			Name = "ArchInnerTrim",
+			Material = Enum.Material.Metal,
+			Color = GOLD_TRIM,
+			Size = Vector3.new(1.24, 0.14, 2.28),
+			CFrame = portalCF * CFrame.new(innerX, innerY, 0) * CFrame.Angles(0, 0, angZ),
+			Parent = portalModel,
+		})
+	end
+
+	-- Central keystone crest at the apex (~16.5 studs)
+	local keystone = decor("Part", {
+		Name = "ArchKeystone",
+		Material = Enum.Material.Slate,
+		Color = TWILIGHT_STONE_MID,
+		Size = Vector3.new(1.72, 2.15, 2.54),
+		CFrame = portalCF * CFrame.new(0, 16.55, 0),
+		Parent = portalModel,
+	})
+	decor("Part", {
+		Name = "KeystoneGoldFrame",
+		Material = Enum.Material.Metal,
+		Color = GOLD_TRIM,
+		Size = Vector3.new(0.92, 0.92, 2.62),
+		CFrame = portalCF * CFrame.new(0, 17.92, 0) * CFrame.Angles(0, 0, math.rad(45)),
+		Parent = portalModel,
+	})
+	makeDormantRune(
+		"KeystoneRuneFront",
+		Vector3.new(0.68, 0.68, 0.10),
+		portalCF * CFrame.new(0, 16.55, -1.30) * CFrame.Angles(0, 0, math.rad(45))
+	)
+	makeDormantRune(
+		"KeystoneRuneBack",
+		Vector3.new(0.68, 0.68, 0.10),
+		portalCF * CFrame.new(0, 16.55, 1.30) * CFrame.Angles(0, 0, math.rad(45))
+	)
+	-- Very subtle cool twilight glow on the keystone (calm bloom <= 0.9)
+	make("PointLight", {
+		Name = "DormantKeystoneLight",
+		Color = Color3.fromRGB(76, 116, 158),
+		Brightness = 0.45,
+		Range = 14,
+		Shadows = false,
+		Parent = keystone,
+	})
+
+	-- Completely empty/dormant central veil with just 2-3 discreet drifting embers
+	local emberVolume = decor("Part", {
+		Name = "DormantEmbers",
+		Transparency = 1,
+		Size = Vector3.new(5.4, 7.6, 1.0),
+		CFrame = portalCF * CFrame.new(0, 7.6, 0),
+		Parent = portalModel,
+	})
+	make("ParticleEmitter", {
+		Name = "Embers",
+		Color = ColorSequence.new(Color3.fromRGB(98, 152, 186), Color3.fromRGB(214, 184, 130)),
+		LightEmission = 0.55,
+		LightInfluence = 0.2,
+		Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.10),
+			NumberSequenceKeypoint.new(0.6, 0.14),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.25, 0.42),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Lifetime = NumberRange.new(3.5, 5.5),
+		Rate = 1.2,
+		Speed = NumberRange.new(0.15, 0.4),
+		SpreadAngle = Vector2.new(35, 35),
+		Acceleration = Vector3.new(0, 0.18, 0),
+		Drag = 0.5,
+		Parent = emberVolume,
+	})
+
+	-- Frontal interaction anchor at groundY + 3.2 with ExaminePortalPrompt
+	local promptAnchor: BasePart = decor("Part", {
+		Name = "PromptAnchor",
+		Transparency = 1,
+		Size = Vector3.new(2, 2, 2),
+		CFrame = portalCF * CFrame.new(0, 3.2, -2.6),
+		Parent = portalModel,
+	})
+	portalModel.PrimaryPart = promptAnchor
+
+	make("ProximityPrompt", {
+		Name = "ExaminePortalPrompt",
+		ActionText = "Examiner l'Arche",
+		ObjectText = "Arche Céleste Éteinte",
+		KeyboardKeyCode = Enum.KeyCode.E,
+		GamepadKeyCode = Enum.KeyCode.ButtonX,
+		HoldDuration = 0,
+		MaxActivationDistance = 14,
+		RequiresLineOfSight = false,
+		Parent = promptAnchor,
+	})
+end
+
+-- ============================================================================
 -- Public API
 -- ============================================================================
 
@@ -1544,8 +2244,10 @@ function MapBuilder.Build()
 			buildAtollFeatures(island, theme, islandModel, rng)
 		elseif island.Id == "CelestialSpire" then
 			buildSpireFeatures(island, theme, islandModel, rng)
+			buildDormantPortal(island, islandModel)
 		end
 		scatterFlora(island, theme, islandModel, rng)
+		buildLoreFragments(island, islandModel)
 
 		local ground = islandModel:FindFirstChild("Ground") :: BasePart?
 		if ground then

@@ -890,6 +890,289 @@ local STAR_BUILDERS: { [string]: StarBuilder } = {
 		emitter(core, { Texture = TEX_SPARKLE, Color = ColorSequence.new(star.AuraColor, star.SecondaryColor), Rate = 14, Speed = NumberRange.new(1.0, 2.2), Size = NumberSequence.new(0.22, 0) })
 		light(core, star.AuraColor, 20, 2.0)
 	end,
+
+	-- Secret (Rare): twilight faceted lantern crystal cradled by a tilted golden crescent, 2 filigree rings & 3 satellite fireflies
+	SanctuaryVeil = function(model, core, star)
+		local moonBlue = star.AuraColor or Color3.fromRGB(132, 182, 255)
+		local deepMoon = moonBlue:Lerp(Color3.fromRGB(64, 96, 184), 0.42)
+		local paleGold = (star.SecondaryColor or Color3.fromRGB(255, 224, 148)):Lerp(SPIRIT_GOLD_BRIGHT, 0.35)
+		local warmGold = Color3.fromRGB(255, 212, 114)
+		local lanternFrame = SPIRIT_GOLD
+
+		-- Central faceted twilight crystal-lantern (zero spherical bubble)
+		gem(model, O, 0.9, 1.84, paleGold, moonBlue)
+		gem(model, CFrame.Angles(0, math.rad(45), 0), 0.64, 1.42, moonBlue, deepMoon)
+		gem(model, O, 1.08, 2.02, paleGold, moonBlue, Enum.Material.Glass)
+		for _, child in model:GetChildren() do
+			if child:IsA("BasePart") and child.Material == Enum.Material.Glass and (child.Name == "GemTop" or child.Name == "GemBottom") then
+				child.Transparency = 0.52
+				child.Name = "LanternGlass"
+			end
+		end
+
+		-- Delicate golden lantern cage ribs + top/bottom finials
+		for i = 0, 3 do
+			local a = i * math.pi / 2
+			local ribCf = CFrame.Angles(0, a, 0) * CFrame.new(0.56, 0, 0)
+			local upperRib = ribCf * CFrame.new(-0.14, 0.46, 0) * CFrame.Angles(0, 0, math.rad(22))
+			local lowerRib = ribCf * CFrame.new(-0.14, -0.46, 0) * CFrame.Angles(0, 0, math.rad(-22))
+			block(model, "Part", "LanternRib", Vector3.new(0.05, 0.96, 0.05), lanternFrame, upperRib, Enum.Material.Metal)
+			block(model, "Part", "LanternRib", Vector3.new(0.05, 0.96, 0.05), lanternFrame, lowerRib, Enum.Material.Metal)
+		end
+		gem(model, CFrame.new(0, 1.08, 0), 0.24, 0.34, warmGold, lanternFrame)
+		gem(model, CFrame.new(0, -1.08, 0), 0.22, 0.3, warmGold, lanternFrame)
+
+		-- Fine tilted golden crescent moon cradling the lantern
+		local crescentCf = CFrame.new(-0.12, 0.06, 0) * CFrame.Angles(math.rad(14), math.rad(-22), math.rad(24))
+		local outerR = 1.56
+		for i = 0, 12 do
+			local frac = i / 12
+			local a = math.rad(72 + frac * 216)
+			local belly = math.sin(frac * math.pi)
+			local radialThick = 0.055 + 0.23 * belly
+			local depthThick = 0.055 + 0.095 * belly
+			local segR = outerR - radialThick * 0.5
+			local segCol = warmGold:Lerp(paleGold, 0.35 + 0.45 * (1 - belly))
+			local segCf = crescentCf
+				* CFrame.new(math.cos(a) * segR, math.sin(a) * segR, 0)
+				* CFrame.Angles(0, 0, a)
+			block(model, "Part", "CrescentSeg", Vector3.new(radialThick, 0.48, depthThick), segCol, segCf)
+		end
+		-- Pointed crescent horn tips
+		for _, hornAngle in { math.rad(68), math.rad(292) } do
+			local tipCf = crescentCf
+				* CFrame.new(math.cos(hornAngle) * (outerR - 0.03), math.sin(hornAngle) * (outerR - 0.03), 0)
+				* CFrame.Angles(0, 0, hornAngle)
+			gem(model, tipCf, 0.1, 0.28, paleGold, warmGold)
+		end
+
+		-- Two fine golden filigree rings
+		ring(model, CFrame.Angles(math.rad(34), math.rad(16), math.rad(-14)), 1.68, 22, Vector3.new(0.05, 0.05, 0.3), lanternFrame, "FiligreeRingA")
+		ring(model, CFrame.Angles(math.rad(-42), math.rad(-28), math.rad(22)), 1.92, 24, Vector3.new(0.045, 0.045, 0.32), paleGold, "FiligreeRingB")
+
+		-- Three tiny satellite fireflies (glowing abdomen + delicate glass wings)
+		local fireflyOffsets = {
+			{ pos = Vector3.new(1.42, 0.66, 0.48), yaw = math.rad(-35) },
+			{ pos = Vector3.new(-1.36, -0.58, 0.76), yaw = math.rad(125) },
+			{ pos = Vector3.new(0.38, 0.86, -1.48), yaw = math.rad(-145) },
+		}
+		for _, ff in fireflyOffsets do
+			local ffCf = CFrame.new(ff.pos) * CFrame.Angles(0, ff.yaw, 0)
+			ball(model, "FireflyGlow", 0.16, warmGold, ffCf)
+			for side = -1, 1, 2 do
+				local wingCf = ffCf
+					* CFrame.new(side * 0.11, 0.07, 0)
+					* CFrame.Angles(math.rad(-12), side * math.rad(-18), side * math.rad(28))
+				ball(model, "FireflyWing", Vector3.new(0.22, 0.04, 0.11), moonBlue, wingCf, Enum.Material.Glass, 0.36)
+			end
+		end
+
+		emitter(core, {
+			Texture = TEX_SPARKLE,
+			Color = ColorSequence.new(moonBlue, paleGold),
+			Rate = 7,
+			Acceleration = Vector3.new(0, 0.45, 0),
+			Speed = NumberRange.new(0.25, 0.7),
+			Size = NumberSequence.new(0.18, 0),
+			Lifetime = NumberRange.new(1.6, 2.4),
+		})
+		light(core, moonBlue, 12, 1.3)
+	end,
+
+	-- Secret (Epic): double elongated tilted octagonal aurora prism, 3 spiral crystal shards & 2 fine tilted aurora ribbons
+	AtollPrism = function(model, core, star)
+		local emeraldTeal = star.AuraColor or Color3.fromRGB(68, 232, 198)
+		local skyBlue = star.SecondaryColor or Color3.fromRGB(118, 206, 255)
+		local deepEmerald = emeraldTeal:Lerp(Color3.fromRGB(26, 146, 148), 0.45)
+		local auroraMint = emeraldTeal:Lerp(Color3.fromRGB(168, 255, 230), 0.35)
+
+		-- Primary elongated tilted octagonal/diamond aurora prism
+		local prismA = CFrame.new(-0.18, 0.06, 0.08) * CFrame.Angles(math.rad(10), math.rad(18), math.rad(16))
+		block(model, "Part", "PrismCoreA1", Vector3.new(0.68, 1.68, 0.68), emeraldTeal, prismA)
+		block(model, "Part", "PrismCoreA2", Vector3.new(0.68, 1.68, 0.68), skyBlue, prismA * CFrame.Angles(0, math.rad(45), 0))
+		block(model, "Part", "PrismGlassA", Vector3.new(0.88, 1.88, 0.88), skyBlue, prismA * CFrame.Angles(0, math.rad(22.5), 0), Enum.Material.Glass, 0.48)
+		for _, yawDeg in { 0, 45 } do
+			local tipRot = CFrame.Angles(0, math.rad(yawDeg), 0)
+			gem(model, prismA * CFrame.new(0, 1.28, 0) * tipRot, 0.68, 1.02, auroraMint, emeraldTeal)
+			gem(model, prismA * CFrame.new(0, -1.28, 0) * tipRot, 0.68, 1.02, skyBlue, deepEmerald)
+		end
+
+		-- Secondary companion octagonal/diamond prism tilted in counterpoint
+		local prismB = CFrame.new(0.66, -0.18, -0.3) * CFrame.Angles(math.rad(-14), math.rad(-24), math.rad(-22))
+		block(model, "Part", "PrismCoreB1", Vector3.new(0.46, 1.22, 0.46), skyBlue, prismB)
+		block(model, "Part", "PrismCoreB2", Vector3.new(0.46, 1.22, 0.46), emeraldTeal, prismB * CFrame.Angles(0, math.rad(45), 0))
+		gem(model, prismB * CFrame.new(0, 0.92, 0), 0.46, 0.74, auroraMint, skyBlue)
+		gem(model, prismB * CFrame.new(0, -0.92, 0), 0.46, 0.74, emeraldTeal, deepEmerald)
+
+		-- Three floating crystalline shards ascending in a spiral
+		for i = 1, 3 do
+			local a = (i - 1) * (math.pi * 2 / 3) + 0.55
+			local r = 1.26 + (i - 1) * 0.24
+			local y = -0.68 + (i - 1) * 0.72
+			local shardCf = CFrame.new(math.cos(a) * r, y, math.sin(a) * r)
+				* CFrame.Angles(math.rad(16), -a, math.rad(24 - i * 8))
+			local topCol = if i == 2 then auroraMint else skyBlue
+			local botCol = if i == 3 then deepEmerald else emeraldTeal
+			gem(model, shardCf, 0.3 + i * 0.03, 0.76 + i * 0.1, topCol, botCol)
+		end
+
+		-- Two fine tilted aurora ribbon rings
+		local ribbonTiltA = CFrame.Angles(math.rad(28), math.rad(14), math.rad(-22))
+		for i = 1, 22 do
+			local frac = (i - 1) / 22
+			local a = frac * math.pi * 2
+			local waveY = math.sin(a * 2) * 0.14
+			local segCol = emeraldTeal:Lerp(skyBlue, 0.5 + 0.5 * math.sin(a))
+			block(model, "Part", "AuroraRibbonA", Vector3.new(0.055, 0.18, 0.48), segCol,
+				ribbonTiltA * CFrame.new(math.cos(a) * 1.76, waveY, math.sin(a) * 1.76) * CFrame.Angles(0, -a, math.rad(10)),
+				Enum.Material.Neon, 0.16)
+		end
+
+		local ribbonTiltB = CFrame.Angles(math.rad(-36), math.rad(-22), math.rad(26))
+		for i = 1, 24 do
+			local frac = (i - 1) / 24
+			local a = frac * math.pi * 2
+			local waveY = math.cos(a * 2) * 0.12
+			local segCol = skyBlue:Lerp(auroraMint, 0.5 + 0.5 * math.cos(a))
+			block(model, "Part", "AuroraRibbonB", Vector3.new(0.05, 0.15, 0.5), segCol,
+				ribbonTiltB * CFrame.new(math.cos(a) * 2.04, waveY, math.sin(a) * 2.04) * CFrame.Angles(0, -a, math.rad(-12)),
+				Enum.Material.Neon, 0.22)
+		end
+
+		emitter(core, {
+			Texture = TEX_SPARKLE,
+			Color = ColorSequence.new(emeraldTeal, skyBlue),
+			Rate = 10,
+			Speed = NumberRange.new(0.5, 1.3),
+			Size = NumberSequence.new(0.2, 0),
+			Lifetime = NumberRange.new(1.4, 2.2),
+		})
+		light(core, emeraldTeal, 14, 1.5)
+	end,
+
+	-- Secret (Epic): faceted incandescent meteor core, 4 orbiting obsidian rock shards with golden edges & 1 tilted fiery ring
+	SpireMeteorCore = function(model, core, star)
+		local fieryAmber = star.AuraColor or Color3.fromRGB(255, 142, 62)
+		local solarGold = star.SecondaryColor or Color3.fromRGB(255, 218, 108)
+		local deepMagma = fieryAmber:Lerp(Color3.fromRGB(218, 66, 28), 0.45)
+		local obsidianDark = Color3.fromRGB(30, 24, 42)
+		local obsidianMid = Color3.fromRGB(48, 38, 64)
+
+		-- Faceted incandescent golden-amber meteor core (double interlocked octahedron)
+		ball(model, "MagmaHeart", 0.84, solarGold, O)
+		gem(model, CFrame.Angles(math.rad(14), 0, math.rad(10)), 1.24, 1.48, solarGold, fieryAmber)
+		gem(model, CFrame.Angles(math.rad(-18), math.rad(45), math.rad(-12)), 1.16, 1.36, fieryAmber, deepMagma)
+
+		-- Four orbiting dark obsidian rock shards (SmoothPlastic) traced with glowing golden edges
+		local shardOrbit = CFrame.Angles(math.rad(18), math.rad(10), math.rad(-16))
+		for i = 0, 3 do
+			local a = i * math.pi / 2 + 0.35
+			local r = if i % 2 == 0 then 1.62 else 1.76
+			local y = if i % 2 == 0 then 0.26 else -0.24
+			local shardCf = shardOrbit
+				* CFrame.new(math.cos(a) * r, y, math.sin(a) * r)
+				* CFrame.Angles(math.rad(18 + i * 14), -a + math.rad(25), math.rad(-16 + i * 9))
+
+			gem(model, shardCf, 0.52, 0.86, obsidianMid, obsidianDark, Enum.Material.SmoothPlastic)
+			block(model, "WedgePart", "ObsidianSpur", Vector3.new(0.28, 0.42, 0.32), obsidianDark,
+				shardCf * CFrame.new(0.14, -0.1, 0.06) * CFrame.Angles(math.rad(16), math.rad(35), math.rad(-20)),
+				Enum.Material.SmoothPlastic)
+
+			-- Glowing golden bevel & ridge edges along the obsidian shard
+			block(model, "Part", "GoldEdgeBand", Vector3.new(0.55, 0.05, 0.55), solarGold, shardCf)
+			block(model, "Part", "GoldEdgeRidge", Vector3.new(0.05, 0.68, 0.05), fieryAmber,
+				shardCf * CFrame.new(0.18, 0.04, 0.18) * CFrame.Angles(math.rad(-16), 0, math.rad(16)))
+			block(model, "Part", "GoldEdgeRidge", Vector3.new(0.05, 0.62, 0.05), solarGold,
+				shardCf * CFrame.new(-0.18, -0.04, -0.18) * CFrame.Angles(math.rad(16), 0, math.rad(-16)))
+		end
+
+		-- One tilted fiery orbital ring with warm ember-to-gold modulation
+		local fieryTilt = CFrame.Angles(math.rad(-32), math.rad(18), math.rad(24))
+		for i = 1, 24 do
+			local a = (i / 24) * math.pi * 2
+			local col = if i % 2 == 0 then solarGold else fieryAmber
+			block(model, "Part", "MeteorOrbit", Vector3.new(0.085, 0.085, 0.46), col,
+				fieryTilt * CFrame.new(math.cos(a) * 2.02, 0, math.sin(a) * 2.02) * CFrame.Angles(0, -a, 0))
+		end
+
+		emitter(core, {
+			Texture = TEX_STAR_POINT,
+			Color = ColorSequence.new(solarGold, fieryAmber),
+			Rate = 12,
+			Speed = NumberRange.new(0.8, 1.9),
+			Size = NumberSequence.new(0.2, 0),
+			Lifetime = NumberRange.new(0.9, 1.5),
+		})
+		light(core, fieryAmber, 15, 1.6)
+	end,
+
+	-- Secret (Legendary): crimson faceted ruby heart, royal crown of 8 golden points, 2 crossed celestial rings & 4 satellite stars
+	CrimsonZenith = function(model, core, star)
+		local deepCrimson = star.AuraColor or Color3.fromRGB(220, 38, 82)
+		local rubyDark = deepCrimson:Lerp(Color3.fromRGB(130, 14, 46), 0.45)
+		local roseGold = star.SecondaryColor or Color3.fromRGB(255, 194, 162)
+		local royalGold = roseGold:Lerp(SPIRIT_GOLD_BRIGHT, 0.5)
+
+		-- Central faceted ruby/crystal heart
+		gem(model, O, 1.08, 1.8, deepCrimson, rubyDark)
+		gem(model, CFrame.Angles(0, math.rad(45), 0), 0.78, 1.32, roseGold, deepCrimson)
+		gem(model, O, 1.24, 1.96, deepCrimson, roseGold, Enum.Material.Glass)
+		for _, child in model:GetChildren() do
+			if child:IsA("BasePart") and child.Material == Enum.Material.Glass and (child.Name == "GemTop" or child.Name == "GemBottom") then
+				child.Transparency = 0.48
+				child.Name = "RubyFacetGlass"
+			end
+		end
+
+		-- Royal crown of 8 sculpted golden points around the upper zenith
+		local crownTilt = CFrame.Angles(math.rad(12), 0, math.rad(-8))
+		ring(model, crownTilt * CFrame.new(0, 0.34, 0), 1.14, 24, Vector3.new(0.11, 0.14, 0.34), royalGold, "ZenithCrownBand")
+		for i = 1, 8 do
+			local a = (i / 8) * math.pi * 2
+			local isCardinal = (i % 2 == 0)
+			local spikeH = if isCardinal then 0.94 else 0.62
+			local spikeW = if isCardinal then 0.24 else 0.18
+			local spikeBase = crownTilt
+				* CFrame.Angles(0, -a, 0)
+				* CFrame.new(1.14, 0.36, 0)
+				* CFrame.Angles(0, 0, math.rad(if isCardinal then -14 else -10))
+
+			-- Symmetric double-wedge spire so every point is razor-sharp from all 360 degrees
+			for side = 0, 1 do
+				block(model, "WedgePart", "ZenithSpike", Vector3.new(spikeW, spikeH, 0.15), if isCardinal then royalGold else roseGold,
+					spikeBase * CFrame.Angles(0, side * math.pi, 0) * CFrame.new(0, spikeH * 0.5, -0.075))
+			end
+			if isCardinal then
+				gem(model, spikeBase * CFrame.new(0, spikeH + 0.1, 0), 0.16, 0.24, deepCrimson, roseGold)
+			end
+		end
+
+		-- Two crossed celestial rings (royal gold + deep crimson)
+		ring(model, CFrame.Angles(math.rad(34), math.rad(14), math.rad(-18)), 2.1, 26, Vector3.new(0.085, 0.085, 0.42), royalGold, "ZenithGoldRing")
+		ring(model, CFrame.Angles(math.rad(-40), math.rad(-26), math.rad(22)), 2.34, 28, Vector3.new(0.08, 0.08, 0.42), deepCrimson, "ZenithCrimsonRing")
+
+		-- Four satellite stars orbiting the zenith
+		for i = 1, 4 do
+			local a = (i / 4) * math.pi * 2 + math.pi / 4
+			local r = if i % 2 == 0 then 2.32 else 2.08
+			local y = if i % 2 == 0 then 0.68 else -0.62
+			local satCf = CFrame.new(math.cos(a) * r, y, math.sin(a) * r)
+			local satTop = if i % 2 == 0 then royalGold else roseGold
+			local satBot = if i % 2 == 0 then deepCrimson else royalGold
+			gem(model, satCf, 0.24, 0.46, satTop, satBot)
+			gem(model, satCf * CFrame.Angles(0, 0, math.rad(90)), 0.18, 0.38, satTop, satBot)
+		end
+
+		emitter(core, {
+			Texture = TEX_FOUR_POINT,
+			Color = ColorSequence.new(deepCrimson, roseGold),
+			Rate = 12,
+			Speed = NumberRange.new(0.7, 1.8),
+			Size = NumberSequence.new(0.22, 0),
+			Lifetime = NumberRange.new(1.1, 1.8),
+		})
+		light(core, deepCrimson, 18, 1.8)
+	end,
 }
 
 -- Generic fallback for unknown ids.

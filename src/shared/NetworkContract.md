@@ -16,7 +16,7 @@ ReplicatedStorage
 │   ├── Config                     # ModuleScript (--!strict, table.freeze profond)
 │   └── Remotes                    # ModuleScript (--!strict, registre + getters typés)
 ├── AstreiaWorld                   # -> src/world/ (optionnel : Rojo 7.4+ "$path": { "optional": "src/world" })
-└── Remotes                        # Folder (33 RemoteFunctions + 24 RemoteEvents = 57 Remotes)
+└── Remotes                        # Folder (34 RemoteFunctions + 25 RemoteEvents = 59 Remotes)
     ├── [RemoteFunction] GetPlayerProfile
     ├── [RemoteFunction] GetWorldState
     ├── [RemoteFunction] RequestCatchStart
@@ -50,6 +50,7 @@ ReplicatedStorage
     ├── [RemoteFunction] RequestForgeCraft
     ├── [RemoteFunction] GetRitualState
     ├── [RemoteFunction] RequestAfkTeleport
+    ├── [RemoteFunction] GetPlayerInspect
     ├── [RemoteEvent]    ProfileUpdated
     ├── [RemoteEvent]    StarSpawned
     ├── [RemoteEvent]    StarDespawned
@@ -73,7 +74,8 @@ ReplicatedStorage
     ├── [RemoteEvent]    BadgeUnlocked
     ├── [RemoteEvent]    RequestMarkIntroSeen
     ├── [RemoteEvent]    RequestSetEmote
-    └── [RemoteEvent]    PlayerEmoteChanged
+    ├── [RemoteEvent]    PlayerEmoteChanged
+    └── [RemoteEvent]    PodiumUpdated
 
 Workspace
 ├── FloatingIslands                # Folder (modèles d'îles créés dans Studio)
@@ -159,6 +161,8 @@ export type ApiResponse<T> = {
       UnlockedBadges: { [Types.BadgeKey]: boolean }?,               -- badges Roblox débloqués par le joueur
       -- Champ ajouté en V6 Phase 1 (100 % rétrocompatible, optionnel) :
       IntroSeen: boolean?,                                          -- true une fois l'intro cinématique vue (migration douce : true si TotalStarsCaught > 0 ou TotalGachaRolls > 0)
+      -- Champ planifié en V7 Phase 4 (100 % rétrocompatible, optionnel) :
+      FoundLoreFragments: { [Types.LoreFragmentId]: boolean }?,     -- fragments d'histoire découverts ("Lore_01" .. "Lore_10")
   }
   ```
 - **Validation & Cooldown :** Attend jusqu'à 10 s que le DataStore termine le chargement au join ; retourne `ERR_PROFILE_NOT_LOADED` sinon. Cooldown : `1.0 s`.
@@ -1624,6 +1628,116 @@ end)
 
 ---
 
+### Domaine P — V7 : Exploration, Observatoire, Étoiles Secrètes & Carnet d'Histoire
+
+> **Statut de déploiement (V7 Phase 1 — Audit & Contrat Réseau) :** Cette section fige le contrat réseau complet de la mise à jour **V7**.
+> - **Phase 2 (Observatoire & Constellations vivantes) :** **0 nouveau Remote** (architecture sobre retenue : dérivation autoritaire depuis `profile.UnlockedAuras` + `Config.Constellations` + 5 attributs `Player` répliqués).
+> - **Phase 3 (Étoiles Secrètes « Lieu + Météo ») :** **0 nouveau Remote** (extension optionnelle `SecretCondition` dans `Types.StarConfig` et 4 nouvelles étoiles en fin de `Config.Stars`).
+> - **Phase 4 (Carnet de Fragments d'Histoire & Portail Céleste Éteint) :** **1 seul nouveau `RemoteFunction`** (`RequestCollectLoreFragment`), à déclarer dans `default.project.json` et `Remotes.luau` simultanément à son branchement serveur/client en **Phase 4** (maintenant `59/59` remotes synchronisés en Phases 1–3, puis `60/60` en Phase 4, avec 0 erreur sur `scripts/prelaunch-audit.sh`).
+
+#### P1. Observatoire / Télescope & Constellations Vivantes *(Planifié V7 Phase 2 — 0 nouveau Remote)*
+- **Décision d'architecture (solution la plus sobre) :**
+  - **Aucun nouveau Remote** (`GetConstellationState` et `ConstellationsUpdated` sont volontairement écartés) : chaque Constellation étant une fonction pure de `profile.UnlockedAuras` et de `Config.Constellations`, le client lit instantanément l'état complet depuis `ClientState.GetProfile().UnlockedAuras` (déjà synchronisé par `GetPlayerProfile` et `ProfileUpdated`) et lit les bonus effectifs autoritaires depuis les attributs répliqués sur `Player`.
+  - **Zéro doublon 3D :** le Télescope de l'Observatoire existe déjà sur `SanctuaryIsle` dans `MapBuilder.luau` (`Workspace.FloatingIslands.SanctuaryIsle.Observatory.Telescope`, tag `AstreiaTelescope`, base à `Vector3.new(0, 61.4, -12)` sur le plateau le plus élevé de l'île). La Phase 2 lui ajoute simplement un `ProximityPrompt` nommé `"ObservatoryTelescopePrompt"` (tag `AstreiaTelescopePrompt`) et branche la vue Observatoire / voûte céleste 3D côté client (`WorldPOIs.client.luau` / `ConstellationIndex.client.luau`).
+- **Configuration statique (`Config.Constellations` / `Config.ConstellationsById`) :**
+  ```luau
+  export type ConstellationId =
+      "DawnTwilight"
+      | "MistsAndShards"
+      | "SolarEclipse"
+      | "CrownOfAstreia"
+      | "SecretStars" -- ajoutée en V7 Phase 3 avec les 4 Étoiles Secrètes
+
+  export type ConstellationConfig = {
+      Id: ConstellationId,
+      DisplayName: string,
+      Description: string,
+      StarIds: { Types.StarId },
+      AccentColor: Color3,
+      SkyAzimuthDeg: number,       -- azimut sur la voûte céleste 3D (Nord = 0 deg)
+      SkyElevationDeg: number,     -- élévation au-dessus de l'horizon (32 .. 55 deg)
+      LuckBonus: number,           -- ex: 0.04 (+4 % Chance)
+      MutationBonus: number,       -- ex: 0.04 (+4 % Mutation)
+      WalkSpeedBonus: number,      -- ex: 0.05 (+5 % vitesse de déplacement)
+      StardustBonus: number,       -- ex: 0.05 (+5 % Stardust à la capture)
+  }
+  ```
+- **5 Constellations & Bonus Passifs Permanents Serveur :**
+  1. **`DawnTwilight`** (*Aube & Crépuscule*) : `DawnSpark`, `TwilightMote` -> **`+5 %` vitesse de déplacement** (`WalkSpeedBonus = 0.05`).
+  2. **`MistsAndShards`** (*Brumes & Éclats*) : `VesperaTear`, `NimbusWhisper`, `BorealShard` -> **`+4 %` Chance** (`LuckBonus = 0.04`).
+  3. **`SolarEclipse`** (*Flamme & Nébuleuse*) : `SolsticeFlame`, `NebulaVeil`, `EclipseCrown` -> **`+4 %` Mutation** (`MutationBonus = 0.04`).
+  4. **`CrownOfAstreia`** (*Cœur d'Astreia*) : `AstralSovereign`, `AstreiaHeart` -> **`+6 %` Chance + `+5 %` Stardust capture** (`LuckBonus = 0.06`, `StardustBonus = 0.05`).
+  5. **`SecretStars`** (*Astres Secrets — activée en Phase 3*) : `SanctuaryVeil`, `AtollPrism`, `SpireMeteorCore`, `CrimsonZenith` -> **`+5 %` vitesse de déplacement + `+5 %` Chance** (`WalkSpeedBonus = 0.05`, `LuckBonus = 0.05`).
+- **Attributs `Player` répliqués par `CodexRewards.SyncPlayerAttributes` (autoritaire serveur) :**
+  - `ConstellationsCompletedCount: number` (`0..4` en Phase 2, `0..5` en Phase 3)
+  - `ConstellationLuckMultiplier: number` (`1.0` .. `1.15`, appliqué dans `GachaSystem.server.luau`)
+  - `ConstellationMutationBonus: number` (`0.0` .. `0.04`, appliqué dans `GachaSystem.server.luau` et `CatchValidator.server.luau`)
+  - `ConstellationWalkSpeedMultiplier: number` (`1.0` .. `1.10`, appliqué au `Humanoid.WalkSpeed` de base `16 * mult` dans `DataStoreManager` / `DailyLoginManager` / `StarForgeManager` sans écrasement à l'expiration des élixirs)
+  - `ConstellationStardustMultiplier: number` (`1.0` .. `1.05`, appliqué dans `CatchValidator.server.luau`)
+
+#### P2. Étoiles Secrètes « Lieu + Météo » *(Planifié V7 Phase 3 — 0 nouveau Remote)*
+- **Extension non-cassante de `Types.StarConfig` (`src/shared/Types.luau`) :**
+  ```luau
+  export type SecretStarCondition = {
+      RequiredIsland: Types.IslandId,
+      RequiredWeather: Types.WeatherId,
+      Clue: string, -- indice poétique affiché dans le Codex tant que l'étoile n'est pas découverte
+  }
+
+  -- Champ additif optionnel dans Types.StarConfig :
+  -- SecretCondition: SecretStarCondition?,
+  ```
+- **4 nouvelles `StarId` ajoutées en fin de `Config.Stars` (marquées `-- [TODO PROD]`) :**
+  - `"SanctuaryVeil"` (*Soupir du Sanctuaire*, `Rare`) : `SanctuaryIsle` + `TwilightCalm`
+  - `"AtollPrism"` (*Écho des Aurores*, `Epic`) : `WhisperingAtoll` + `AuroraBorealis`
+  - `"SpireMeteorCore"` (*Cœur de Météore*, `Epic`) : `CelestialSpire` + `MeteorShower`
+  - `"CrimsonZenith"` (*Zénith Écarlate*, `Legendary`) : `CelestialSpire` + `BloodMoon`
+- **Règles d'isolation serveur & client :**
+  - `StarSpawner.server.luau` : une étoile portant `SecretCondition ~= nil` n'est éligible dans `selectWeightedStar` **que** si `island.Id == SecretCondition.RequiredIsland` et `weather.WeatherId == SecretCondition.RequiredWeather`.
+  - **Exclusion stricte des autres sources :** `GachaSystem.server.luau`, `CometEvent.server.luau`, `StarForgeManager.server.luau` et `Gacha.client.luau` ignorent toute entrée dont `star.SecretCondition ~= nil` (les étoiles secrètes ne peuvent être obtenues que par exploration + capture dans le monde).
+  - `BadgeManager.server.luau` conserve le seuil `Config.IndexMilestonesById.Index100.RequiredStars` (`10`) pour le badge `Index100` afin de ne jamais régresser les joueurs existants.
+  - `SanctuaryNPCs.server.luau` enrichit les dialogues de **Liora** (`buildLioraDialogue`) et **Orin** (`SellToOrinPrompt`) de 2 répliques d'indices chacun pour guider les joueurs vers ces 4 étoiles secrètes.
+
+#### P3. `RequestCollectLoreFragment` & Carnet d'Histoire *(Planifié V7 Phase 4 — à déclarer dans `default.project.json` en Phase 4)*
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.CollectLoreFragmentPayload`
+  ```luau
+  {
+      fragmentId: Types.LoreFragmentId, -- "Lore_01" .. "Lore_10"
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.CollectLoreFragmentResultData>`
+  ```luau
+  {
+      fragmentId: Types.LoreFragmentId,
+      foundCount: number,              -- nombre de fragments trouvés après collecte (1 .. 10)
+      totalCount: number,              -- nombre total de fragments dans Config.LoreFragments (10)
+      stardustEarned: number,          -- récompense du fragment (ex: 100 Stardust)
+      completionBonusEarned: number,   -- bonus de complétion 10/10 (ex: 1000 Stardust, sinon 0)
+      unlockedTitleId: Types.TitleId?, -- "StarArchivist" ("Archiviste des Étoiles") à 10/10, sinon nil
+      newStardustTotal: number,        -- nouveau solde total de Stardust
+      isCollectionComplete: boolean,   -- true si foundCount >= totalCount
+  }
+  ```
+- **Validation serveur & Anti-duplication (`LoreManager.server.luau`) :**
+  - `SecurityGuard.CheckRateLimit(player, "RequestCollectLoreFragment", 10)` (`ERR_RATE_LIMITED`) + cooldown `0.75 s` (`ERR_COOLDOWN_ACTIVE`).
+  - Valide que `fragmentId` est une chaîne présente dans `Config.LoreFragmentsById` (`ERR_FRAGMENT_NOT_FOUND`).
+  - Vérifie côté serveur la distance 3D entre le `HumanoidRootPart` vivant du joueur et la position autoritaire de la stèle `<= 22 studs` (`ERR_OUT_OF_RANGE`, sinon `SecurityGuard.RecordSuspiciousActivity`).
+  - Exécute une mutation atomique `DataStoreManager.MutateProfile(player, "CollectLoreFragment", ...)` :
+    - Vérifie que `profile.FoundLoreFragments[fragmentId] ~= true` (`ERR_FRAGMENT_ALREADY_FOUND` — anti-duplication strict, 1 seule collecte par compte).
+    - Enregistre `profile.FoundLoreFragments[fragmentId] = true`, crédite `stardustEarned` (`+100 Stardust`) et met à jour `Stats.TotalStardustEarned`.
+    - Lorsque `foundCount >= #Config.LoreFragments` (`10/10`) : crédite `completionBonusEarned` (`+1 000 Stardust`), débloque automatiquement le titre exclusif `"StarArchivist"` (*Archiviste des Étoiles*) dans `profile.UnlockedTitles`, met à jour le overhead via `SocialManager.RefreshPlayerOverhead(player)` et déclenche une sauvegarde DataStore immédiate.
+  - Émet `ProfileUpdated` (`reason = "CollectLoreFragment"`) et synchronise les attributs `Player.LoreFragmentsFoundCount` et `Player.LoreFragmentsTotalCount`.
+- **Persistance rétro-compatible (`DataStoreManager.server.luau`) :**
+  - Nouveau champ optionnel dans `Types.PlayerProfile` : `FoundLoreFragments: { [Types.LoreFragmentId]: boolean }?`.
+  - Migration sans perte : les profils existants sans ce champ sont initialisés à `{}` dans `sanitizeProfile` (validé clé par clé contre `Config.LoreFragmentsById`), sans aucune modification des autres données persistées. Si `10/10` fragments sont présents, `UnlockedTitles.StarArchivist = true` est garanti automatiquement.
+- **Portail Céleste Éteint *(V7 Phase 4 — 0 Remote)* :**
+  - Monument architectural placé par `MapBuilder.luau` à l'extrémité Nord-Ouest de `CelestialSpire` (`Vector3.new(-254, 140, -276)`, tag `CollectionService` `AstreiaDormantPortal`, prompt local `"DormantPortalPrompt"`).
+  - Interaction 100 % client (message poétique + teaser de la future mise à jour *Archipel des Aurores*, sans appel serveur).
+
+---
+
 ## 5. Codes d'erreur standardisés (`ERR_*`)
 
 | Code d'erreur | Signification | Action UI recommandée |
@@ -1675,6 +1789,8 @@ end)
 | `ERR_INVALID_RECIPE` | `recipeId` inconnu dans `Config.ForgeRecipes`. | Rafraîchir le catalogue de la Forge. |
 | `ERR_INSUFFICIENT_STARS` | Nombre d'étoiles déverrouillées insuffisant pour la recette de Forge. | Afficher le compteur `disponibles / requis`. |
 | `ERR_INVALID_STAR_RARITY` | Une étoile sélectionnée ne correspond pas à la rareté exigée par la recette. | Filtrer la sélection par `recipe.RequiredRarity`. |
+| `ERR_FRAGMENT_NOT_FOUND` *(planifié V7 Phase 4)* | `fragmentId` inconnu dans `Config.LoreFragmentsById`. | Log dev / ignorer la stèle. |
+| `ERR_FRAGMENT_ALREADY_FOUND` *(planifié V7 Phase 4)* | Fragment d'Histoire déjà collecté par ce joueur. | Marquer la stèle comme déjà lue localement. |
 | `ERR_INTERNAL` | Erreur interne serveur inattendue. | Toast générique « Une perturbation stellaire est survenue ». |
 
 ---
@@ -1729,6 +1845,8 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
   - *(Tutoriel d'Onboarding — V4 Phase 10)* `TutorialCurrentStep: number` — étape courante du tutoriel (`1..3`, ou `4` si terminé/passé)
   - *(Intro Cinématique — V6 Phase 1)* `IntroSeen: boolean` — `true` lorsque le joueur a déjà vu l'intro cinématique (ou a été migré depuis un profil existant ayant déjà capturé/tiré)
   - *(Emotes Cozy — V6 Phase 2)* `ActiveEmote: string?` — identifiant de l'emote cozy active (`"SitSky" | "RaiseLantern" | "Celebrate" | "Meditate"`) ou `nil` si aucune emote n'est active
+  - *(Constellations Vivantes — planifié V7 Phase 2)* `ConstellationsCompletedCount: number`, `ConstellationLuckMultiplier: number` (`1.0..1.15`), `ConstellationMutationBonus: number` (`0.0..0.04`), `ConstellationWalkSpeedMultiplier: number` (`1.0..1.10`), `ConstellationStardustMultiplier: number` (`1.0..1.05`)
+  - *(Carnet d'Histoire — planifié V7 Phase 4)* `LoreFragmentsFoundCount: number` (`0..10`), `LoreFragmentsTotalCount: number` (`10`)
   - *(Zone AFK Feu du Crépuscule — V5 Phase 12)* `AfkZoneActive: boolean`, `AfkZoneSeated: boolean`, `AfkZoneMinutes: number`, `AfkZoneMultiplier: number`, `AfkZoneNextTickAt: number`, `AfkZoneSessionEarned: number`, `AfkZoneCapReached: boolean`, `AfkZoneVipBonus: boolean`
 - Sur `Workspace` *(météo live, file d'attente & Semaine de Lancement)* :
   - `CurrentWeather: Types.WeatherId`, `WeatherStartedAt: number`, `WeatherEndsAt: number`
@@ -1756,6 +1874,7 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
 | **Tutoriel d'Onboarding** | Affiche le bandeau/checklist 3 étapes depuis `Config.Tutorial`, le bouton « Passer » (`RequestSkipTutorial`) et les célébrations sur `TutorialUpdated`. | Suit de façon autoritaire les 3 jalons (`FirstCatch`, `FirstGacha`, `FirstEquipAura`), persiste `profile.Tutorial`, réplique `TutorialCompleted`/`TutorialCurrentStep` et crédite la récompense unique de `150` Stardust. |
 | **Forge, Zone AFK, Rituel & Badges (V5)** | Affiche la Forge Stellaire, le widget Feu du Crépuscule (`RequestAfkTeleport`), la jauge coopérative et les toasts de badges ; anime les POIs 3D via `CollectionService`. | Exécute les forges de façon atomique (`StarForgeManager`), verse les ticks AFK plafonnés (`AfkZoneManager`), orchestre la jauge coopérative (`RitualEventManager`) et attribue les badges (`BadgeManager`). |
 | **Emotes Cozy (V6 Phase 2)** | Affiche la roue/barre d'emotes, envoie `RequestSetEmote`, anime les poses/particules locales et distantes à partir de `PlayerEmoteChanged` et `Player.ActiveEmote`. | Valide le payload, le rate-limit (`12 / 5 s`), le cooldown (`0.45 s`), la condition de déblocage de `"Meditate"` (`>= 5` étoiles Codex ou VIP), gère l'expiration `"Celebrate"` (`2.6 s`) et réplique `Player.ActiveEmote` + `PlayerEmoteChanged`. |
+| **Exploration, Constellations & Lore (V7)** | Caméra Observatoire + constellations 3D dans la voûte céleste, indices d'étoiles secrètes dans le Codex, Carnet d'Histoire UI, interaction locale sur le Portail Céleste Éteint. | Calcule et applique les bonus passifs des Constellations (Chance, Mutation, WalkSpeed, Stardust), spawn conditionnel « Lieu + Météo » des 4 étoiles secrètes (exclues du Gacha/Forge/Comète), valide distance + anti-duplication de `RequestCollectLoreFragment` et débloque le titre `StarArchivist` à `10/10`. |
 
 ### 6.4 Tags `CollectionService` 3D & Auto-mount `AstreiaAssets`
 
@@ -1770,6 +1889,9 @@ Ces 4 tags garantissent le découplage entre la construction du monde (`src/worl
 | `AstreiaRitualAltar` | `SocialHubBuilder.luau` | `Model` de l'Autel du Rituel Coopératif (`RitualAltar`) | Anime `RitualCrystal`, `RitualRing1`, `RitualRing2`, le faisceau lumineux et met à jour `StatusLabel` sur `RitualStateChanged`. |
 | `AstreiaTelescope` | `MapBuilder.luau` | `Model` du Télescope de l'Observatoire (`Telescope`) | Identifie le télescope de l'Observatoire (supporte l'attribut optionnel `YawDegrees: number` sur le modèle source importé). |
 | `AstreiaTopPodiums` *(V6.5 Phase 3)* | `SocialHubBuilder.luau` | `Model` des 3 Podiums Top 3 (`TopPodiums`) | Identifie les 3 socles Or/Argent/Bronze sur `SanctuaryIsle` pour monter les mannequins avatars clients, les plaques de score et le prompt d'inspection (`GetPlayerInspect`). |
+| `AstreiaTelescopePrompt` *(planifié V7 Phase 2)* | `MapBuilder.luau` | `ProximityPrompt` (`ObservatoryTelescopePrompt`) sur `Telescope` | Déclenche la vue cinématique de l'Observatoire / voûte céleste des Constellations vivantes. |
+| `AstreiaLoreFragment` *(planifié V7 Phase 4)* | `MapBuilder.luau` / `LoreManager.server.luau` | `Model` de chaque stèle/cristal d'Histoire (attribut `LoreFragmentId`) | Anime le cristal/halo (atténué une fois collecté) et appelle `RequestCollectLoreFragment` à l'activation du prompt. |
+| `AstreiaDormantPortal` *(planifié V7 Phase 4)* | `MapBuilder.luau` | `Model` du Portail Céleste Éteint (`CelestialSpire` NW) | Affiche le teaser poétique local *Archipel des Aurores* à l'activation du prompt `DormantPortalPrompt`. |
 
 #### Noms d'auto-mount dans `ReplicatedStorage.AstreiaAssets`
 

@@ -68,6 +68,10 @@ local function rollWeightedStar(
 	local totalWeight = 0
 
 	for _, star in ipairs(Config.Stars) do
+		if star.SecretCondition ~= nil then
+			continue
+		end
+
 		local rarity = Config.RaritiesById[star.Rarity]
 		if rarity and rarity.Order >= minRarityOrder then
 			local weight = star.Weight
@@ -89,9 +93,9 @@ local function rollWeightedStar(
 		end
 	end
 
-	-- Safety fallback (should never happen with valid Config.Stars)
+	-- Safety fallback (should never happen with valid Config.Stars; always non-secret)
 	if #candidates == 0 then
-		local fallbackStar = Config.Stars[#Config.Stars]
+		local fallbackStar = Config.StarsById.AstreiaHeart or Config.Stars[1]
 		local fallbackRarity = Config.RaritiesById[fallbackStar.Rarity]
 		return fallbackStar, fallbackRarity
 	end
@@ -200,8 +204,10 @@ RequestGachaRollRemote.OnServerInvoke = function(
 			)
 			local weather = getCurrentWeather()
 			local codexBonus = CodexRewards.GetBonus(profile)
+			local constBonus = CodexRewards.GetConstellationBonus(profile)
 			local effectiveLuck = weather.LuckMultiplier * equipStats.LuckMultiplier * codexBonus.LuckMultiplier
-			local mutationBonus = equipStats.MutationBonus + codexBonus.MutationBonus
+			effectiveLuck *= constBonus.LuckMultiplier
+			local mutationBonus = equipStats.MutationBonus + codexBonus.MutationBonus + constBonus.MutationBonus
 
 			local campfire = Services.GetOptional("SanctuaryCampfire") :: ServerTypes.SanctuaryCampfireApi?
 			if campfire then

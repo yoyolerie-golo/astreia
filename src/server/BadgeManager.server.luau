@@ -74,7 +74,9 @@ local function isBadgeEarned(profile: Types.PlayerProfile, badgeKey: Types.Badge
 		local distinct, total = countMutations(profile)
 		return distinct >= MUTATION_HUNTER_DISTINCT_REQUIRED or total >= MUTATION_HUNTER_TOTAL_REQUIRED
 	elseif badgeKey == "Index100" then
-		return CodexRewards.CountDiscoveredStars(profile) >= #Config.Stars
+		local index100Milestone = Config.IndexMilestonesById.Index100
+		local requiredStars = if index100Milestone then index100Milestone.RequiredStars else 10
+		return CodexRewards.CountDiscoveredStars(profile) >= requiredStars
 	elseif badgeKey == "DawnKeeperDay7" then
 		return profile.DailyLogin.StreakDay >= 7 or profile.UnlockedTitles.DawnKeeper == true
 	elseif badgeKey == "ForgeMaster" then

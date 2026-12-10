@@ -86,6 +86,15 @@ local TAB_COOLDOWN_KEY = "LeaderboardTabSwitch"
 local GET_LEADERBOARDS_COOLDOWN_SECONDS = 2.0
 local GET_LEADERBOARDS_COOLDOWN_KEY = "GetLeaderboards"
 local REFRESH_INTERVAL_SECONDS = if RunService:IsStudio() then 15 else 45
+local PODIUM_LIVE_POLL_SECONDS = 3
+local PODIUM_TRIGGER_ATTRIBUTES: { string } = {
+	"CodexDiscoveredCount",
+	"IntroSeen",
+	"EquippedTitle",
+	"EquippedCompanion",
+	"EquippedAura",
+	"PerfectCatchStreak",
+}
 
 local STORE_NAME_STARDUST = "ASTREIA_TopStardust_v1"
 local STORE_NAME_RARITY = "ASTREIA_TopRarities_v1"
@@ -160,9 +169,11 @@ local lastUploadedCaptures: { [number]: number } = {}
 local currentPodiumEntries: { Types.PodiumEntryData } = {}
 local currentPodiumCategory: string = "ServerCaptures"
 local lastPodiumSignature: string = ""
+local podiumRefreshQueued = false
 local usernameCache: { [number]: string } = {}
 local exactUsernameCache: { [number]: string } = {}
 local playerMetaCache: { [number]: CachedPlayerMeta } = {}
+local playerAttributeConnections: { [number]: { RBXScriptConnection } } = {}
 local cooldowns = ServerUtils.CreateCooldownTracker()
 
 -- UI references populated when the 3D board is built
@@ -218,6 +229,15 @@ local function formatNumber(value: number): string
 		end
 	end
 	return formatted
+end
+
+local function formatCapturesStatLabel(value: number): string
+	if not ServerUtils.IsFiniteNumber(value) then
+		return "0 capture"
+	end
+	local count = math.max(0, math.floor(value + 0.5))
+	local unit = if count <= 1 then "capture" else "captures"
+	return string.format("%s %s", formatNumber(count), unit)
 end
 
 local function countDiscoveredMutations(profile: Types.PlayerProfile): number
@@ -1047,15 +1067,25 @@ local function computePodiumEntries(): ({ Types.PodiumEntryData }, string)
 		end
 	end
 
-	-- 1. Try Global Top 3 from ASTREIA_TopCaptures_v1
+	-- 1. Try Global Top 3 from ASTREIA_TopCaptures_v1 (merged with live online captures, deduped by userId)
 	if not fallbackMode and #cachedCapturesEntries >= 1 then
-		local globalPodium: { Types.PodiumEntryData } = {}
+		type GlobalCandidate = {
+			userId: number,
+			username: string,
+			displayName: string,
+			value: number,
+			titleId: Types.TitleId?,
+			companionStarId: Types.StarId?,
+			rarestStarId: Types.StarId?,
+		}
+
+		local seenUserIds: { [number]: boolean } = {}
+		local globalCandidates: { GlobalCandidate } = {}
+
 		for _, entry in ipairs(cachedCapturesEntries) do
-			if #globalPodium >= PODIUM_ENTRY_COUNT then
-				break
-			end
-			if entry.Score > 0 and entry.UserId ~= 0 then
-				local userId = entry.UserId
+			local userId = entry.UserId
+			if entry.Score > 0 and userId ~= 0 and not seenUserIds[userId] then
+				seenUserIds[userId] = true
 				local value = math.max(0, math.floor(entry.Score))
 				local username: string
 				local displayName: string
@@ -1087,14 +1117,11 @@ local function computePodiumEntries(): ({ Types.PodiumEntryData }, string)
 					end
 				end
 
-				local rank = #globalPodium + 1
-				table.insert(globalPodium, {
-					rank = rank,
+				table.insert(globalCandidates, {
 					userId = userId,
 					username = username,
 					displayName = displayName,
 					value = value,
-					statLabel = string.format("%d captures", value),
 					titleId = titleId,
 					companionStarId = companionStarId,
 					rarestStarId = rarestStarId,
@@ -1102,28 +1129,83 @@ local function computePodiumEntries(): ({ Types.PodiumEntryData }, string)
 			end
 		end
 
+		-- Merge online players who have already caught >= 1 star so first catches / overtakes appear immediately
+		for _, player in ipairs(Players:GetPlayers()) do
+			local userId = player.UserId
+			if userId ~= 0 and not seenUserIds[userId] then
+				local profile = DataStoreManager.GetProfile(player)
+				if profile then
+					local meta = updatePlayerMetaCache(player, profile)
+					if meta.TotalCaught > 0 then
+						seenUserIds[userId] = true
+						table.insert(globalCandidates, {
+							userId = userId,
+							username = meta.Username,
+							displayName = meta.DisplayName,
+							value = meta.TotalCaught,
+							titleId = meta.TitleId,
+							companionStarId = meta.CompanionStarId,
+							rarestStarId = meta.RarestStarId,
+						})
+					end
+				end
+			end
+		end
+
+		table.sort(globalCandidates, function(a: GlobalCandidate, b: GlobalCandidate): boolean
+			if a.value ~= b.value then
+				return a.value > b.value
+			end
+			if a.displayName ~= b.displayName then
+				return a.displayName < b.displayName
+			end
+			return a.userId < b.userId
+		end)
+
+		local globalPodium: { Types.PodiumEntryData } = {}
+		local globalCount = math.min(PODIUM_ENTRY_COUNT, #globalCandidates)
+		for rank = 1, globalCount do
+			local candidate = globalCandidates[rank]
+			table.insert(globalPodium, {
+				rank = rank,
+				userId = candidate.userId,
+				username = candidate.username,
+				displayName = candidate.displayName,
+				value = candidate.value,
+				statLabel = formatCapturesStatLabel(candidate.value),
+				titleId = candidate.titleId,
+				companionStarId = candidate.companionStarId,
+				rarestStarId = candidate.rarestStarId,
+			})
+		end
+
 		if #globalPodium >= 1 then
 			return globalPodium, "GlobalCaptures"
 		end
 	end
 
-	-- 2. Fallback: Top 3 connected players sorted by TotalStarsCaught desc, then Stardust desc
+	-- 2. Fallback: Top 3 connected players sorted by TotalStarsCaught desc, then Stardust desc (deduped by userId)
 	type LocalCandidate = {
 		UserId: number,
 		Meta: CachedPlayerMeta,
 		Stardust: number,
 	}
 
+	local seenLocalUserIds: { [number]: boolean } = {}
 	local candidates: { LocalCandidate } = {}
 	for _, player in ipairs(Players:GetPlayers()) do
-		local profile = DataStoreManager.GetProfile(player)
-		if profile then
-			local meta = updatePlayerMetaCache(player, profile)
-			table.insert(candidates, {
-				UserId = player.UserId,
-				Meta = meta,
-				Stardust = math.max(0, math.floor(profile.Stardust or 0)),
-			})
+		local userId = player.UserId
+		if userId ~= 0 and not seenLocalUserIds[userId] then
+			local profile = DataStoreManager.GetProfile(player)
+			if profile then
+				seenLocalUserIds[userId] = true
+				local meta = updatePlayerMetaCache(player, profile)
+				table.insert(candidates, {
+					UserId = userId,
+					Meta = meta,
+					Stardust = math.max(0, math.floor(profile.Stardust or 0)),
+				})
+			end
 		end
 	end
 
@@ -1134,7 +1216,10 @@ local function computePodiumEntries(): ({ Types.PodiumEntryData }, string)
 		if a.Stardust ~= b.Stardust then
 			return a.Stardust > b.Stardust
 		end
-		return a.Meta.DisplayName < b.Meta.DisplayName
+		if a.Meta.DisplayName ~= b.Meta.DisplayName then
+			return a.Meta.DisplayName < b.Meta.DisplayName
+		end
+		return a.UserId < b.UserId
 	end)
 
 	local localPodium: { Types.PodiumEntryData } = {}
@@ -1148,7 +1233,7 @@ local function computePodiumEntries(): ({ Types.PodiumEntryData }, string)
 			username = candidate.Meta.Username,
 			displayName = candidate.Meta.DisplayName,
 			value = value,
-			statLabel = string.format("%d captures", value),
+			statLabel = formatCapturesStatLabel(value),
 			titleId = candidate.Meta.TitleId,
 			companionStarId = candidate.Meta.CompanionStarId,
 			rarestStarId = candidate.Meta.RarestStarId,
@@ -1164,10 +1249,11 @@ local function computePodiumSignature(category: string, entries: { Types.PodiumE
 		table.insert(
 			parts,
 			string.format(
-				"%d:%d:%d:%s:%s:%s:%s",
+				"%d:%d:%d:%s:%s:%s:%s:%s",
 				entry.rank,
 				entry.userId,
 				entry.value,
+				entry.statLabel,
 				entry.displayName,
 				entry.titleId or "",
 				entry.companionStarId or "",
@@ -1178,7 +1264,19 @@ local function computePodiumSignature(category: string, entries: { Types.PodiumE
 	return table.concat(parts, "|")
 end
 
-local function refreshPodiums(forceBroadcast: boolean)
+local function buildPodiumPayload(): Types.PodiumUpdatedPayload
+	local entriesCopy: { Types.PodiumEntryData } = {}
+	for _, entry in ipairs(currentPodiumEntries) do
+		table.insert(entriesCopy, entry)
+	end
+	return {
+		updatedAt = os.time(),
+		category = currentPodiumCategory,
+		entries = entriesCopy,
+	}
+end
+
+local function refreshPodiums(forceBroadcast: boolean): boolean
 	local entries, category = computePodiumEntries()
 	currentPodiumEntries = entries
 	currentPodiumCategory = category
@@ -1186,13 +1284,21 @@ local function refreshPodiums(forceBroadcast: boolean)
 	local signature = computePodiumSignature(category, entries)
 	if forceBroadcast or signature ~= lastPodiumSignature then
 		lastPodiumSignature = signature
-		local payload: Types.PodiumUpdatedPayload = {
-			updatedAt = os.time(),
-			category = currentPodiumCategory,
-			entries = entries,
-		}
-		PodiumUpdatedEvent:FireAllClients(payload)
+		PodiumUpdatedEvent:FireAllClients(buildPodiumPayload())
+		return true
 	end
+	return false
+end
+
+local function schedulePodiumRefresh()
+	if podiumRefreshQueued then
+		return
+	end
+	podiumRefreshQueued = true
+	task.defer(function()
+		podiumRefreshQueued = false
+		refreshPodiums(false)
+	end)
 end
 
 local function refreshLeaderboards(forcePodiumBroadcast: boolean?)
@@ -1468,7 +1574,7 @@ Services.Register("LeaderboardBoard", leaderboardApi)
 local function hasHubMonoliths(): boolean
 	local floatingIslands = workspace:FindFirstChild("FloatingIslands")
 	local sanctuary = if floatingIslands then floatingIslands:FindFirstChild("SanctuaryIsle") else nil
-	if sanctuary and sanctuary:FindFirstChild("SocialHub") then
+	if sanctuary and (sanctuary:FindFirstChild("SocialHub") or sanctuary:FindFirstChild("TopPodiums", true)) then
 		return true
 	end
 
@@ -1527,12 +1633,45 @@ local function clearPlayerLeaderboardCaches(userId: number)
 	end
 end
 
+local function disconnectPlayerAttributeListeners(userId: number)
+	local conns = playerAttributeConnections[userId]
+	if conns then
+		for _, conn in ipairs(conns) do
+			conn:Disconnect()
+		end
+		playerAttributeConnections[userId] = nil
+	end
+end
+
 local function onPlayerAdded(player: Player)
+	local userId = player.UserId
+	disconnectPlayerAttributeListeners(userId)
+
+	local conns: { RBXScriptConnection } = {}
+	for _, attrName in ipairs(PODIUM_TRIGGER_ATTRIBUTES) do
+		table.insert(
+			conns,
+			player:GetAttributeChangedSignal(attrName):Connect(function()
+				schedulePodiumRefresh()
+			end)
+		)
+	end
+	playerAttributeConnections[userId] = conns
+
 	task.spawn(function()
 		local profile = DataStoreManager.WaitForProfile(player, 15)
 		if profile and player.Parent == Players then
 			updatePlayerMetaCache(player, profile)
-			refreshPodiums(false)
+			local didBroadcastAll = refreshPodiums(false)
+			if not didBroadcastAll and #currentPodiumEntries > 0 then
+				PodiumUpdatedEvent:FireClient(player, buildPodiumPayload())
+			end
+			-- Ensure cold-start clients (especially in Studio) receive PodiumUpdated once LocalScripts finish binding
+			task.delay(1.2, function()
+				if player.Parent == Players and #currentPodiumEntries > 0 then
+					PodiumUpdatedEvent:FireClient(player, buildPodiumPayload())
+				end
+			end)
 		end
 	end)
 end
@@ -1544,6 +1683,7 @@ end
 
 Players.PlayerRemoving:Connect(function(player: Player)
 	local userId = player.UserId
+	disconnectPlayerAttributeListeners(userId)
 	cooldowns:ClearPlayer(userId)
 
 	local profile = DataStoreManager.GetProfile(player)
@@ -1598,5 +1738,15 @@ task.spawn(function()
 	while true do
 		task.wait(REFRESH_INTERVAL_SECONDS)
 		refreshLeaderboards(false)
+	end
+end)
+
+-- Lightweight in-memory podium check (no DataStore calls, fires PodiumUpdated only when signature changes)
+task.spawn(function()
+	while true do
+		task.wait(PODIUM_LIVE_POLL_SECONDS)
+		if #Players:GetPlayers() > 0 then
+			refreshPodiums(false)
+		end
 	end
 end)

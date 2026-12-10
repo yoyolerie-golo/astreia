@@ -27,7 +27,9 @@
 ]]
 
 local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")) :: any
 
@@ -59,10 +61,11 @@ local FORGE_RADIUS = 13
 local RITUAL_OFFSET = Vector3.new(0, 0, -56)
 local RITUAL_RADIUS = 14
 
--- South-east of the plaza, facing the Spawn <-> Wishing Well axis (0, Y, +36).
-local PODIUMS_OFFSET = Vector3.new(24, 0, 32)
-local PODIUMS_RADIUS = 10
-local PODIUMS_LOOK_OFFSET = Vector3.new(0, 0, 36)
+-- South-east champions esplanade beside the Leaderboard Monoliths, well clear
+-- of the Spawn <-> Wishing Well axis, StarForge, Campfire, and island rim.
+local PODIUMS_OFFSET = Vector3.new(37, 0, 38)
+local PODIUMS_RADIUS = 13
+local PODIUMS_LOOK_OFFSET = Vector3.new(6, 0, 30)
 
 type PodiumSpec = {
 	rank: number,
@@ -74,31 +77,32 @@ type PodiumSpec = {
 	rankTitle: string,
 }
 
+-- Noble curved arc (~8.16 studs centre-to-centre): #2 spectator-left, #1 centre, #3 spectator-right.
 local TOP_PODIUM_SPECS: { PodiumSpec } = {
 	{
 		rank = 1,
 		name = "Podium_1",
-		offset = Vector3.new(24.00, 0, 32.00),
-		height = 3.2,
-		apothem = 2.38,
+		offset = Vector3.new(38.00, 0, 38.00),
+		height = 4.6,
+		apothem = 2.45,
 		trimColor = Color3.fromRGB(230, 194, 122), -- #E6C27A Or
-		rankTitle = "1er — TOP CAPTURES",
+		rankTitle = "1er - TOP CAPTURES",
 	},
 	{
 		rank = 2,
 		name = "Podium_2",
-		offset = Vector3.new(22.03, 0, 26.85),
-		height = 2.3,
-		apothem = 2.12,
+		offset = Vector3.new(38.40, 0, 29.85),
+		height = 3.4,
+		apothem = 2.15,
 		trimColor = Color3.fromRGB(214, 226, 245), -- #D6E2F5 Argent
 		rankTitle = "2ème",
 	},
 	{
 		rank = 3,
 		name = "Podium_3",
-		offset = Vector3.new(23.80, 0, 37.51),
-		height = 1.6,
-		apothem = 2.08,
+		offset = Vector3.new(34.50, 0, 45.37),
+		height = 2.5,
+		apothem = 2.10,
 		trimColor = Color3.fromRGB(228, 162, 108), -- #E4A26C Bronze
 		rankTitle = "3ème",
 	},
@@ -1248,42 +1252,111 @@ end
 -- POI 3: Top 3 Twilight Podiums (V6.5 Phase 3 — AstreiaTopPodiums)
 -- ============================================================================
 
+local function isNonGroundHit(inst: Instance): boolean
+	if inst:IsA("Terrain") then
+		return false
+	end
+	if not inst:IsA("BasePart") then
+		return true
+	end
+	if not inst.CanCollide or inst.Transparency >= 0.9 then
+		return true
+	end
+	local cur: Instance? = inst
+	while cur do
+		local name = cur.Name
+		if name == "Flora" or name == "StarTree" or name == "TopPodiums" or name == "AstreiaPodiumDisplays" then
+			return true
+		end
+		if cur:FindFirstChildOfClass("Humanoid") ~= nil then
+			return true
+		end
+		cur = cur.Parent
+	end
+	return false
+end
+
+local function findGroundY(worldX: number, worldZ: number, fallbackY: number, ignoreInstances: { Instance }): number
+	local filter: { Instance } = {}
+	for _, inst in ipairs(ignoreInstances) do
+		table.insert(filter, inst)
+	end
+	local displays = Workspace:FindFirstChild("AstreiaPodiumDisplays")
+	if displays then
+		table.insert(filter, displays)
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character then
+			table.insert(filter, plr.Character)
+		end
+	end
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.IgnoreWater = true
+	params.FilterDescendantsInstances = filter
+
+	local startY = fallbackY + 40
+	local minY = fallbackY - 60
+
+	for _ = 1, 8 do
+		local remaining = startY - minY
+		if remaining <= 0.1 then
+			break
+		end
+		local result = Workspace:Raycast(Vector3.new(worldX, startY, worldZ), Vector3.new(0, -remaining, 0), params)
+		if not result then
+			break
+		end
+		if not isNonGroundHit(result.Instance) then
+			return result.Position.Y
+		end
+		table.insert(filter, result.Instance)
+		params.FilterDescendantsInstances = filter
+		startY = result.Position.Y - 0.05
+	end
+
+	return fallbackY
+end
+
 local function buildPodiumFaceRune(parent: Instance, faceCf: CFrame, bodyHeight: number)
-	local spineH = math.max(0.36, bodyHeight * 0.66)
-	local barOffset = spineH * 0.46
-	local barWidth = 0.44
+	local spineH = math.max(0.46, math.min(bodyHeight * 0.64, 2.2))
+	local barOffset = spineH * 0.45
+	local barWidth = 0.48
 
-	-- Central vertical luminous stem
-	neon(parent, "RuneSpine", Vector3.new(0.055, spineH, 0.04), faceCf, C.PodiumRune, 0.25)
+	-- Central vertical luminous stem (calmed Bloom)
+	neon(parent, "RuneSpine", Vector3.new(0.055, spineH, 0.04), faceCf, C.PodiumRune, 0.34)
 	-- Upper & lower horizontal rune serifs
-	neon(parent, "RuneBarTop", Vector3.new(barWidth, 0.05, 0.04), faceCf * CFrame.new(0, barOffset, 0), C.PodiumRune, 0.25)
-	neon(parent, "RuneBarBottom", Vector3.new(barWidth, 0.05, 0.04), faceCf * CFrame.new(0, -barOffset, 0), C.PodiumRune, 0.25)
+	neon(parent, "RuneBarTop", Vector3.new(barWidth, 0.05, 0.04), faceCf * CFrame.new(0, barOffset, 0), C.PodiumRune, 0.34)
+	neon(parent, "RuneBarBottom", Vector3.new(barWidth, 0.05, 0.04), faceCf * CFrame.new(0, -barOffset, 0), C.PodiumRune, 0.34)
 	-- Central geometric diamond sigil
-	neon(parent, "RuneDiamond", Vector3.new(0.18, 0.18, 0.045), faceCf * CFrame.Angles(0, 0, math.rad(45)), C.PodiumRune, 0.25)
+	neon(parent, "RuneDiamond", Vector3.new(0.18, 0.18, 0.045), faceCf * CFrame.Angles(0, 0, math.rad(45)), C.PodiumRune, 0.32)
 
-	if bodyHeight >= 1.1 then
-		local sideH = spineH * 0.56
+	if bodyHeight >= 1.2 then
+		local sideH = spineH * 0.54
 		for side = -1, 1, 2 do
-			neon(parent, "RuneWing", Vector3.new(0.045, sideH, 0.04), faceCf * CFrame.new(side * 0.34, 0, 0), C.PodiumRune, 0.25)
+			neon(parent, "RuneWing", Vector3.new(0.045, sideH, 0.04), faceCf * CFrame.new(side * 0.36, 0, 0), C.PodiumRune, 0.36)
 		end
 	end
 end
 
-local function buildPodiumPlaque(parent: Instance, baseCf: CFrame, spec: PodiumSpec)
+local function buildPodiumPlaque(parent: Instance, baseCf: CFrame, spec: PodiumSpec, bodyA: number)
 	local isFirst = spec.rank == 1
-	local plaqueW = if isFirst then 3.55 else 3.12
-	local plaqueH = if isFirst then 1.08 else 0.96
-	local plaqueY = 0.64
-	local plaqueZ = -(spec.apothem + 0.24)
-	local plaqueCf = baseCf * CFrame.new(0, plaqueY, plaqueZ) * CFrame.Angles(math.rad(14), 0, 0)
+	local plaqueW = if isFirst then 3.65 else 3.20
+	local plaqueH = if isFirst then 1.12 else 1.00
+	local plaqueY = math.clamp(spec.height * 0.44, 1.18, 1.98)
+	local plaqueZ = -(spec.apothem + 0.08)
+	local plaqueCf = baseCf * CFrame.new(0, plaqueY, plaqueZ) * CFrame.Angles(math.rad(10), 0, 0)
 
-	-- Subtle dark twilight support brackets behind the plaque
+	-- Dark twilight stone brackets anchoring the plaque cleanly to the column shaft
+	local bracketDepth = math.max(0.42, (spec.apothem + 0.08) - bodyA + 0.16)
+	local bracketZ = -(bodyA + (spec.apothem - bodyA) * 0.5)
 	for side = -1, 1, 2 do
 		part(
 			parent,
 			"PlaqueBracket",
-			Vector3.new(0.22, 0.56, 0.48),
-			baseCf * CFrame.new(side * (plaqueW * 0.32), 0.34, -(spec.apothem + 0.04)),
+			Vector3.new(0.24, 0.52, bracketDepth),
+			baseCf * CFrame.new(side * (plaqueW * 0.30), plaqueY - 0.04, bracketZ),
 			C.PodiumStoneDeep,
 			Enum.Material.Slate,
 			{ CastShadow = false }
@@ -1404,66 +1477,88 @@ local function buildPodiumPlaque(parent: Instance, baseCf: CFrame, spec: PodiumS
 	})
 end
 
-local function buildSinglePodium(parent: Instance, center: Vector3, lookTarget: Vector3, spec: PodiumSpec): Model
+local function buildSinglePodium(
+	parent: Instance,
+	center: Vector3,
+	lookTarget: Vector3,
+	spec: PodiumSpec,
+	ignoreInstances: { Instance }
+): Model
 	local podium = model(spec.name, parent)
 	podium:SetAttribute("Rank", spec.rank)
 	podium:SetAttribute("AstreiaRole", "TopPodiumSlot")
 
-	local pos = center + spec.offset
-	local targetFlat = Vector3.new(lookTarget.X, pos.Y, lookTarget.Z)
+	local rawPos = center + spec.offset
+	local groundY = findGroundY(rawPos.X, rawPos.Z, center.Y, ignoreInstances)
+	local pos = Vector3.new(rawPos.X, groundY, rawPos.Z)
+	local targetFlat = Vector3.new(lookTarget.X, groundY, lookTarget.Z)
 	local baseCf = CFrame.lookAt(pos, targetFlat)
 
 	local h = spec.height
 	local baseA = spec.apothem
-	local tierA = baseA - 0.24
-	local bodyA = baseA - 0.50
-	local neckA = baseA - 0.34
-	local capA = baseA - 0.16
+	local tierA = baseA - 0.22
+	local bodyA = baseA - 0.46
+	local neckA = baseA - 0.30
+	local capA = baseA - 0.14
 
-	-- Stepped octagonal twilight stone base
-	local footH = 0.28
-	local tierH = 0.24
+	-- Buried stone foundation skirt (groundY -> groundY - 2.5) so no corner ever floats on slopes
+	local skirtH = 2.5
+	octagonSlab(
+		podium,
+		"FoundationSkirt",
+		baseA + 0.06,
+		skirtH,
+		baseCf * CFrame.new(0, -skirtH * 0.5, 0),
+		C.PodiumStoneDeep,
+		Enum.Material.Slate,
+		{ CanCollide = true }
+	)
+
+	-- Stepped octagonal twilight stone plinth seated flush on groundY
+	local footH = 0.34
+	local tierH = 0.28
 	local baseTop = footH + tierH
-	local neckH = 0.16
-	local capH = 0.26
+	local neckH = 0.20
+	local capH = 0.30
 	local bodyTop = h - neckH - capH
-	local bodyH = math.max(0.4, bodyTop - baseTop)
+	local bodyH = math.max(0.6, bodyTop - baseTop)
 	local bodyCenterY = baseTop + bodyH * 0.5
 
 	octagonSlab(podium, "PlinthBase", baseA, footH, baseCf * CFrame.new(0, footH * 0.5, 0), C.PodiumStoneBase, Enum.Material.Slate, { CanCollide = true })
 	octagonSlab(podium, "PlinthTier", tierA, tierH, baseCf * CFrame.new(0, footH + tierH * 0.5, 0), C.PodiumStoneInset, Enum.Material.SmoothPlastic, { CanCollide = true })
 
-	-- Double metallic trim framing the base
-	octagonSlab(podium, "TrimBottomA", tierA + 0.06, 0.055, baseCf * CFrame.new(0, footH + 0.03, 0), spec.trimColor, Enum.Material.Metal, { CastShadow = false })
-	octagonSlab(podium, "TrimBottomB", tierA + 0.04, 0.055, baseCf * CFrame.new(0, baseTop - 0.03, 0), spec.trimColor, Enum.Material.Metal, { CastShadow = false })
+	-- Double metallic fillet framing the base (gold #E6C27A + rank trim)
+	octagonSlab(podium, "TrimBottomA", tierA + 0.06, 0.06, baseCf * CFrame.new(0, footH + 0.03, 0), Color3.fromRGB(230, 194, 122), Enum.Material.Metal, { CastShadow = false })
+	octagonSlab(podium, "TrimBottomB", tierA + 0.04, 0.06, baseCf * CFrame.new(0, baseTop - 0.03, 0), spec.trimColor, Enum.Material.Metal, { CastShadow = false })
 
-	-- Dark stone octagonal shaft
+	-- Tall twilight stone octagonal column shaft
 	octagonSlab(podium, "Body", bodyA, bodyH, baseCf * CFrame.new(0, bodyCenterY, 0), C.PodiumStoneDeep, Enum.Material.Slate, { CanCollide = true })
 
-	-- Stylized bioluminescent turquoise runes on front and lateral faces
-	for _, deg in { 0, -45, 45, -90, 90 } do
+	-- Stylized bioluminescent turquoise runes on lateral & rear column faces (front face showcases plaque cleanly)
+	for _, deg in { -45, 45, -90, 90, 180 } do
 		local faceCf = baseCf * CFrame.Angles(0, math.rad(deg), 0) * CFrame.new(0, bodyCenterY, -(bodyA + 0.02))
 		buildPodiumFaceRune(podium, faceCf, bodyH)
 	end
 
-	-- Molded capital & double metallic top trim
+	-- Molded capital & double metallic top fillet
 	octagonSlab(podium, "CapitalNeck", neckA, neckH, baseCf * CFrame.new(0, bodyTop + neckH * 0.5, 0), C.PodiumStoneBase, Enum.Material.SmoothPlastic, { CastShadow = false })
 	octagonSlab(podium, "CapitalTop", capA, capH, baseCf * CFrame.new(0, h - capH * 0.5, 0), C.PodiumStoneCap, Enum.Material.SmoothPlastic, { CanCollide = true })
-	octagonSlab(podium, "TrimTopA", capA + 0.05, 0.055, baseCf * CFrame.new(0, h - capH + 0.02, 0), spec.trimColor, Enum.Material.Metal, { CastShadow = false })
-	octagonSlab(podium, "TrimTopB", capA + 0.07, 0.055, baseCf * CFrame.new(0, h - 0.04, 0), spec.trimColor, Enum.Material.Metal, { CastShadow = false })
+	octagonSlab(podium, "TrimTopA", capA + 0.05, 0.06, baseCf * CFrame.new(0, h - capH + 0.03, 0), Color3.fromRGB(230, 194, 122), Enum.Material.Metal, { CastShadow = false })
+	octagonSlab(podium, "TrimTopB", capA + 0.07, 0.06, baseCf * CFrame.new(0, h - 0.04, 0), spec.trimColor, Enum.Material.Metal, { CastShadow = false })
 
-	-- Subtle inlaid turquoise rune ring on the top deck
-	runeRing(podium, baseCf * CFrame.new(0, h + 0.012, 0), capA - 0.44, 8, C.PodiumRune, 0.30)
+	-- Subtle inlaid turquoise rune ring flush on the top deck (calmed Bloom)
+	runeRing(podium, baseCf * CFrame.new(0, h - 0.01, 0), capA - 0.44, 8, C.PodiumRune, 0.36)
 
-	-- Inclined front golden plaque with PlaqueGui
-	buildPodiumPlaque(podium, baseCf, spec)
+	-- Inclined front golden plaque with PlaqueGui, clearly raised above the ground
+	buildPodiumPlaque(podium, baseCf, spec, bodyA)
 
-	-- Exact StandAnchor on top center, facing the viewer along the Spawn <-> Well axis
-	local topPos = pos + Vector3.new(0, h, 0)
+	-- Exact StandAnchor flush on top surface of CapitalTop, facing the observer
+	local topY = groundY + h
+	local topPos = Vector3.new(pos.X, topY, pos.Z)
 	local standAnchor = make("Part", {
 		Name = "StandAnchor",
-		Size = Vector3.new(0.4, 0.1, 0.4),
-		CFrame = CFrame.lookAt(topPos, Vector3.new(lookTarget.X, topPos.Y, lookTarget.Z)),
+		Size = Vector3.new(0.4, 0.05, 0.4),
+		CFrame = CFrame.lookAt(topPos, Vector3.new(lookTarget.X, topY, lookTarget.Z)),
 		Transparency = 1,
 		CanCollide = false,
 		CanQuery = false,
@@ -1471,6 +1566,7 @@ local function buildSinglePodium(parent: Instance, center: Vector3, lookTarget: 
 		CastShadow = false,
 		Parent = podium,
 	})
+	standAnchor:SetAttribute("TopSurfaceY", topY)
 	podium.PrimaryPart = standAnchor
 
 	-- Soft warm gold-turquoise accent light above the #1 pedestal
@@ -1506,10 +1602,11 @@ local function buildTopPodiums(hub: Instance, center: Vector3): Model
 	CollectionService:AddTag(podiums, "AstreiaTopPodiums")
 
 	local lookTarget = center + PODIUMS_LOOK_OFFSET
+	local ignoreInstances: { Instance } = { podiums }
 	local firstPodium: Model? = nil
 
 	for _, spec in ipairs(TOP_PODIUM_SPECS) do
-		local p = buildSinglePodium(podiums, center, lookTarget, spec)
+		local p = buildSinglePodium(podiums, center, lookTarget, spec, ignoreInstances)
 		if spec.rank == 1 then
 			firstPodium = p
 		end
@@ -1560,6 +1657,11 @@ function SocialHubBuilder.Build(island: any?, parent: Instance?): Model?
 	local existing = root:FindFirstChild("SocialHub")
 	if existing then
 		existing:Destroy()
+	end
+	-- Remove any stray standalone TopPodiums directly under SanctuaryIsle to avoid duplicates
+	local strayPodiums = root:FindFirstChild("TopPodiums")
+	if strayPodiums then
+		strayPodiums:Destroy()
 	end
 
 	local hub = model("SocialHub", root)

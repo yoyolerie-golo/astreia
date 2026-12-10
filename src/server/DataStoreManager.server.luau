@@ -141,6 +141,10 @@ local function getDailyQuestConfig(questId: string): Types.DailyQuestConfig?
 	return (Config.DailyQuestsById :: { [string]: Types.DailyQuestConfig })[questId]
 end
 
+local function getLoreFragmentConfig(fragmentId: string): Types.LoreFragmentConfig?
+	return (Config.LoreFragmentsById :: { [string]: Types.LoreFragmentConfig })[fragmentId]
+end
+
 local function getDataStoreKey(userId: number): string
 	return string.format("Player_%d", userId)
 end
@@ -248,6 +252,7 @@ local function createDefaultProfile(): Types.PlayerProfile
 		},
 		UnlockedBadges = {},
 		IntroSeen = false,
+		FoundLoreFragments = {},
 	}
 end
 
@@ -635,6 +640,25 @@ local function sanitizeProfile(rawData: any): Types.PlayerProfile
 		profile.IntroSeen = (profile.Stats.TotalStarsCaught > 0 or profile.Stats.TotalGachaRolls > 0)
 	end
 
+	-- V7 Phase 4: FoundLoreFragments (optional map validated against Config.LoreFragmentsById)
+	local foundLoreFragments: { [Types.LoreFragmentId]: boolean } = {}
+	local foundLoreCount = 0
+	if type(raw.FoundLoreFragments) == "table" then
+		for rawFragId, rawFound in pairs(raw.FoundLoreFragments :: { [any]: any }) do
+			if type(rawFragId) == "string" and rawFound == true then
+				local fragCfg = getLoreFragmentConfig(rawFragId)
+				if fragCfg ~= nil and not foundLoreFragments[fragCfg.Id] then
+					foundLoreFragments[fragCfg.Id] = true
+					foundLoreCount += 1
+				end
+			end
+		end
+	end
+	profile.FoundLoreFragments = foundLoreFragments
+	if #Config.LoreFragments > 0 and foundLoreCount >= #Config.LoreFragments then
+		profile.UnlockedTitles.StarArchivist = true
+	end
+
 	return profile
 end
 
@@ -808,6 +832,7 @@ local function syncPlayerAttributes(player: Player, profile: Types.PlayerProfile
 	player:SetAttribute("ActiveBoostMutationBonus", activeBoostMut)
 	player:SetAttribute("ActiveBoostSpeedMultiplier", activeBoostSpeed)
 	player:SetAttribute("ActiveBoostExpiresAt", latestExpiresAt)
+	CodexRewards.ApplyPlayerBaseWalkSpeed(player)
 
 	-- Schema v3: Daily Login replicated attributes
 	local dailyCooldown = Config.Gameplay.DailyLoginCooldownSeconds
@@ -853,6 +878,19 @@ local function syncPlayerAttributes(player: Player, profile: Types.PlayerProfile
 	player:SetAttribute("TutorialCompleted", tutorialDone)
 	player:SetAttribute("TutorialCurrentStep", tutorialStep)
 	player:SetAttribute("IntroSeen", profile.IntroSeen == true)
+
+	-- V7 Phase 4: Lore Fragments & Stardust replicated attributes
+	local loreFoundCount = 0
+	if profile.FoundLoreFragments then
+		for fragId, found in pairs(profile.FoundLoreFragments) do
+			if found == true and getLoreFragmentConfig(fragId) ~= nil then
+				loreFoundCount += 1
+			end
+		end
+	end
+	player:SetAttribute("LoreFragmentsFoundCount", loreFoundCount)
+	player:SetAttribute("LoreFragmentsTotalCount", #Config.LoreFragments)
+	player:SetAttribute("Stardust", profile.Stardust)
 
 	local social = Services.GetOptional("SocialManager") :: ServerTypes.SocialManagerApi?
 	if social then
@@ -1300,6 +1338,21 @@ local function onPlayerAdded(player: Player)
 
 	loadingUsers[userId] = true
 	loadFailedUsers[userId] = nil
+
+	player.CharacterAdded:Connect(function(character: Model)
+		task.spawn(function()
+			character:WaitForChild("Humanoid", 5)
+			if player.Parent ~= Players or player.Character ~= character then
+				return
+			end
+			local activeSession = sessions[userId]
+			if not activeSession then
+				return
+			end
+			CodexRewards.SyncPlayerAttributes(player, activeSession.Profile)
+			CodexRewards.ApplyPlayerBaseWalkSpeed(player)
+		end)
+	end)
 
 	local ok, loadedProfile = loadProfileFromDataStore(userId)
 	loadingUsers[userId] = nil

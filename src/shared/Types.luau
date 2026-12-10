@@ -28,6 +28,10 @@ export type StarId =
 	| "EclipseCrown"
 	| "AstralSovereign"
 	| "AstreiaHeart"
+	| "SanctuaryVeil"
+	| "AtollPrism"
+	| "SpireMeteorCore"
+	| "CrimsonZenith"
 
 export type MutationId =
 	"Lunar"
@@ -68,6 +72,19 @@ export type TitleId =
 	| "GoldenVIP"
 	| "DawnKeeper"
 	| "LaunchPioneer"
+	| "StarArchivist"
+
+export type LoreFragmentId =
+	"Lore_01"
+	| "Lore_02"
+	| "Lore_03"
+	| "Lore_04"
+	| "Lore_05"
+	| "Lore_06"
+	| "Lore_07"
+	| "Lore_08"
+	| "Lore_09"
+	| "Lore_10"
 
 export type IndexMilestoneId =
 	"Index25"
@@ -179,6 +196,8 @@ export type ErrorCode =
 	| "ERR_INVALID_RECIPE"
 	| "ERR_INSUFFICIENT_STARS"
 	| "ERR_INVALID_STAR_RARITY"
+	| "ERR_FRAGMENT_NOT_FOUND"
+	| "ERR_FRAGMENT_ALREADY_FOUND"
 	| "ERR_INTERNAL"
 
 -- ============================================================================
@@ -197,6 +216,12 @@ export type RarityConfig = {
 	AnnounceGlobally: boolean,
 }
 
+export type SecretStarCondition = {
+	RequiredIsland: IslandId,
+	RequiredWeather: WeatherId,
+	Clue: string,
+}
+
 export type StarConfig = {
 	Id: StarId,
 	DisplayName: string,
@@ -212,6 +237,7 @@ export type StarConfig = {
 	Biomes: { IslandId },
 	PreferredWeather: WeatherId?,
 	Description: string,
+	SecretCondition: SecretStarCondition?,
 }
 
 export type MutationConfig = {
@@ -486,6 +512,7 @@ export type PlayerProfile = {
 	Tutorial: PlayerTutorialState?,
 	UnlockedBadges: { [BadgeKey]: boolean }?,
 	IntroSeen: boolean?,
+	FoundLoreFragments: { [LoreFragmentId]: boolean }?,
 }
 
 export type WeatherState = {
@@ -1092,6 +1119,71 @@ export type SetEmotePayload = {
 export type PlayerEmoteChangedPayload = {
 	userId: number,
 	emoteId: EmoteId?,
+}
+
+-- ============================================================================
+-- Constellations & Observatory Types (Domain P - V7 Phase 2)
+-- ============================================================================
+
+export type ConstellationId =
+	"DawnTwilight"
+	| "MistsAndShards"
+	| "SolarEclipse"
+	| "CrownOfAstreia"
+	| "SecretStars"
+
+export type ConstellationConfig = {
+	Id: ConstellationId,
+	DisplayName: string,
+	Description: string,
+	BonusLabel: string,
+	StarIds: { StarId },
+	AzimuthDeg: number,
+	ElevationDeg: number,
+	Color: Color3,
+	LuckBonus: number?,
+	MutationBonus: number?,
+	WalkSpeedBonus: number?,
+	StardustBonus: number?,
+}
+
+export type ConstellationBonusSummary = {
+	CompletedCount: number,
+	CompletedIds: { [ConstellationId]: boolean },
+	LuckMultiplier: number,
+	MutationBonus: number,
+	WalkSpeedMultiplier: number,
+	StardustMultiplier: number,
+}
+
+-- ============================================================================
+-- Lore Fragments System Types (Domain Q - V7 Phase 4)
+-- ============================================================================
+
+export type LoreFragmentConfig = {
+	Id: LoreFragmentId,
+	Index: number,
+	Title: string,
+	IslandId: IslandId,
+	LocationHint: string,
+	LoreText: string,
+	Position: Vector3,
+	StardustReward: number,
+}
+
+export type CollectLoreFragmentPayload = {
+	fragmentId: LoreFragmentId,
+}
+
+export type CollectLoreFragmentResult = {
+	fragmentId: LoreFragmentId,
+	title: string,
+	loreText: string,
+	foundCount: number,
+	totalCount: number,
+	stardustGranted: number,
+	completedAll: boolean,
+	unlockedTitleId: TitleId?,
 }
 
 return {}

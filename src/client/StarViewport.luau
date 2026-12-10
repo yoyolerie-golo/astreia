@@ -768,6 +768,129 @@ local function buildFallback3DModel(star: ResolvedStar, mutationId: string?): Mo
 		makeGoldFilament(model, CFrame.Angles(math.rad(-32), math.rad(24), math.rad(16)), 1.62, 26, 0.045, CELESTIAL_GOLD, "GoldOrbit")
 		makeGoldFilament(model, CFrame.Angles(math.rad(54), math.rad(-18), math.rad(8)), 1.92, 26, 0.038, CELESTIAL_GOLD, "GoldOrbitOuter")
 		addOrbitalStarTriad(model, Vector3.zero, 1.88, 0.32, CELESTIAL_STAR_GOLD, sec, aura:Lerp(CELESTIAL_STAR_GOLD, 0.45))
+	elseif id == "SanctuaryVeil" then
+		local paleGold = sec:Lerp(CELESTIAL_STAR_GOLD, 0.4)
+		local warmGold = Color3.fromRGB(255, 212, 114)
+		-- Faceted twilight crystal-lantern + delicate golden ribs
+		makeGem(model, CFrame.identity, 0.9, 1.82, paleGold, aura)
+		for i = 0, 3 do
+			local a = i * math.pi / 2
+			local ribCf = CFrame.Angles(0, a, 0) * CFrame.new(0.54, 0, 0)
+			makePart(model, "Part", "LanternRib", Vector3.new(0.05, 0.92, 0.05), CELESTIAL_GOLD, ribCf * CFrame.new(-0.13, 0.44, 0) * CFrame.Angles(0, 0, math.rad(22)), Enum.Material.Metal)
+			makePart(model, "Part", "LanternRib", Vector3.new(0.05, 0.92, 0.05), CELESTIAL_GOLD, ribCf * CFrame.new(-0.13, -0.44, 0) * CFrame.Angles(0, 0, math.rad(-22)), Enum.Material.Metal)
+		end
+		-- Tilted golden crescent moon
+		local crescentCf = CFrame.new(-0.12, 0.06, 0) * CFrame.Angles(math.rad(14), math.rad(-22), math.rad(24))
+		local outerR = 1.54
+		for i = 0, 10 do
+			local frac = i / 10
+			local a = math.rad(72 + frac * 216)
+			local belly = math.sin(frac * math.pi)
+			local radialThick = 0.055 + 0.22 * belly
+			local segR = outerR - radialThick * 0.5
+			makePart(
+				model,
+				"Part",
+				"CrescentSeg",
+				Vector3.new(radialThick, 0.52, 0.06 + 0.09 * belly),
+				warmGold:Lerp(paleGold, 0.35 + 0.45 * (1 - belly)),
+				crescentCf * CFrame.new(math.cos(a) * segR, math.sin(a) * segR, 0) * CFrame.Angles(0, 0, a)
+			)
+		end
+		-- Two golden filigree rings + 3 tiny satellite fireflies
+		makeGoldFilament(model, CFrame.Angles(math.rad(34), math.rad(16), math.rad(-14)), 1.66, 22, 0.045, CELESTIAL_GOLD, "FiligreeRingA")
+		makeGoldFilament(model, CFrame.Angles(math.rad(-42), math.rad(-28), math.rad(22)), 1.9, 24, 0.04, CELESTIAL_GOLD, "FiligreeRingB")
+		for _, pos in { Vector3.new(1.4, 0.66, 0.46), Vector3.new(-1.34, -0.56, 0.74), Vector3.new(0.36, 0.84, -1.46) } do
+			makeBall(model, "FireflyGlow", 0.16, warmGold, CFrame.new(pos))
+			for side = -1, 1, 2 do
+				makeBall(model, "FireflyWing", Vector3.new(0.2, 0.04, 0.1), aura, CFrame.new(pos) * CFrame.new(side * 0.1, 0.06, 0) * CFrame.Angles(0, 0, side * math.rad(26)), Enum.Material.Glass, 0.36)
+			end
+		end
+	elseif id == "AtollPrism" then
+		local deepEmerald = aura:Lerp(Color3.fromRGB(26, 146, 148), 0.45)
+		local auroraMint = aura:Lerp(Color3.fromRGB(168, 255, 230), 0.35)
+		-- Double elongated tilted octagonal/diamond aurora prism
+		local prismA = CFrame.new(-0.18, 0.06, 0.08) * CFrame.Angles(math.rad(10), math.rad(18), math.rad(16))
+		makePart(model, "Part", "PrismCoreA1", Vector3.new(0.68, 1.66, 0.68), aura, prismA)
+		makePart(model, "Part", "PrismCoreA2", Vector3.new(0.68, 1.66, 0.68), sec, prismA * CFrame.Angles(0, math.rad(45), 0))
+		makeGem(model, prismA * CFrame.new(0, 1.26, 0), 0.68, 1.0, auroraMint, aura)
+		makeGem(model, prismA * CFrame.new(0, -1.26, 0), 0.68, 1.0, sec, deepEmerald)
+
+		local prismB = CFrame.new(0.66, -0.18, -0.3) * CFrame.Angles(math.rad(-14), math.rad(-24), math.rad(-22))
+		makePart(model, "Part", "PrismCoreB1", Vector3.new(0.46, 1.2, 0.46), sec, prismB)
+		makePart(model, "Part", "PrismCoreB2", Vector3.new(0.46, 1.2, 0.46), aura, prismB * CFrame.Angles(0, math.rad(45), 0))
+		makeGem(model, prismB * CFrame.new(0, 0.9, 0), 0.46, 0.72, auroraMint, sec)
+		makeGem(model, prismB * CFrame.new(0, -0.9, 0), 0.46, 0.72, aura, deepEmerald)
+
+		-- Three floating spiral crystalline shards + 2 fine tilted aurora ribbon rings
+		for i = 1, 3 do
+			local a = (i - 1) * (math.pi * 2 / 3) + 0.55
+			local r = 1.26 + (i - 1) * 0.24
+			local y = -0.66 + (i - 1) * 0.7
+			local shardCf = CFrame.new(math.cos(a) * r, y, math.sin(a) * r) * CFrame.Angles(math.rad(16), -a, math.rad(24 - i * 8))
+			makeGem(model, shardCf, 0.3 + i * 0.03, 0.76 + i * 0.1, if i == 2 then auroraMint else sec, aura)
+		end
+		makeRing(model, CFrame.Angles(math.rad(28), math.rad(14), math.rad(-22)), 1.76, 20, Vector3.new(0.055, 0.16, 0.46), aura, "AuroraRibbonA")
+		makeRing(model, CFrame.Angles(math.rad(-36), math.rad(-22), math.rad(26)), 2.04, 22, Vector3.new(0.05, 0.14, 0.48), sec, "AuroraRibbonB")
+	elseif id == "SpireMeteorCore" then
+		local deepMagma = aura:Lerp(Color3.fromRGB(218, 66, 28), 0.45)
+		local obsidianDark = Color3.fromRGB(30, 24, 42)
+		local obsidianMid = Color3.fromRGB(48, 38, 64)
+		-- Faceted incandescent golden-amber meteor core
+		makeBall(model, "MagmaHeart", 0.84, sec, CFrame.identity)
+		makeGem(model, CFrame.Angles(math.rad(14), 0, math.rad(10)), 1.24, 1.48, sec, aura)
+		makeGem(model, CFrame.Angles(math.rad(-18), math.rad(45), math.rad(-12)), 1.16, 1.36, aura, deepMagma)
+		-- Four orbiting dark obsidian shards (SmoothPlastic) with glowing golden edges
+		local shardOrbit = CFrame.Angles(math.rad(18), math.rad(10), math.rad(-16))
+		for i = 0, 3 do
+			local a = i * math.pi / 2 + 0.35
+			local r = if i % 2 == 0 then 1.62 else 1.76
+			local y = if i % 2 == 0 then 0.26 else -0.24
+			local shardCf = shardOrbit
+				* CFrame.new(math.cos(a) * r, y, math.sin(a) * r)
+				* CFrame.Angles(math.rad(18 + i * 14), -a + math.rad(25), math.rad(-16 + i * 9))
+			makeGem(model, shardCf, 0.52, 0.86, obsidianMid, obsidianDark, Enum.Material.SmoothPlastic)
+			makePart(model, "Part", "GoldEdgeBand", Vector3.new(0.55, 0.05, 0.55), sec, shardCf)
+			makePart(model, "Part", "GoldEdgeRidge", Vector3.new(0.05, 0.64, 0.05), aura, shardCf * CFrame.new(0.18, 0.04, 0.18) * CFrame.Angles(math.rad(-16), 0, math.rad(16)))
+		end
+		-- One tilted fiery orbital ring
+		makeRing(model, CFrame.Angles(math.rad(-32), math.rad(18), math.rad(24)), 2.0, 22, Vector3.new(0.085, 0.085, 0.44), aura, "MeteorOrbit")
+	elseif id == "CrimsonZenith" then
+		local rubyDark = aura:Lerp(Color3.fromRGB(130, 14, 46), 0.45)
+		local royalGold = sec:Lerp(CELESTIAL_STAR_GOLD, 0.5)
+		-- Central faceted ruby/crystal heart
+		makeGem(model, CFrame.identity, 1.08, 1.78, aura, rubyDark)
+		makeGem(model, CFrame.Angles(0, math.rad(45), 0), 0.78, 1.3, sec, aura)
+		-- Royal crown of 8 golden points
+		local crownTilt = CFrame.Angles(math.rad(12), 0, math.rad(-8))
+		makeRing(model, crownTilt * CFrame.new(0, 0.34, 0), 1.14, 22, Vector3.new(0.11, 0.14, 0.34), royalGold, "ZenithCrownBand")
+		for i = 1, 8 do
+			local a = (i / 8) * math.pi * 2
+			local isCardinal = (i % 2 == 0)
+			local spikeH = if isCardinal then 0.92 else 0.6
+			local spikeW = if isCardinal then 0.24 else 0.18
+			local spikeBase = crownTilt
+				* CFrame.Angles(0, -a, 0)
+				* CFrame.new(1.14, 0.36, 0)
+				* CFrame.Angles(0, 0, math.rad(if isCardinal then -14 else -10))
+			for side = 0, 1 do
+				makePart(model, "WedgePart", "ZenithSpike", Vector3.new(spikeW, spikeH, 0.15), if isCardinal then royalGold else sec,
+					spikeBase * CFrame.Angles(0, side * math.pi, 0) * CFrame.new(0, spikeH * 0.5, -0.075))
+			end
+			if isCardinal then
+				makeGem(model, spikeBase * CFrame.new(0, spikeH + 0.1, 0), 0.16, 0.24, aura, sec)
+			end
+		end
+		-- Two crossed celestial rings (gold + crimson) + 4 satellite stars
+		makeGoldFilament(model, CFrame.Angles(math.rad(34), math.rad(14), math.rad(-18)), 2.1, 26, 0.065, royalGold, "ZenithGoldRing")
+		makeRing(model, CFrame.Angles(math.rad(-40), math.rad(-26), math.rad(22)), 2.32, 26, Vector3.new(0.08, 0.08, 0.42), aura, "ZenithCrimsonRing")
+		for i = 1, 4 do
+			local a = (i / 4) * math.pi * 2 + math.pi / 4
+			local r = if i % 2 == 0 then 2.3 else 2.06
+			local y = if i % 2 == 0 then 0.66 else -0.6
+			local satCf = CFrame.new(math.cos(a) * r, y, math.sin(a) * r)
+			makeStar3D(model, "ZenithSat_" .. tostring(i), satCf, 0.34, if i % 2 == 0 then royalGold else aura:Lerp(sec, 0.45))
+		end
 	else
 		-- DawnSpark and any future star id: solar orb + golden orbital filament + 3D orbital stars + 4 diamond rays
 		local warm = aura:Lerp(Color3.fromRGB(255, 186, 98), 0.35)

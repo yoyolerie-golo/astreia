@@ -201,6 +201,10 @@ local function rollCometStar(
 	local totalWeight = 0
 
 	for _, star in ipairs(Config.Stars) do
+		if star.SecretCondition ~= nil then
+			continue
+		end
+
 		local rarity = Config.RaritiesById[star.Rarity]
 		if rarity and rarity.Order >= MIN_COMET_RARITY_ORDER then
 			local weight = star.Weight
@@ -223,7 +227,7 @@ local function rollCometStar(
 	end
 
 	if #candidates == 0 then
-		local fallbackStar = Config.Stars[#Config.Stars]
+		local fallbackStar = Config.StarsById.AstreiaHeart or Config.Stars[1]
 		local fallbackRarity = Config.RaritiesById[fallbackStar.Rarity]
 		return fallbackStar, fallbackRarity
 	end

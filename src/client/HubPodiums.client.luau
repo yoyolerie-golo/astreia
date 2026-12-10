@@ -290,52 +290,229 @@ end
 -- Avatar Preparation & Exact Pedestal Placement
 -- ============================================================================
 
-local function sanitizeAndPlaceRig(rig: Model, standAnchor: BasePart)
+local function resolvePodiumTopY(slot: PodiumSlot): number
+	local capitalTop = slot.model:FindFirstChild("CapitalTop")
+	if capitalTop and capitalTop:IsA("BasePart") then
+		return capitalTop.Position.Y + capitalTop.Size.Y * 0.5
+	end
+	local attrTopY = slot.standAnchor:GetAttribute("TopSurfaceY")
+	if type(attrTopY) == "number" then
+		return attrTopY
+	end
+	return slot.standAnchor.Position.Y
+end
+
+local function getUprightSurfaceCFrame(slot: PodiumSlot): CFrame
+	local targetTopY = resolvePodiumTopY(slot)
+	local anchorPos = slot.standAnchor.Position
+	local pos = Vector3.new(anchorPos.X, targetTopY, anchorPos.Z)
+	local look = slot.standAnchor.CFrame.LookVector
+	local flatLook = Vector3.new(look.X, 0, look.Z)
+	if flatLook.Magnitude < 0.001 then
+		flatLook = Vector3.new(0, 0, -1)
+	else
+		flatLook = flatLook.Unit
+	end
+	return CFrame.lookAt(pos, pos + flatLook)
+end
+
+local function getPartLowestY(part: BasePart): number
+	local cf = part.CFrame
+	local half = part.Size * 0.5
+	local right = cf.RightVector
+	local up = cf.UpVector
+	local look = cf.LookVector
+	local extentY = math.abs(right.Y) * half.X + math.abs(up.Y) * half.Y + math.abs(look.Y) * half.Z
+	return cf.Position.Y - extentY
+end
+
+local function computeFeetBottomY(rig: Model): number
+	local hrpInst = rig:FindFirstChild("HumanoidRootPart")
+	local hrp: BasePart? = if hrpInst and hrpInst:IsA("BasePart") then hrpInst else nil
+	local humanoid = rig:FindFirstChildOfClass("Humanoid")
+
+	local function isPlausibleFootY(y: number): boolean
+		if not hrp then
+			return true
+		end
+		return y >= (hrp.Position.Y - 10.0) and y <= (hrp.Position.Y + 2.0)
+	end
+
+	-- Priority 1 (R15): direct LeftFoot / RightFoot children (ignores Accessories, capes, wings, tools)
+	local leftFoot = rig:FindFirstChild("LeftFoot")
+	local rightFoot = rig:FindFirstChild("RightFoot")
+	local r15MinY: number? = nil
+	if leftFoot and leftFoot:IsA("BasePart") then
+		local y = getPartLowestY(leftFoot)
+		if isPlausibleFootY(y) then
+			r15MinY = y
+		end
+	end
+	if rightFoot and rightFoot:IsA("BasePart") then
+		local y = getPartLowestY(rightFoot)
+		if isPlausibleFootY(y) then
+			r15MinY = if r15MinY then math.min(r15MinY, y) else y
+		end
+	end
+	if r15MinY then
+		return r15MinY
+	end
+
+	-- Priority 2 (R6): direct Left Leg / Right Leg children
+	local leftLegR6 = rig:FindFirstChild("Left Leg")
+	local rightLegR6 = rig:FindFirstChild("Right Leg")
+	local r6MinY: number? = nil
+	if leftLegR6 and leftLegR6:IsA("BasePart") then
+		local y = getPartLowestY(leftLegR6)
+		if isPlausibleFootY(y) then
+			r6MinY = y
+		end
+	end
+	if rightLegR6 and rightLegR6:IsA("BasePart") then
+		local y = getPartLowestY(rightLegR6)
+		if isPlausibleFootY(y) then
+			r6MinY = if r6MinY then math.min(r6MinY, y) else y
+		end
+	end
+	if r6MinY then
+		return r6MinY
+	end
+
+	-- Priority 3: Humanoid HipHeight formula
+	if humanoid and hrp then
+		return hrp.Position.Y - (humanoid.HipHeight + hrp.Size.Y * 0.5)
+	end
+
+	-- Priority 4: Stylized Celestial Mannequin boots / legs
+	local mannequinMinY: number? = nil
+	for _, partName in { "LeftLegBoot", "RightLegBoot", "LeftLeg", "RightLeg" } do
+		local legPart = rig:FindFirstChild(partName)
+		if legPart and legPart:IsA("BasePart") then
+			local y = getPartLowestY(legPart)
+			mannequinMinY = if mannequinMinY then math.min(mannequinMinY, y) else y
+		end
+	end
+	if mannequinMinY then
+		return mannequinMinY
+	end
+
+	-- Final fallback
+	local boxCf, boxSize = rig:GetBoundingBox()
+	return boxCf.Position.Y - boxSize.Y * 0.5
+end
+
+local function freezeHumanoid(humanoid: Humanoid)
+	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	humanoid.NameDisplayDistance = 0
+	humanoid.HealthDisplayDistance = 0
+	humanoid.AutoRotate = false
+	humanoid.WalkSpeed = 0
+	humanoid.JumpPower = 0
+	pcall(function()
+		humanoid.EvaluateStateMachine = false
+	end)
+	for _, state in ipairs(DISABLED_HUMANOID_STATES) do
+		pcall(function()
+			humanoid:SetStateEnabled(state, false)
+		end)
+	end
+end
+
+local function sanitizeAndPlaceRig(rig: Model, slot: PodiumSlot, gen: number): boolean
+	local humanoid: Humanoid? = nil
 	for _, desc in rig:GetDescendants() do
-		if desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("ModuleScript") or desc:IsA("Sound") or desc:IsA("ForceField") or desc:IsA("BillboardGui") then
+		if
+			desc:IsA("Script")
+			or desc:IsA("LocalScript")
+			or desc:IsA("ModuleScript")
+			or desc:IsA("Sound")
+			or desc:IsA("ForceField")
+			or desc:IsA("BillboardGui")
+			or desc:IsA("Animator")
+		then
 			desc:Destroy()
 		elseif desc:IsA("BasePart") then
-			desc.Anchored = true
 			desc.CanCollide = false
 			desc.CanQuery = false
 			desc.CanTouch = false
 			desc.CastShadow = false
+			desc.AssemblyLinearVelocity = Vector3.zero
+			desc.AssemblyAngularVelocity = Vector3.zero
+		elseif desc:IsA("Motor6D") then
+			desc.Transform = CFrame.identity
 		elseif desc:IsA("Humanoid") then
-			desc.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-			desc.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
-			desc.NameDisplayDistance = 0
-			desc.HealthDisplayDistance = 0
-			desc.AutoRotate = false
-			desc.WalkSpeed = 0
-			desc.JumpPower = 0
-			pcall(function()
-				desc.EvaluateStateMachine = false
-			end)
-			for _, state in ipairs(DISABLED_HUMANOID_STATES) do
-				pcall(function()
-					desc:SetStateEnabled(state, false)
-				end)
+			humanoid = desc
+			freezeHumanoid(desc)
+		end
+	end
+
+	local hrpInst = rig:FindFirstChild("HumanoidRootPart")
+	local hrp: BasePart? = if hrpInst and hrpInst:IsA("BasePart") then hrpInst else nil
+	if hrp then
+		rig.PrimaryPart = hrp
+		hrp.PivotOffset = CFrame.identity
+	end
+
+	local surfaceCf = getUprightSurfaceCFrame(slot)
+	local targetTopY = surfaceCf.Position.Y
+
+	if humanoid and hrp then
+		-- Anchor ONLY HumanoidRootPart while limbs remain unanchored so Motor6D joints
+		-- assemble the real standing R15/R6 pose inside Workspace before measuring feet.
+		for _, desc in rig:GetDescendants() do
+			if desc:IsA("BasePart") then
+				desc.Anchored = (desc == hrp)
 			end
 		end
+
+		local tempCf = surfaceCf * CFrame.new(0, 3.5, 0)
+		hrp.CFrame = tempCf
+		rig:PivotTo(tempCf)
+
+		-- Parent into Workspace BEFORE waiting for joint assembly & measuring feet
+		rig.Parent = displayFolder
+
+		-- Wait 2 Heartbeats so Roblox's Motor6D solver snaps legs, feet and accessories into place
+		RunService.Heartbeat:Wait()
+		RunService.Heartbeat:Wait()
+
+		if slot.generation ~= gen or slot.model.Parent == nil or slot.standAnchor.Parent == nil or rig.Parent == nil then
+			destroySafe(rig)
+			return false
+		end
+
+		local finalTopY = resolvePodiumTopY(slot)
+		local feetBottomY = computeFeetBottomY(rig)
+		local liftY = finalTopY - feetBottomY
+
+		-- Translate vertically so the soles of LeftFoot/RightFoot rest flush on CapitalTop
+		rig:PivotTo(rig:GetPivot() + Vector3.new(0, liftY, 0))
+
+		-- Lock every part in place and freeze the Humanoid
+		for _, desc in rig:GetDescendants() do
+			if desc:IsA("BasePart") then
+				desc.Anchored = true
+				desc.AssemblyLinearVelocity = Vector3.zero
+				desc.AssemblyAngularVelocity = Vector3.zero
+			end
+		end
+		freezeHumanoid(humanoid)
+		return true
 	end
 
-	if rig.PrimaryPart == nil then
-		local hrp = rig:FindFirstChild("HumanoidRootPart")
-		if hrp and hrp:IsA("BasePart") then
-			rig.PrimaryPart = hrp
+	-- Static Celestial Mannequin (no Humanoid / no Motor6D)
+	for _, desc in rig:GetDescendants() do
+		if desc:IsA("BasePart") then
+			desc.Anchored = true
 		end
 	end
-
-	-- Orient upright facing the observer along StandAnchor.CFrame
-	rig:PivotTo(standAnchor.CFrame)
-
-	-- Exact feet placement via GetBoundingBox so feet rest flush on the top slab
-	local boxCf, boxSize = rig:GetBoundingBox()
-	local bottomY = boxCf.Position.Y - boxSize.Y * 0.5
-	local targetY = standAnchor.Position.Y
-	local liftY = targetY - bottomY
-	local currentPivot = rig:GetPivot()
-	rig:PivotTo(currentPivot + Vector3.new(0, liftY, 0))
+	rig:PivotTo(surfaceCf)
+	local feetBottomY = computeFeetBottomY(rig)
+	local liftY = targetTopY - feetBottomY
+	rig:PivotTo(rig:GetPivot() + Vector3.new(0, liftY, 0))
+	rig.Parent = displayFolder
+	return true
 end
 
 local function fetchAvatarRig(userId: number, rank: number): Model
@@ -467,7 +644,10 @@ local function ensureChampionSparkles(slot: PodiumSlot)
 	if slot.rank ~= 1 then
 		return
 	end
+	local surfaceCf = getUprightSurfaceCFrame(slot)
+	local vfxCf = surfaceCf * CFrame.new(0, 2.7, 0)
 	if slot.championVfxPart and slot.championVfxPart.Parent then
+		slot.championVfxPart.CFrame = vfxCf
 		if slot.championEmitter then
 			slot.championEmitter.Rate = if Settings.reducedMotion() then 3 else 8
 		end
@@ -478,7 +658,7 @@ local function ensureChampionSparkles(slot: PodiumSlot)
 		displayFolder,
 		"ChampionPodiumSparkles",
 		Vector3.new(2.2, 4.2, 2.2),
-		slot.standAnchor.CFrame * CFrame.new(0, 2.7, 0),
+		vfxCf,
 		RANK_COLORS[1],
 		Enum.Material.SmoothPlastic,
 		1
@@ -531,10 +711,13 @@ local function updateChampionCompanion(slot: PodiumSlot, starId: string)
 
 	ensureChampionSparkles(slot)
 
-	local baseCf = slot.standAnchor.CFrame * CFrame.new(1.85, 4.45, -0.35)
+	-- Frame companion gracefully outside/above the champion's shoulder & wide accessories (targetTopY + 5.25)
+	local surfaceCf = getUprightSurfaceCFrame(slot)
+	local baseCf = surfaceCf * CFrame.new(2.95, 5.25, -0.20)
 	slot.companionBaseCf = baseCf
 
 	if slot.companionModel and slot.companionModel.Parent and slot.companionStarId == starId and slot.companionUpgraded then
+		slot.companionModel:PivotTo(baseCf)
 		return
 	end
 
@@ -607,7 +790,7 @@ local function updateSlotPrompt(slot: PodiumSlot, entry: PodiumEntry?)
 		prompt.KeyboardKeyCode = Enum.KeyCode.E
 		prompt.GamepadKeyCode = Enum.KeyCode.ButtonX
 		prompt.HoldDuration = 0
-		prompt.MaxActivationDistance = 12
+		prompt.MaxActivationDistance = 14
 		prompt.RequiresLineOfSight = false
 		prompt.Parent = anchor
 		slot.prompt = prompt
@@ -720,9 +903,16 @@ local function applyEntryToSlot(slot: PodiumSlot, entry: PodiumEntry?)
 			destroySafe(rig)
 			return
 		end
-		sanitizeAndPlaceRig(rig, slot.standAnchor)
 		destroySafe(slot.rig)
-		rig.Parent = displayFolder
+		slot.rig = nil
+		local mounted = sanitizeAndPlaceRig(rig, slot, gen)
+		if not mounted then
+			return
+		end
+		if slot.generation ~= gen or slot.model.Parent == nil or slot.standAnchor.Parent == nil then
+			destroySafe(rig)
+			return
+		end
 		slot.rig = rig
 	end)
 end

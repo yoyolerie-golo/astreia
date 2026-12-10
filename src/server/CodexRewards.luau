@@ -23,6 +23,8 @@ export type CodexBonus = {
 
 local FIRST_DISCOVERY_STARDUST_RATIO = 0.50
 local MUTATION_MASTERY_SELL_MULTIPLIER = 1.15
+local BASE_WALK_SPEED = 16
+local WALK_SPEED_TEMP_BOOST_THRESHOLD = BASE_WALK_SPEED * 1.15
 
 local CodexRewards = {}
 
@@ -93,14 +95,89 @@ function CodexRewards.GetFirstDiscoveryStardustBonus(starId: Types.StarId): numb
 	return math.max(5, math.floor(starCfg.BaseStardust * FIRST_DISCOVERY_STARDUST_RATIO + 0.5))
 end
 
+function CodexRewards.GetConstellationBonus(profile: Types.PlayerProfile): Types.ConstellationBonusSummary
+	local completedCount = 0
+	local completedIds: { [Types.ConstellationId]: boolean } = {}
+	local totalLuck = 0.0
+	local totalMutation = 0.0
+	local totalWalkSpeed = 0.0
+	local totalStardust = 0.0
+
+	local unlockedAuras = profile.UnlockedAuras
+	for _, constellation in ipairs(Config.Constellations) do
+		if #constellation.StarIds > 0 then
+			local allUnlocked = true
+			for _, starId in ipairs(constellation.StarIds) do
+				local rawValue: any = unlockedAuras[starId]
+				local isUnlocked = if type(rawValue) == "number" then rawValue > 0 else rawValue == true
+				if not isUnlocked then
+					allUnlocked = false
+					break
+				end
+			end
+
+			if allUnlocked then
+				completedCount += 1
+				completedIds[constellation.Id] = true
+				totalLuck += constellation.LuckBonus or 0.0
+				totalMutation += constellation.MutationBonus or 0.0
+				totalWalkSpeed += constellation.WalkSpeedBonus or 0.0
+				totalStardust += constellation.StardustBonus or 0.0
+			end
+		end
+	end
+
+	return {
+		CompletedCount = completedCount,
+		CompletedIds = completedIds,
+		LuckMultiplier = 1.0 + totalLuck,
+		MutationBonus = totalMutation,
+		WalkSpeedMultiplier = 1.0 + totalWalkSpeed,
+		StardustMultiplier = 1.0 + totalStardust,
+	}
+end
+
+function CodexRewards.ApplyPlayerBaseWalkSpeed(player: Player)
+	local character = player.Character
+	if not character then
+		return
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 then
+		return
+	end
+
+	local activeBoostSpeed = player:GetAttribute("ActiveBoostSpeedMultiplier")
+	if type(activeBoostSpeed) == "number" and activeBoostSpeed > 1.0 then
+		return
+	end
+
+	local rawMult = player:GetAttribute("ConstellationWalkSpeedMultiplier")
+	local walkSpeedMultiplier = if type(rawMult) == "number" and rawMult >= 1.0 then rawMult else 1.0
+
+	if humanoid.WalkSpeed > 0 and humanoid.WalkSpeed <= WALK_SPEED_TEMP_BOOST_THRESHOLD then
+		humanoid.WalkSpeed = BASE_WALK_SPEED * walkSpeedMultiplier
+	end
+end
+
 function CodexRewards.SyncPlayerAttributes(player: Player, profile: Types.PlayerProfile)
 	local bonus = CodexRewards.GetBonus(profile)
 	local mutationMastery = CodexRewards.HasMutationMastery(profile)
+	local constBonus = CodexRewards.GetConstellationBonus(profile)
+
 	player:SetAttribute("CodexDiscoveredCount", bonus.DiscoveredCount)
 	player:SetAttribute("CodexLuckMultiplier", bonus.LuckMultiplier)
 	player:SetAttribute("CodexTierName", bonus.TierName)
 	player:SetAttribute("MutationMasteryUnlocked", mutationMastery)
 	player:SetAttribute("CodexSellMultiplier", if mutationMastery then MUTATION_MASTERY_SELL_MULTIPLIER else 1.0)
+
+	player:SetAttribute("ConstellationsCompletedCount", constBonus.CompletedCount)
+	player:SetAttribute("ConstellationLuckMultiplier", constBonus.LuckMultiplier)
+	player:SetAttribute("ConstellationMutationBonus", constBonus.MutationBonus)
+	player:SetAttribute("ConstellationWalkSpeedMultiplier", constBonus.WalkSpeedMultiplier)
+	player:SetAttribute("ConstellationStardustMultiplier", constBonus.StardustMultiplier)
+
+	CodexRewards.ApplyPlayerBaseWalkSpeed(player)
 end
 
 return table.freeze(CodexRewards)

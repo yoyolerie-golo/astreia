@@ -167,7 +167,7 @@ local function applyPlayerSpeedBoost(player: Player, speedMultiplier: number)
 		return
 	end
 
-	local baseWalkSpeed = 16
+	local baseWalkSpeed = 16 * (tonumber(player:GetAttribute("ConstellationWalkSpeedMultiplier")) or 1)
 	if speedMultiplier > 1.0 then
 		local walkFactor = math.min(1.25, 1.0 + (speedMultiplier - 1.0) * 0.45)
 		humanoid.WalkSpeed = math.floor(baseWalkSpeed * walkFactor + 0.5)

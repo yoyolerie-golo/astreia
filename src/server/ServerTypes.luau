@@ -39,6 +39,7 @@ export type StarSpawnerApi = {
 	ReleaseStar: (instanceId: string, userId: number) -> (),
 	ConsumeStar: (instanceId: string, reason: Types.StarDespawnReason, caughtByUserId: number?) -> boolean,
 	SpawnAdminBurst: (origin: Vector3, count: number) -> number,
+	ForceSpawnSecretStar: (starId: Types.StarId, nearPlayer: Player?) -> boolean,
 	GetActiveStarCount: () -> number,
 }
 
@@ -234,6 +235,10 @@ export type OfflineLeaderboardSummary = {
 export type LeaderboardBoardApi = {
 	RefreshPodiums: () -> (),
 	GetCachedPlayerSummary: ((userId: number) -> OfflineLeaderboardSummary?)?,
+}
+
+export type LoreManagerApi = {
+	CollectAllForPlayer: (player: Player) -> number,
 }
 
 return {}

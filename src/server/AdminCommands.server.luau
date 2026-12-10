@@ -23,6 +23,7 @@
 	  /testv3 [all|trade|mythic|daily|tutorial] (Studio uniquement : test rapide V3/V4)
 	  /testv5 [all|forge|afk|ritual|badge] (Studio uniquement : test rapide V5)
 	  /testv65 [all|streak [0..25]|tease [weatherId] [5..180]|podiums] (Studio / admin autorisé : test rapide V6.5)
+	  /testv7 [all|telescope|constellation [id|all]|secret [starId]|lore|portal] (Studio / admin autorisé : test rapide V7)
 	ServerScriptService.Server.AdminCommands
 ]]
 
@@ -98,6 +99,18 @@ for _, mutationCfg in ipairs(Config.Mutations) do
 	mutationLookupByLower[string.lower(mutationCfg.Id)] = mutationCfg.Id
 end
 
+local constellationLookupByLower: { [string]: Types.ConstellationId } = {}
+for _, constellationCfg in ipairs(Config.Constellations) do
+	constellationLookupByLower[string.lower(constellationCfg.Id)] = constellationCfg.Id
+end
+
+local secretStarLookupByLower: { [string]: Types.StarId } = {}
+for _, starCfg in ipairs(Config.Stars) do
+	if starCfg.SecretCondition ~= nil then
+		secretStarLookupByLower[string.lower(starCfg.Id)] = starCfg.Id
+	end
+end
+
 local ADMIN_COMMAND_NAMES: { [string]: boolean } = {
 	adminweather = true,
 	admindrop = true,
@@ -115,9 +128,10 @@ local ADMIN_COMMAND_NAMES: { [string]: boolean } = {
 	testv3 = true,
 	testv5 = true,
 	testv65 = true,
+	testv7 = true,
 }
 
-local PRELAUNCH_EXPECTED_REMOTES = 59
+local PRELAUNCH_EXPECTED_REMOTES = 60
 local PRELAUNCH_KEY_SERVICES: { string } = {
 	"DataStoreManager",
 	"StarSpawner",
@@ -139,6 +153,7 @@ local PRELAUNCH_KEY_SERVICES: { string } = {
 	"SocialManager",
 	"LeaderboardBoard",
 	"LaunchBonuses",
+	"LoreManager",
 }
 
 local hookedUsers: { [number]: boolean } = {}
@@ -847,7 +862,7 @@ local function handlePrelaunch(player: Player)
 		if dsStatus.BindToCloseRegistered then "OUI" else "NON"
 	))
 
-	-- 2. Remotes Audit (59 attendus)
+	-- 2. Remotes Audit (60 attendus)
 	local remotesFolder = ReplicatedStorage:FindFirstChild("Remotes")
 	local expectedFuncCount = 0
 	local okFuncCount = 0
@@ -1441,6 +1456,228 @@ local function handleTestV65(player: Player, rawMode: string?, rawArg2: string?,
 	))
 end
 
+local function handleTestV7(player: Player, rawMode: string?, rawArg2: string?)
+	if not isAuthorizedAdmin(player) then
+		warn("[ASTREIA.AdminCommands] /testv7 est réservé à Studio et aux administrateurs autorisés.")
+		return
+	end
+
+	local mode = if rawMode and #rawMode > 0 then string.lower(rawMode) else "all"
+	if
+		mode ~= "all"
+		and mode ~= "telescope"
+		and mode ~= "constellation"
+		and mode ~= "secret"
+		and mode ~= "lore"
+		and mode ~= "portal"
+	then
+		warn(string.format(
+			"[ASTREIA.TestV7] Sous-commande inconnue '%s'. Usage : /testv7 [all | telescope | constellation [DawnTwilight|MistsAndShards|SolarEclipse|CrownOfAstreia|SecretStars|all] | secret [SanctuaryVeil|AtollPrism|SpireMeteorCore|CrimsonZenith] | lore | portal]",
+			mode
+		))
+		return
+	end
+
+	local function teleportLookAt(position: Vector3, lookTarget: Vector3, label: string): boolean
+		local character = player.Character
+		local hrp = if character then character:FindFirstChild("HumanoidRootPart") else nil
+		if not character or not hrp or not hrp:IsA("BasePart") then
+			warn(string.format("[ASTREIA.TestV7] Personnage introuvable pour téléporter %s vers %s.", player.Name, label))
+			return false
+		end
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		character:PivotTo(CFrame.lookAt(position, lookTarget))
+		print(string.format("[ASTREIA.TestV7] %s (%d) téléporté devant %s.", player.Name, player.UserId, label))
+		return true
+	end
+
+	local function runTelescope(): boolean
+		return teleportLookAt(
+			Vector3.new(0, 64, -5),
+			Vector3.new(0, 64, -12),
+			"le Télescope de l'Observatoire"
+		)
+	end
+
+	local function runPortal(): boolean
+		return teleportLookAt(
+			Vector3.new(-243, 144, -267),
+			Vector3.new(-254, 144, -276),
+			"le Portail Céleste Éteint (CelestialSpire)"
+		)
+	end
+
+	local function runConstellation(rawTarget: string?): boolean
+		local arg = if rawTarget and #rawTarget > 0 then string.lower(rawTarget) else "dawntwilight"
+		local targets: { Types.ConstellationConfig } = {}
+		local targetLabel = arg
+
+		if arg == "all" then
+			for _, cfg in ipairs(Config.Constellations) do
+				table.insert(targets, cfg)
+			end
+			targetLabel = "all (5 constellations)"
+		else
+			local matchedId = constellationLookupByLower[arg]
+			local matchedCfg = if matchedId then Config.ConstellationsById[matchedId] else nil
+			if not matchedCfg then
+				warn(string.format(
+					"[ASTREIA.TestV7] Constellation inconnue '%s'. Valeurs valides : DawnTwilight, MistsAndShards, SolarEclipse, CrownOfAstreia, SecretStars, all.",
+					tostring(rawTarget)
+				))
+				return false
+			end
+			table.insert(targets, matchedCfg)
+			targetLabel = matchedCfg.Id
+		end
+
+		local newlyUnlockedCount = 0
+		local ok, errCode, errMsg = DataStoreManager.MutateProfile(
+			player,
+			"TestV7Constellation",
+			function(profile: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
+				for _, constCfg in ipairs(targets) do
+					for _, starId in ipairs(constCfg.StarIds) do
+						local current = profile.UnlockedAuras[starId]
+						if current == nil or current <= 0 then
+							profile.UnlockedAuras[starId] = 1
+							newlyUnlockedCount += 1
+						end
+						local starCfg = Config.StarsById[starId]
+						local rarityCfg = if starCfg then Config.RaritiesById[starCfg.Rarity] else nil
+						if rarityCfg and rarityCfg.Order > profile.Stats.BestRarityOrder then
+							profile.Stats.BestRarityOrder = rarityCfg.Order
+						end
+					end
+				end
+				return true, nil, nil
+			end
+		)
+
+		if not ok then
+			warn(string.format(
+				"[ASTREIA.TestV7] Échec déblocage constellation '%s' pour %s (%s): %s",
+				targetLabel,
+				player.Name,
+				tostring(errCode),
+				tostring(errMsg)
+			))
+			return false
+		end
+
+		local updatedProfile = DataStoreManager.GetProfile(player)
+		if updatedProfile then
+			CodexRewards.SyncPlayerAttributes(player, updatedProfile)
+			CodexRewards.ApplyPlayerBaseWalkSpeed(player)
+			DataStoreManager.PushProfileUpdate(player, "TestV7Constellation")
+
+			local bonus = CodexRewards.GetConstellationBonus(updatedProfile)
+			local luckPct = math.floor((bonus.LuckMultiplier - 1) * 100 + 0.5)
+			local mutPct = math.floor(bonus.MutationBonus * 100 + 0.5)
+			local speedPct = math.floor((bonus.WalkSpeedMultiplier - 1) * 100 + 0.5)
+			local dustPct = math.floor((bonus.StardustMultiplier - 1) * 100 + 0.5)
+			print(string.format(
+				"[ASTREIA.TestV7] Constellation '%s' débloquée pour %s (+%d étoile(s)) | Complétées: %d/%d | Bonus passifs actifs : Chance +%d%% | Mutation +%d%% | Vitesse +%d%% | Stardust +%d%%",
+				targetLabel,
+				player.Name,
+				newlyUnlockedCount,
+				bonus.CompletedCount,
+				#Config.Constellations,
+				luckPct,
+				mutPct,
+				speedPct,
+				dustPct
+			))
+		end
+		return true
+	end
+
+	local function runSecret(rawStar: string?): boolean
+		local targetStarId: Types.StarId = "AtollPrism"
+		if rawStar and #rawStar > 0 then
+			local matched = secretStarLookupByLower[string.lower(rawStar)]
+			if not matched then
+				warn(string.format(
+					"[ASTREIA.TestV7] Étoile secrète inconnue '%s'. Valeurs valides : SanctuaryVeil, AtollPrism, SpireMeteorCore, CrimsonZenith.",
+					rawStar
+				))
+				return false
+			end
+			targetStarId = matched
+		end
+
+		local spawned = StarSpawner.ForceSpawnSecretStar(targetStarId, player)
+		if spawned then
+			print(string.format(
+				"[ASTREIA.TestV7] Étoile Secrète '%s' apparue devant %s (%d).",
+				targetStarId,
+				player.Name,
+				player.UserId
+			))
+		else
+			warn(string.format(
+				"[ASTREIA.TestV7] Impossible de faire apparaître l'Étoile Secrète '%s' (plafond actif atteint ou étoile invalide).",
+				targetStarId
+			))
+		end
+		return spawned
+	end
+
+	local function runLore(): boolean
+		local loreManager = Services.GetOptional("LoreManager") :: ServerTypes.LoreManagerApi?
+		if not loreManager then
+			warn("[ASTREIA.TestV7] Service LoreManager indisponible.")
+			return false
+		end
+
+		local newlyCollected = loreManager.CollectAllForPlayer(player)
+		local totalLore = #Config.LoreFragments
+		local completionBonus = Config.LoreCompletionReward.Stardust
+		print(string.format(
+			"[ASTREIA.TestV7] Carnet complété pour %s (%d) : +%d nouveau(x) fragment(s) (%d/%d) | Titre « Archiviste des Étoiles » + %d Stardust.",
+			player.Name,
+			player.UserId,
+			newlyCollected,
+			totalLore,
+			totalLore,
+			completionBonus
+		))
+		return true
+	end
+
+	if mode == "telescope" then
+		runTelescope()
+		return
+	elseif mode == "portal" then
+		runPortal()
+		return
+	elseif mode == "constellation" then
+		runConstellation(rawArg2)
+		return
+	elseif mode == "secret" then
+		runSecret(rawArg2)
+		return
+	elseif mode == "lore" then
+		runLore()
+		return
+	end
+
+	-- Mode "all" : DawnTwilight + 10 fragments Lore + TP Télescope + spawn AtollPrism devant le joueur
+	local constOk = runConstellation("DawnTwilight")
+	local loreOk = runLore()
+	local tpOk = runTelescope()
+	local secretOk = runSecret("AtollPrism")
+	print(string.format(
+		"[ASTREIA.TestV7] Suite express V7 exécutée pour %s | DawnTwilight=%s | Lore10=%s | TelescopeTP=%s | AtollPrism=%s",
+		player.Name,
+		tostring(constOk),
+		tostring(loreOk),
+		tostring(tpOk),
+		tostring(secretOk)
+	))
+end
+
 -- ============================================================================
 -- Message Router & Deduplication
 -- ============================================================================
@@ -1518,6 +1755,8 @@ local function onAdminMessage(player: Player, message: string)
 		handleTestV5(player, tokens[2])
 	elseif lowerCmd == "testv65" then
 		handleTestV65(player, tokens[2], tokens[3], tokens[4])
+	elseif lowerCmd == "testv7" then
+		handleTestV7(player, tokens[2], tokens[3])
 	end
 end
 
@@ -1548,6 +1787,7 @@ local function registerTextChatCommands()
 		{ name = "AstreiaAdminTestV3", primary = "/testv3", secondary = "!testv3" },
 		{ name = "AstreiaAdminTestV5", primary = "/testv5", secondary = "!testv5" },
 		{ name = "AstreiaAdminTestV65", primary = "/testv65", secondary = "!testv65" },
+		{ name = "AstreiaAdminTestV7", primary = "/testv7", secondary = "!testv7" },
 	}
 
 	for _, def in ipairs(defs) do
@@ -1598,4 +1838,4 @@ for _, existingPlayer in ipairs(Players:GetPlayers()) do
 	hookPlayer(existingPlayer)
 end
 
-print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /adminritual | /admingoldenhour | /adminaura | /adminauraquality | /prelaunch | /testv3 | /testv5 | /testv65")
+print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /adminritual | /admingoldenhour | /adminaura | /adminauraquality | /prelaunch | /testv3 | /testv5 | /testv65 | /testv7")

@@ -39,6 +39,9 @@ local ADMIN_BURST_MAX_COUNT = 12
 local ADMIN_BURST_MIN_RADIUS = 10
 local ADMIN_BURST_MAX_RADIUS = 26
 local ADMIN_BURST_SAFETY_OVERFLOW = 12
+local SECRET_STAR_PLAYER_RADIUS_MARGIN = 25
+local SECRET_STAR_WEIGHT_BOOST = 1.5
+local SECRET_ANNOUNCEMENT_COOLDOWN_SECONDS = 45
 
 type StarRecord = {
 	data: Types.ActiveStarData,
@@ -51,6 +54,7 @@ local rng = Random.new()
 local activeStars: { [string]: StarRecord } = {}
 local activeStarCount: number = 0
 local worldStateCooldowns = ServerUtils.CreateCooldownTracker()
+local lastSecretAnnouncementByIsland: { [Types.IslandId]: number } = {}
 
 local spawnRaycastParams = RaycastParams.new()
 spawnRaycastParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -59,6 +63,7 @@ spawnRaycastParams.FilterType = Enum.RaycastFilterType.Exclude
 local GetWorldStateRemote = Remotes.GetFunction("GetWorldState")
 local StarSpawnedRemote = Remotes.GetEvent("StarSpawned")
 local StarDespawnedRemote = Remotes.GetEvent("StarDespawned")
+local GlobalAnnouncementRemote = Remotes.GetEvent("GlobalAnnouncement")
 
 -- ============================================================================
 -- Workspace Folders & Non-Destructive Placeholder Islands
@@ -487,6 +492,10 @@ local function selectAdminBurstStar(weather: Types.WeatherState): Types.StarConf
 	local totalWeight = 0
 
 	for _, star in ipairs(Config.Stars) do
+		if star.SecretCondition ~= nil then
+			continue
+		end
+
 		local rarity = Config.RaritiesById[star.Rarity]
 		local order = if rarity then rarity.Order else 1
 		local weight = ADMIN_BURST_WEIGHT_BY_ORDER[order] or 15
@@ -567,34 +576,89 @@ local function selectWeightedIsland(): Types.IslandConfig
 	return Config.Islands[1]
 end
 
+local function isAnyPlayerNearIsland(island: Types.IslandConfig): boolean
+	local maxDistance = island.Radius + SECRET_STAR_PLAYER_RADIUS_MARGIN
+	for _, player in ipairs(Players:GetPlayers()) do
+		local character = player.Character
+		if character then
+			local humanoid = character:FindFirstChildOfClass("Humanoid")
+			local hrp = character:FindFirstChild("HumanoidRootPart")
+			if hrp and hrp:IsA("BasePart") and (humanoid == nil or humanoid.Health > 0) then
+				if (hrp.Position - island.Center).Magnitude <= maxDistance then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function announceSecretStarSpawn(starConfig: Types.StarConfig, island: Types.IslandConfig)
+	local now = os.clock()
+	local lastAt = lastSecretAnnouncementByIsland[island.Id]
+	if lastAt ~= nil and (now - lastAt) < SECRET_ANNOUNCEMENT_COOLDOWN_SECONDS then
+		return
+	end
+	lastSecretAnnouncementByIsland[island.Id] = now
+
+	local payload: Types.GlobalAnnouncementPayload = {
+		kind = "WeatherEvent",
+		title = "Astre Secret",
+		message = string.format("Un astre secret vient d'effleurer %s...", island.DisplayName),
+		accentColor = starConfig.AuraColor,
+		crossServer = false,
+	}
+	GlobalAnnouncementRemote:FireAllClients(payload)
+end
+
 local function selectWeightedStar(island: Types.IslandConfig, weather: Types.WeatherState): Types.StarConfig
 	local candidates: { { star: Types.StarConfig, weight: number } } = {}
 	local totalWeight = 0
 
+	local ritualLuck = 1.0
+	local ritualManager = Services.GetOptional("RitualEventManager") :: ServerTypes.RitualEventManagerApi?
+	if ritualManager then
+		ritualLuck = ritualManager.GetActiveLuckMultiplier()
+	end
+	local effectiveWorldLuck = weather.LuckMultiplier * ritualLuck
+	local hasPlayerNearIsland: boolean? = nil
+
 	for _, star in ipairs(Config.Stars) do
-		if table.find(star.Biomes, island.Id) ~= nil then
-			local weight = star.Weight
+		local secretCondition = star.SecretCondition
+		local isSecretEligible = false
 
-			if star.PreferredWeather ~= nil and star.PreferredWeather == weather.WeatherId then
-				weight *= Config.Gameplay.PreferredWeatherStarWeightMultiplier
+		if secretCondition ~= nil then
+			if secretCondition.RequiredIsland ~= island.Id or secretCondition.RequiredWeather ~= weather.WeatherId then
+				continue
 			end
+			if hasPlayerNearIsland == nil then
+				hasPlayerNearIsland = isAnyPlayerNearIsland(island)
+			end
+			if not hasPlayerNearIsland then
+				continue
+			end
+			isSecretEligible = true
+		elseif table.find(star.Biomes, island.Id) == nil then
+			continue
+		end
 
-			local ritualLuck = 1.0
-			local ritualManager = Services.GetOptional("RitualEventManager") :: ServerTypes.RitualEventManagerApi?
-			if ritualManager then
-				ritualLuck = ritualManager.GetActiveLuckMultiplier()
-			end
+		local weight = star.Weight
+		if isSecretEligible then
+			weight *= SECRET_STAR_WEIGHT_BOOST
+		end
 
-			local effectiveWorldLuck = weather.LuckMultiplier * ritualLuck
-			local rarity = Config.RaritiesById[star.Rarity]
-			if effectiveWorldLuck > 1.0 and rarity and rarity.Order >= 3 then
-				weight *= 1 + (effectiveWorldLuck - 1) * (rarity.Order - 2) * 0.35
-			end
+		if star.PreferredWeather ~= nil and star.PreferredWeather == weather.WeatherId then
+			weight *= Config.Gameplay.PreferredWeatherStarWeightMultiplier
+		end
 
-			if weight > 0 then
-				totalWeight += weight
-				table.insert(candidates, { star = star, weight = weight })
-			end
+		local rarity = Config.RaritiesById[star.Rarity]
+		if effectiveWorldLuck > 1.0 and rarity and rarity.Order >= 3 then
+			weight *= 1 + (effectiveWorldLuck - 1) * (rarity.Order - 2) * 0.35
+		end
+
+		if weight > 0 then
+			totalWeight += weight
+			table.insert(candidates, { star = star, weight = weight })
 		end
 	end
 
@@ -780,6 +844,10 @@ local function spawnOneStar()
 	local position = computeSpawnPosition(island)
 
 	spawnStarRecord(starConfig, island, position)
+
+	if starConfig.SecretCondition ~= nil then
+		announceSecretStarSpawn(starConfig, island)
+	end
 end
 
 local function spawnAdminBurst(origin: Vector3, count: number): number
@@ -829,6 +897,58 @@ local function spawnAdminBurst(origin: Vector3, count: number): number
 	end
 
 	return spawned
+end
+
+local function forceSpawnSecretStar(starId: Types.StarId, nearPlayer: Player?): boolean
+	local starConfig = Config.StarsById[starId]
+	if not starConfig or starConfig.SecretCondition == nil then
+		return false
+	end
+
+	local maxCeiling = Config.Gameplay.MaxActiveStars + ADMIN_BURST_SAFETY_OVERFLOW
+	if activeStarCount >= maxCeiling then
+		return false
+	end
+
+	local requiredIsland = Config.IslandsById[starConfig.SecretCondition.RequiredIsland] or Config.Islands[1]
+	local targetIsland = requiredIsland
+	local position: Vector3
+
+	local hrp: BasePart? = nil
+	if nearPlayer ~= nil and nearPlayer.Character then
+		local rootPart = nearPlayer.Character:FindFirstChild("HumanoidRootPart")
+		if rootPart and rootPart:IsA("BasePart") then
+			hrp = rootPart
+		end
+	end
+
+	if hrp ~= nil then
+		refreshSpawnRaycastFilter()
+		local look = hrp.CFrame.LookVector
+		local flatDir = Vector3.new(look.X, 0, look.Z)
+		if flatDir.Magnitude < 0.01 then
+			flatDir = Vector3.new(0, 0, -1)
+		else
+			flatDir = flatDir.Unit
+		end
+
+		local targetXZ = hrp.Position + flatDir * 10
+		local rayOrigin = Vector3.new(targetXZ.X, hrp.Position.Y + 24, targetXZ.Z)
+		local rayDirection = Vector3.new(0, -64, 0)
+		local rayResult = workspace:Raycast(rayOrigin, rayDirection, spawnRaycastParams)
+
+		if rayResult then
+			position = Vector3.new(targetXZ.X, rayResult.Position.Y + STAR_HEIGHT_ABOVE_SURFACE, targetXZ.Z)
+		else
+			position = Vector3.new(targetXZ.X, hrp.Position.Y + 1.5, targetXZ.Z)
+		end
+		targetIsland = findNearestIsland(position)
+	else
+		position = computeSpawnPosition(requiredIsland)
+	end
+
+	spawnStarRecord(starConfig, targetIsland, position)
+	return true
 end
 
 -- ============================================================================
@@ -894,6 +1014,7 @@ local StarSpawnerApi: ServerTypes.StarSpawnerApi = {
 
 	ConsumeStar = consumeStar,
 	SpawnAdminBurst = spawnAdminBurst,
+	ForceSpawnSecretStar = forceSpawnSecretStar,
 	GetActiveStarCount = countActiveStars,
 }
 

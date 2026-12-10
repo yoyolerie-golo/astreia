@@ -117,9 +117,25 @@ type DialogueController = {
 	Version: number,
 }
 
+local LIORA_SECRET_CLUE_1 =
+	"Quatre astres secrets attendent l'accord d'un lieu et d'un ciel : veille au Sanctuaire paisible, ou sur l'Atoll sous les Aurores."
+local LIORA_SECRET_CLUE_2 =
+	"Lorsque la Pluie de Météores ou la Lune de Sang embrase le ciel, la Flèche Céleste attire deux éclats secrets très convoités."
+
+local ORIN_SECRET_SALE_CLUES: { string } = {
+	"Psst : l'Atoll des Murmures cache un éclat secret sous les Aurores Boréales.",
+	"Astuce : la Flèche Céleste attire des astres secrets sous Météores ou Lune de Sang.",
+}
+local ORIN_SECRET_IDLE_CLUES: { string } = {
+	"Rien à vendre, %s ? File vers l'Atoll des Murmures sous une Aurore Boréale : un éclat secret y résonne en écho !",
+	"Sac vide, %s ? Guette la Flèche Céleste sous la Pluie de Météores ou la Lune de Sang : des astres secrets y tombent !",
+}
+
 local cooldowns = ServerUtils.CreateCooldownTracker()
 local lioraDialogueCursor: { [number]: number } = {}
 local lioraLastSpecialWeather: { [number]: Types.WeatherId } = {}
+local lioraSecretClueShown: { [number]: boolean } = {}
+local orinDialogueCursor: { [number]: number } = {}
 local sellingUsers: { [number]: boolean } = {}
 
 -- ============================================================================
@@ -469,6 +485,26 @@ local function buildLioraDialogue(player: Player): string
 		)
 	end
 
+	local hasUndiscoveredSecretStars = false
+	if profile then
+		local secretTotal = 0
+		local secretDiscovered = 0
+		for _, starCfg in ipairs(Config.Stars) do
+			if starCfg.SecretCondition ~= nil then
+				secretTotal += 1
+				if (profile.UnlockedAuras[starCfg.Id] or 0) > 0 then
+					secretDiscovered += 1
+				end
+			end
+		end
+		hasUndiscoveredSecretStars = secretTotal > 0 and secretDiscovered < secretTotal
+	end
+
+	-- Prioritize Secret Star clues early in the rotation if the player hasn't discovered all secret stars
+	if hasUndiscoveredSecretStars then
+		table.insert(candidates, LIORA_SECRET_CLUE_1)
+	end
+
 	if profile then
 		-- 2. Codex Milestone Progression (25% / 50% / 100%)
 		local discoveredCount = CodexRewards.CountDiscoveredStars(profile)
@@ -508,6 +544,10 @@ local function buildLioraDialogue(player: Player): string
 					totalStars
 				)
 			)
+		end
+
+		if hasUndiscoveredSecretStars then
+			table.insert(candidates, LIORA_SECRET_CLUE_2)
 		end
 
 		-- 3. Mutation Mastery (4/4)
@@ -565,6 +605,11 @@ local function buildLioraDialogue(player: Player): string
 		end
 	end
 
+	if not hasUndiscoveredSecretStars then
+		table.insert(candidates, LIORA_SECRET_CLUE_1)
+		table.insert(candidates, LIORA_SECRET_CLUE_2)
+	end
+
 	-- Prioritize fresh special weather events on the player's first talk during that weather
 	if weatherId ~= "TwilightCalm" and lioraLastSpecialWeather[player.UserId] ~= weatherId then
 		lioraLastSpecialWeather[player.UserId] = weatherId
@@ -574,6 +619,13 @@ local function buildLioraDialogue(player: Player): string
 
 	if weatherId == "TwilightCalm" then
 		lioraLastSpecialWeather[player.UserId] = nil
+	end
+
+	-- Prioritize a secret-star clue on the player's next talk if they haven't discovered all secret stars
+	if hasUndiscoveredSecretStars and not lioraSecretClueShown[player.UserId] then
+		lioraSecretClueShown[player.UserId] = true
+		lioraDialogueCursor[player.UserId] = 2
+		return candidates[2]
 	end
 
 	local nextCursor = (lioraDialogueCursor[player.UserId] or 0) + 1
@@ -1406,21 +1458,48 @@ local function buildOrinNpc(propsFolder: Folder, basePos: Vector3, lookTarget: V
 		sellingUsers[player.UserId] = nil
 
 		if ok and soldCount > 0 then
+			local nextOrinCursor = (orinDialogueCursor[player.UserId] or 0) + 1
+			orinDialogueCursor[player.UserId] = nextOrinCursor
+
 			local bonusSuffix = if masteryBonusApplied then " (bonus Maitrise +15% !)" else ""
-			local message = string.format(
-				"Merci %s ! Voici +%d Stardust pour %d etoiles !%s",
-				player.DisplayName,
-				stardustEarned,
-				soldCount,
-				bonusSuffix
-			)
+			local message: string
+			if nextOrinCursor % 3 == 0 then
+				local clueIdx = ((math.floor(nextOrinCursor / 3) - 1) % #ORIN_SECRET_SALE_CLUES) + 1
+				message = string.format(
+					"Merci %s ! +%d Stardust (%d)%s — %s",
+					player.DisplayName,
+					stardustEarned,
+					soldCount,
+					bonusSuffix,
+					ORIN_SECRET_SALE_CLUES[clueIdx]
+				)
+			else
+				message = string.format(
+					"Merci %s ! Voici +%d Stardust pour %d etoiles !%s",
+					player.DisplayName,
+					stardustEarned,
+					soldCount,
+					bonusSuffix
+				)
+			end
 			showNpcDialogue(dialogueCtrl, message)
 			lanternMotes:Emit(14)
 		elseif errCode == "ERR_NO_STARS_TO_SELL" then
-			showNpcDialogue(
-				dialogueCtrl,
-				string.format("Ton sac ne contient aucune etoile deverrouillee, %s !", player.DisplayName)
-			)
+			local nextOrinCursor = (orinDialogueCursor[player.UserId] or 0) + 1
+			orinDialogueCursor[player.UserId] = nextOrinCursor
+
+			if nextOrinCursor % 2 == 0 then
+				local clueIdx = ((math.floor(nextOrinCursor / 2) - 1) % #ORIN_SECRET_IDLE_CLUES) + 1
+				showNpcDialogue(
+					dialogueCtrl,
+					string.format(ORIN_SECRET_IDLE_CLUES[clueIdx], player.DisplayName)
+				)
+			else
+				showNpcDialogue(
+					dialogueCtrl,
+					string.format("Ton sac ne contient aucune etoile deverrouillee, %s !", player.DisplayName)
+				)
+			end
 		elseif errCode == "ERR_PROFILE_NOT_LOADED" then
 			showNpcDialogue(
 				dialogueCtrl,
@@ -1459,6 +1538,8 @@ Players.PlayerRemoving:Connect(function(player: Player)
 	cooldowns:ClearPlayer(userId)
 	lioraDialogueCursor[userId] = nil
 	lioraLastSpecialWeather[userId] = nil
+	lioraSecretClueShown[userId] = nil
+	orinDialogueCursor[userId] = nil
 	sellingUsers[userId] = nil
 end)
 

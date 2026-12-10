@@ -45,6 +45,7 @@ local FunctionNames = table.freeze({
 	GetRitualState = "GetRitualState",
 	RequestAfkTeleport = "RequestAfkTeleport",
 	GetPlayerInspect = "GetPlayerInspect",
+	RequestCollectLoreFragment = "RequestCollectLoreFragment",
 })
 
 local EventNames = table.freeze({
@@ -110,6 +111,7 @@ export type FunctionName =
 	| "GetRitualState"
 	| "RequestAfkTeleport"
 	| "GetPlayerInspect"
+	| "RequestCollectLoreFragment"
 
 export type EventName =
 	"ProfileUpdated"
@@ -203,6 +205,7 @@ local function getAllFunctions(timeoutSeconds: number?): { [FunctionName]: Remot
 		GetRitualState = getRemoteFunction("GetRitualState", timeoutSeconds),
 		RequestAfkTeleport = getRemoteFunction("RequestAfkTeleport", timeoutSeconds),
 		GetPlayerInspect = getRemoteFunction("GetPlayerInspect", timeoutSeconds),
+		RequestCollectLoreFragment = getRemoteFunction("RequestCollectLoreFragment", timeoutSeconds),
 	}
 	return table.freeze(result)
 end

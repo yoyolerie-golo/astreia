@@ -1,13 +1,13 @@
 --!strict
 --[[
-	ASTREIA - Constellation Index (Phase 3)
+	ASTREIA - Constellation Index (Phase 3 / V7)
 	Opened by the HUD "Index" button or the C key (UIBus "Index").
 
-	All 10 stars are drawn as one constellation on a night-sky map, in
-	Config.Stars order (Common -> Mythic). Discovered stars glow in their
-	colours; undiscovered ones are black silhouettes with "???".
-	Rarity, odds and where/when to look are always shown as hints.
-	The detail pane also equips / unequips the aura (RequestEquipAura).
+	All stars in Config.Stars (classic constellation + peripheral Secret Stars
+	arc) are drawn on a night-sky map. Discovered stars glow in their colours;
+	undiscovered classic stars are silhouettes with "???"; undiscovered Secret
+	Stars show their poetic "Lieu & Météo" clue without spoiling name or stats.
+	The detail pane also equips / unequips the aura and companion.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -26,6 +26,7 @@ local Audio = require(Modules:WaitForChild("Audio"))
 local Toast = require(Modules:WaitForChild("Toast"))
 local Net = require(Modules:WaitForChild("Net"))
 local Panel = require(Modules:WaitForChild("Panel"))
+local Ornate = require(Modules:WaitForChild("Ornate"))
 local Widgets = require(Modules:WaitForChild("Widgets"))
 local StarViewport = require(script.Parent:WaitForChild("StarViewport"))
 
@@ -37,19 +38,71 @@ local D = DS.Colors
 local MAP_SIZE = Vector2.new(560, 412)
 local PANE_WIDTH = 300
 
--- Constellation layout, normalised in the map, one point per Config.Stars entry.
+local function getSecretCondition(star: Types.StarConfig): Types.SecretStarCondition?
+	return star.SecretCondition
+end
+
+local function formatClue(clue: string): string
+	if string.sub(clue, 1, 2) == "«" then
+		return clue
+	end
+	return "« " .. clue .. " »"
+end
+
+local function resolveSecretProvenance(cond: Types.SecretStarCondition): string
+	local island = Config.IslandsById[cond.RequiredIsland]
+	local weather = Config.WeathersById[cond.RequiredWeather]
+	local islandLabel = if island then island.DisplayName else tostring(cond.RequiredIsland)
+	local weatherLabel = if weather then weather.DisplayName else tostring(cond.RequiredWeather)
+	return string.format("%s • %s", islandLabel, weatherLabel)
+end
+
+local function resolveIslandFullName(islandId: Types.IslandId): string
+	local island = Config.IslandsById[islandId]
+	return if island then island.DisplayName else tostring(islandId)
+end
+
+local function resolveIslandShortName(islandId: Types.IslandId): string
+	if islandId == "SanctuaryIsle" then
+		return "Sanctuaire"
+	end
+	return resolveIslandFullName(islandId)
+end
+
+-- Constellation layout, normalised in the map:
+-- 1..10: main diagonal constellation (Common -> Mythic)
+-- 11..14: peripheral upper-left arc of Secret Stars (Lieu & Météo)
 local NODE_POSITIONS: { Vector2 } = {
-	Vector2.new(0.09, 0.80),
-	Vector2.new(0.21, 0.60),
-	Vector2.new(0.35, 0.74),
-	Vector2.new(0.45, 0.50),
-	Vector2.new(0.59, 0.64),
-	Vector2.new(0.66, 0.38),
-	Vector2.new(0.81, 0.52),
-	Vector2.new(0.79, 0.24),
-	Vector2.new(0.63, 0.13),
-	Vector2.new(0.91, 0.11),
+	Vector2.new(0.10, 0.84),
+	Vector2.new(0.21, 0.62),
+	Vector2.new(0.37, 0.82),
+	Vector2.new(0.45, 0.56),
+	Vector2.new(0.63, 0.77),
+	Vector2.new(0.68, 0.49),
+	Vector2.new(0.86, 0.67),
+	Vector2.new(0.87, 0.39),
+	Vector2.new(0.70, 0.16),
+	Vector2.new(0.90, 0.14),
+	-- Secret Stars peripheral arc (11..14)
+	Vector2.new(0.10, 0.41),
+	Vector2.new(0.17, 0.15),
+	Vector2.new(0.35, 0.14),
+	Vector2.new(0.52, 0.26),
 }
+
+local function getNodePosition(index: number): Vector2
+	local preset = NODE_POSITIONS[index]
+	if preset then
+		return preset
+	end
+	-- Data-driven fallback if future stars are added beyond preset coordinates.
+	local extra = index - #NODE_POSITIONS
+	local angle = math.rad(195 + (extra - 1) * 32)
+	return Vector2.new(
+		math.clamp(0.5 + math.cos(angle) * 0.38, 0.10, 0.90),
+		math.clamp(0.5 + math.sin(angle) * 0.36, 0.14, 0.84)
+	)
+end
 
 ClientState.Start()
 
@@ -102,29 +155,108 @@ for _ = 1, 48 do
 	table.insert(twinklers, dotFrame)
 end
 
--- Lines between consecutive stars (Lit when both ends are discovered).
-local lines: { Frame } = {}
-for i = 1, #NODE_POSITIONS - 1 do
-	local a = NODE_POSITIONS[i] * MAP_SIZE
-	local b = NODE_POSITIONS[i + 1] * MAP_SIZE
-	local delta = b - a
-	local mid = (a + b) / 2
-	table.insert(
-		lines,
-		create("Frame", {
-			Name = "Line" .. i,
-			BackgroundColor3 = Colors.InkMuted,
-			BackgroundTransparency = 0.8,
-			BorderSizePixel = 0,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(mid.X, mid.Y),
-			-- Shortened so lines stop at the orb rims.
-			Size = UDim2.fromOffset(math.max(0, delta.Magnitude - 46), 2),
-			Rotation = math.deg(math.atan2(delta.Y, delta.X)),
-			ZIndex = 5,
+-- Lines between consecutive stars within each constellation (classic chain + secret golden arc).
+type ConstellationLine = {
+	frame: Frame,
+	aIndex: number,
+	bIndex: number,
+	isSecret: boolean,
+}
+
+local lines: { ConstellationLine } = {}
+do
+	local classicIndices: { number } = {}
+	local secretIndices: { number } = {}
+	for i, star in Config.Stars do
+		if getSecretCondition(star) ~= nil then
+			table.insert(secretIndices, i)
+		else
+			table.insert(classicIndices, i)
+		end
+	end
+
+	local function addLineChain(indices: { number }, isSecret: boolean)
+		for k = 1, #indices - 1 do
+			local aIdx = indices[k]
+			local bIdx = indices[k + 1]
+			local a = getNodePosition(aIdx) * MAP_SIZE
+			local b = getNodePosition(bIdx) * MAP_SIZE
+			local delta = b - a
+			local mid = (a + b) / 2
+			local shorten = if isSecret then 52 else 46
+			local lineFrame: Frame = create("Frame", {
+				Name = (if isSecret then "SecretLine" else "Line") .. k,
+				BackgroundColor3 = if isSecret then D.Gold else Colors.InkMuted,
+				BackgroundTransparency = if isSecret then 0.72 else 0.8,
+				BorderSizePixel = 0,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromOffset(mid.X, mid.Y),
+				-- Shortened so lines stop at the orb rims.
+				Size = UDim2.fromOffset(math.max(0, delta.Magnitude - shorten), if isSecret then 1 else 2),
+				Rotation = math.deg(math.atan2(delta.Y, delta.X)),
+				ZIndex = 5,
+				Parent = map,
+			}, { UIUtil.corner(UDim.new(1, 0)) })
+			table.insert(lines, {
+				frame = lineFrame,
+				aIndex = aIdx,
+				bIndex = bIdx,
+				isSecret = isSecret,
+			})
+		end
+	end
+
+	addLineChain(classicIndices, false)
+	addLineChain(secretIndices, true)
+
+	-- Subtle golden legend pill in the open bottom-right corner when Secret Stars exist.
+	if #secretIndices > 0 then
+		local legend: Frame = create("Frame", {
+			Name = "SecretLegend",
+			BackgroundColor3 = D.WindowBg,
+			BackgroundTransparency = 0.24,
+			AnchorPoint = Vector2.new(1, 1),
+			Position = UDim2.new(1, -10, 1, -10),
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 22),
+			ZIndex = 9,
 			Parent = map,
-		}, { UIUtil.corner(UDim.new(1, 0)) })
-	)
+		}, {
+			create("UICorner", { CornerRadius = UDim.new(0, 6) }),
+			create("UIStroke", { Color = D.Gold, Thickness = 1, Transparency = 0.55 }),
+			UIUtil.padding(0, 8),
+			create("UIListLayout", {
+				FillDirection = Enum.FillDirection.Horizontal,
+				VerticalAlignment = Enum.VerticalAlignment.Center,
+				Padding = UDim.new(0, 6),
+				SortOrder = Enum.SortOrder.LayoutOrder,
+			}),
+		})
+		create("Frame", {
+			Name = "Dot",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromOffset(9, 9),
+			LayoutOrder = 1,
+			ZIndex = 10,
+			Parent = legend,
+		}, {
+			UIUtil.corner(UDim.new(1, 0)),
+			create("UIStroke", { Color = D.Gold, Thickness = 1.5, Transparency = 0.1 }),
+		})
+		create("TextLabel", {
+			Name = "Text",
+			BackgroundTransparency = 1,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 16),
+			FontFace = DS.Fonts.BodyBold,
+			Text = "Astres Secrets",
+			TextColor3 = D.GoldLight,
+			TextSize = 11,
+			LayoutOrder = 2,
+			ZIndex = 10,
+			Parent = legend,
+		})
+	end
 end
 
 -- Mutations row under the map
@@ -171,11 +303,21 @@ local paneContent: Frame = create("Frame", {
 })
 
 -- ============================================================================
--- V2: "Paliers & Titres" view (Index milestones + title selector)
+-- V2 / V7: "Paliers & Titres" and "Carnet" (Lore Fragments) views
 -- ============================================================================
 
 local progressView: Frame = create("Frame", {
 	Name = "ProgressView",
+	BackgroundColor3 = D.WindowBg,
+	BackgroundTransparency = 0.04,
+	Size = UDim2.fromScale(1, 1),
+	Visible = false,
+	ZIndex = 30,
+	Parent = body,
+}, { create("UICorner", { CornerRadius = DS.CardCorner }) })
+
+local loreView: Frame = create("Frame", {
+	Name = "LoreView",
 	BackgroundColor3 = D.WindowBg,
 	BackgroundTransparency = 0.04,
 	Size = UDim2.fromScale(1, 1),
@@ -190,8 +332,8 @@ local tabRow: Frame = create("Frame", {
 	Name = "Tabs",
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -64, 0, 14),
-	Size = UDim2.fromOffset(320, 34),
+	Position = UDim2.new(1, -56, 0, 12),
+	Size = UDim2.fromOffset(396, 34),
 	ZIndex = 5,
 	Parent = panel.header,
 }, {
@@ -202,13 +344,32 @@ local tabRow: Frame = create("Frame", {
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}),
 })
+-- Keep header Title & Subtitle cleanly clear of the 3-tab row on all viewports
+do
+	local headerTitle = panel.header:FindFirstChild("Title")
+	if headerTitle and headerTitle:IsA("TextLabel") then
+		headerTitle.Size = UDim2.new(0, 416, 0, 32)
+	end
+	local headerSubtitle = panel.header:FindFirstChild("Subtitle")
+	if headerSubtitle and headerSubtitle:IsA("TextLabel") then
+		headerSubtitle.Size = UDim2.new(0, 416, 0, 16)
+		headerSubtitle.TextTruncate = Enum.TextTruncate.AtEnd
+	end
+end
 local milestoneBadge: Frame? = nil
+local loreBadge: Frame? = nil
 
 local renderProgress: () -> ()
+local renderLore: () -> ()
 
 local function setView(mode: string)
 	viewMode = mode
+	local showMap = mode == "Map"
+	map.Visible = showMap
+	mutationRow.Visible = showMap
+	pane.Visible = showMap
 	progressView.Visible = mode == "Progress"
+	loreView.Visible = mode == "Lore"
 	for key, button in tabButtons do
 		Widgets.setTabActive(button, key == mode)
 	end
@@ -217,22 +378,32 @@ local function setView(mode: string)
 			milestoneBadge.Visible = false
 		end
 		renderProgress()
+	elseif mode == "Lore" then
+		if loreBadge then
+			loreBadge.Visible = false
+		end
+		renderLore()
 	end
 end
 
-for i, spec in { { "Map", "Constellation" }, { "Progress", "Paliers & Titres" } } do
+local tabSpecs: { { key: string, label: string, width: number } } = {
+	{ key = "Map", label = "Constellation", width = 114 },
+	{ key = "Progress", label = "Paliers & Titres", width = 132 },
+	{ key = "Lore", label = string.format("Carnet (0/%d)", #Config.LoreFragments), width = 122 },
+}
+for i, spec in tabSpecs do
 	local button = Widgets.button({
-		text = spec[2],
+		text = spec.label,
 		variant = "secondary",
-		size = Vector2.new(if i == 1 then 130 else 160, 32),
+		size = Vector2.new(spec.width, 32),
 		textSize = 14,
 		layoutOrder = i,
 		parent = tabRow,
 		z = 6,
 	})
-	tabButtons[spec[1]] = button
+	tabButtons[spec.key] = button
 	UIUtil.bindButton(button, function()
-		setView(spec[1])
+		setView(spec.key)
 	end)
 end
 do
@@ -246,6 +417,18 @@ do
 		Visible = false,
 		ZIndex = 8,
 		Parent = progressTab,
+	}, { UIUtil.corner(UDim.new(1, 0)) })
+
+	local loreTab = tabButtons.Lore
+	loreBadge = create("Frame", {
+		Name = "Badge",
+		BackgroundColor3 = D.Gold,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(1, -2, 0, 2),
+		Size = UDim2.fromOffset(12, 12),
+		Visible = false,
+		ZIndex = 8,
+		Parent = loreTab,
 	}, { UIUtil.corner(UDim.new(1, 0)) })
 end
 setView("Map")
@@ -282,37 +465,191 @@ local function renderDetail()
 		return
 	end
 	local discovered = isDiscovered(profile, star.Id)
+	local secretCond = getSecretCondition(star)
+	local isSecret = secretCond ~= nil
 	local rarity = Config.RaritiesById[star.Rarity]
 	local count = if profile then profile.UnlockedAuras[star.Id] or 0 else 0
 	local equipped = profile ~= nil and profile.EquippedAura == star.Id
 
-	local orb = StarViewport.create(paneContent, star, 122, {
+	if isSecret and not discovered and secretCond then
+		-- Undiscovered Secret Star: silhouette + mystery title + golden chip + twilight poetic clue card.
+		-- Never spoil the real name, rarity, odds, or direct island/weather.
+		create("Frame", {
+			Name = "SecretOrbRing",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, 0, 0, 72),
+			Size = UDim2.fromOffset(118, 118),
+			ZIndex = 5,
+			Parent = paneContent,
+		}, {
+			UIUtil.corner(UDim.new(1, 0)),
+			create("UIStroke", { Color = D.Gold, Thickness = 1.5, Transparency = 0.42 }),
+		})
+
+		local orb = StarViewport.create(paneContent, star, 122, {
+			silhouette = true,
+			z = 6,
+			anchor = Vector2.new(0.5, 0.5),
+			position = UDim2.new(0.5, 0, 0, 72),
+			showHalo = true,
+			showSparkle = false,
+		})
+		orb.AnchorPoint = Vector2.new(0.5, 0.5)
+		orb.Position = UDim2.new(0.5, 0, 0, 72)
+
+		UIUtil.label({
+			Text = "Astre Secret",
+			FontFace = DS.Fonts.Title,
+			TextSize = 23,
+			TextColor3 = D.GoldLight,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextWrapped = true,
+			Position = UDim2.fromOffset(10, 140),
+			Size = UDim2.new(1, -20, 0, 30),
+			ZIndex = 6,
+			Parent = paneContent,
+		})
+
+		local chips: Frame = create("Frame", {
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(0, 176),
+			Size = UDim2.new(1, 0, 0, 22),
+			ZIndex = 6,
+			Parent = paneContent,
+		}, {
+			create("UIListLayout", {
+				FillDirection = Enum.FillDirection.Horizontal,
+				HorizontalAlignment = Enum.HorizontalAlignment.Center,
+				Padding = UDim.new(0, 6),
+				SortOrder = Enum.SortOrder.LayoutOrder,
+			}),
+		})
+		Widgets.chip(chips, "Secret • Lieu & Météo", D.Gold, 1, 7)
+
+		-- Twilight poetic clue box with ASTREIA double gold frame.
+		local clueCard: Frame = create("Frame", {
+			Name = "SecretClueCard",
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BackgroundTransparency = 0.08,
+			Position = UDim2.fromOffset(14, 212),
+			Size = UDim2.new(1, -28, 0, 158),
+			ZIndex = 6,
+			Parent = paneContent,
+		}, {
+			create("UICorner", { CornerRadius = DS.CardCorner }),
+			create("UIGradient", {
+				Color = ColorSequence.new(D.WindowTop, D.WindowBottom),
+				Rotation = 90,
+			}),
+			create("UIStroke", {
+				Color = D.Gold,
+				Thickness = DS.OuterStroke,
+				Transparency = 0.32,
+				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			}),
+		})
+		create("Frame", {
+			Name = "InnerBorder",
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(DS.InnerInset, DS.InnerInset),
+			Size = UDim2.new(1, -DS.InnerInset * 2, 1, -DS.InnerInset * 2),
+			ZIndex = 6,
+			Parent = clueCard,
+		}, {
+			create("UICorner", { CornerRadius = UDim.new(0, 6) }),
+			create("UIStroke", {
+				Color = D.Gold,
+				Thickness = DS.InnerStroke,
+				Transparency = DS.InnerStrokeTransparency,
+				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			}),
+		})
+		UIUtil.label({
+			Name = "ClueHeader",
+			Text = "INDICE DU FIRMAMENT",
+			FontFace = DS.Fonts.BodyBold,
+			TextSize = 11,
+			TextColor3 = D.Gold,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Position = UDim2.fromOffset(12, 12),
+			Size = UDim2.new(1, -24, 0, 16),
+			ZIndex = 7,
+			Parent = clueCard,
+		})
+		create("Frame", {
+			Name = "Rule",
+			BackgroundColor3 = D.Gold,
+			BackgroundTransparency = 0.55,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, 32),
+			Size = UDim2.new(0.45, 0, 0, 1),
+			ZIndex = 7,
+			Parent = clueCard,
+		})
+		UIUtil.label({
+			Name = "ClueText",
+			Text = formatClue(secretCond.Clue),
+			FontFace = DS.Fonts.Body,
+			TextSize = 14,
+			TextColor3 = D.Title,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			Position = UDim2.fromOffset(16, 40),
+			Size = UDim2.new(1, -32, 1, -52),
+			ZIndex = 7,
+			Parent = clueCard,
+		})
+
+		UIUtil.label({
+			Name = "MysteryNote",
+			Text = "N'apparaît pas à l'Observatoire des Vœux. Explore l'archipel au bon endroit, sous le bon ciel.",
+			FontFace = DS.Fonts.Body,
+			TextSize = 12,
+			TextColor3 = D.Muted,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			Position = UDim2.fromOffset(18, 384),
+			Size = UDim2.new(1, -36, 0, 56),
+			ZIndex = 6,
+			Parent = paneContent,
+		})
+		return
+	end
+
+	local orbSize = if isSecret then 114 else 122
+	local orbCenterY = if isSecret then 62 else 72
+
+	local orb = StarViewport.create(paneContent, star, orbSize, {
 		silhouette = not discovered,
 		z = 6,
 		anchor = Vector2.new(0.5, 0.5),
-		position = UDim2.new(0.5, 0, 0, 72),
+		position = UDim2.new(0.5, 0, 0, orbCenterY),
 		showHalo = true,
 		showSparkle = discovered,
 	})
 	orb.AnchorPoint = Vector2.new(0.5, 0.5)
-	orb.Position = UDim2.new(0.5, 0, 0, 72)
+	orb.Position = UDim2.new(0.5, 0, 0, orbCenterY)
 
 	UIUtil.label({
 		Text = if discovered then star.DisplayName else "Étoile inconnue",
-		FontFace = Theme.Fonts.Title,
-		TextSize = 24,
+		FontFace = if isSecret then DS.Fonts.Title else Theme.Fonts.Title,
+		TextSize = if isSecret then 22 else 24,
 		TextColor3 = if discovered and rarity then rarity.GlowColor else Colors.InkSoft,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextWrapped = true,
-		Position = UDim2.fromOffset(10, 140),
-		Size = UDim2.new(1, -20, 0, 30),
+		Position = UDim2.fromOffset(10, if isSecret then 124 else 140),
+		Size = UDim2.new(1, -20, 0, if isSecret then 28 else 30),
 		ZIndex = 6,
 		Parent = paneContent,
 	})
 
 	local chips: Frame = create("Frame", {
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, 176),
+		Position = UDim2.fromOffset(0, if isSecret then 156 else 176),
 		Size = UDim2.new(1, 0, 0, 22),
 		ZIndex = 6,
 		Parent = paneContent,
@@ -327,40 +664,123 @@ local function renderDetail()
 	if rarity then
 		Widgets.chip(chips, rarity.DisplayName, rarity.Color, 1, 7)
 	end
-	Widgets.chip(chips, star.DisplayOdds, Colors.InkSoft, 2, 7)
+	if isSecret then
+		Widgets.chip(chips, "Astre Secret", D.Gold, 2, 7)
+	else
+		Widgets.chip(chips, star.DisplayOdds, Colors.InkSoft, 2, 7)
+	end
 
-	UIUtil.label({
-		Text = if discovered then star.Description else "Capture-la ou invoque-la à l'Observatoire pour révéler son histoire.",
-		TextSize = 14,
-		TextColor3 = if discovered then Colors.InkSoft else Colors.InkMuted,
-		TextWrapped = true,
-		TextYAlignment = Enum.TextYAlignment.Top,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(16, 208),
-		Size = UDim2.new(1, -32, 0, 70),
-		ZIndex = 6,
-		Parent = paneContent,
-	})
+	if isSecret and secretCond then
+		-- Discovered Secret Star: description + revealed provenance box + poetic clue legend.
+		UIUtil.label({
+			Text = star.Description,
+			FontFace = DS.Fonts.Body,
+			TextSize = 13,
+			TextColor3 = D.Secondary,
+			TextWrapped = true,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Position = UDim2.fromOffset(16, 186),
+			Size = UDim2.new(1, -32, 0, 54),
+			ZIndex = 6,
+			Parent = paneContent,
+		})
 
-	-- Hints: where & when
-	local weather = star.PreferredWeather and Config.WeathersById[star.PreferredWeather]
-	UIUtil.label({
-		RichText = true,
-		Text = string.format(
-			'<font color="#8C80B6">Aperçue sur</font>  %s%s',
-			islandNames(star),
-			if weather then string.format('\n<font color="#8C80B6">Favorisée par</font>  %s', weather.DisplayName) else ""
-		),
-		TextSize = 13,
-		TextColor3 = Colors.Ink,
-		TextWrapped = true,
-		TextYAlignment = Enum.TextYAlignment.Top,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(16, 284),
-		Size = UDim2.new(1, -32, 0, 52),
-		ZIndex = 6,
-		Parent = paneContent,
-	})
+		local originCard: Frame = create("Frame", {
+			Name = "SecretOriginCard",
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BackgroundTransparency = 0.14,
+			Position = UDim2.fromOffset(14, 246),
+			Size = UDim2.new(1, -28, 0, 146),
+			ZIndex = 6,
+			Parent = paneContent,
+		}, {
+			create("UICorner", { CornerRadius = DS.CardCorner }),
+			create("UIGradient", {
+				Color = ColorSequence.new(D.WindowTop, D.WindowBottom),
+				Rotation = 90,
+			}),
+			create("UIStroke", {
+				Color = D.Gold,
+				Thickness = 1,
+				Transparency = 0.42,
+				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			}),
+		})
+		UIUtil.label({
+			Name = "Provenance",
+			RichText = true,
+			Text = string.format('<font color="#E6C27A">Découverte :</font> %s', resolveSecretProvenance(secretCond)),
+			FontFace = DS.Fonts.BodyBold,
+			TextSize = 12,
+			TextColor3 = D.Title,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			Position = UDim2.fromOffset(12, 8),
+			Size = UDim2.new(1, -24, 0, 38),
+			ZIndex = 7,
+			Parent = originCard,
+		})
+		create("Frame", {
+			Name = "Rule",
+			BackgroundColor3 = D.Gold,
+			BackgroundTransparency = 0.6,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, 50),
+			Size = UDim2.new(0.5, 0, 0, 1),
+			ZIndex = 7,
+			Parent = originCard,
+		})
+		UIUtil.label({
+			Name = "ClueLegend",
+			Text = formatClue(secretCond.Clue),
+			FontFace = DS.Fonts.Body,
+			TextSize = 12,
+			TextColor3 = D.Secondary,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			Position = UDim2.fromOffset(14, 56),
+			Size = UDim2.new(1, -28, 1, -64),
+			ZIndex = 7,
+			Parent = originCard,
+		})
+	else
+		UIUtil.label({
+			Text = if discovered then star.Description else "Capture-la ou invoque-la à l'Observatoire pour révéler son histoire.",
+			TextSize = 14,
+			TextColor3 = if discovered then Colors.InkSoft else Colors.InkMuted,
+			TextWrapped = true,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Position = UDim2.fromOffset(16, 208),
+			Size = UDim2.new(1, -32, 0, 70),
+			ZIndex = 6,
+			Parent = paneContent,
+		})
+
+		-- Hints: where & when
+		local weather = star.PreferredWeather and Config.WeathersById[star.PreferredWeather]
+		UIUtil.label({
+			RichText = true,
+			Text = string.format(
+				'<font color="#8C80B6">Aperçue sur</font>  %s%s',
+				islandNames(star),
+				if weather then string.format('\n<font color="#8C80B6">Favorisée par</font>  %s', weather.DisplayName) else ""
+			),
+			TextSize = 13,
+			TextColor3 = Colors.Ink,
+			TextWrapped = true,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Position = UDim2.fromOffset(16, 284),
+			Size = UDim2.new(1, -32, 0, 52),
+			ZIndex = 6,
+			Parent = paneContent,
+		})
+	end
 
 	if discovered then
 		UIUtil.label({
@@ -451,10 +871,11 @@ local function buildNodes()
 
 	local profile = ClientState.GetProfile()
 	for i, star in Config.Stars do
-		local pos = (NODE_POSITIONS[i] or Vector2.new(0.5, 0.5)) * MAP_SIZE
+		local pos = getNodePosition(i) * MAP_SIZE
 		local rarity = Config.RaritiesById[star.Rarity]
 		local order = if rarity then rarity.Order else 1
-		local orbSize = 34 + order * 5
+		local isSecret = getSecretCondition(star) ~= nil
+		local orbSize = if isSecret then 50 else (34 + order * 5)
 		local discovered = isDiscovered(profile, star.Id)
 
 		local holder: Frame = create("Frame", {
@@ -462,10 +883,42 @@ local function buildNodes()
 			BackgroundTransparency = 1,
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromOffset(pos.X, pos.Y),
-			Size = UDim2.fromOffset(110, orbSize + 34),
+			Size = UDim2.fromOffset(94, orbSize + 34),
 			ZIndex = 6,
 			Parent = map,
 		})
+
+		-- Subtle golden halo ring distinguishing Secret Stars on the sky map
+		if isSecret then
+			local secretRing: Frame = create("Frame", {
+				Name = "SecretRing",
+				BackgroundTransparency = 1,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(0.5, 0, 0, orbSize / 2),
+				Size = UDim2.fromOffset(orbSize + 6, orbSize + 6),
+				ZIndex = 6,
+				Parent = holder,
+			}, {
+				UIUtil.corner(UDim.new(1, 0)),
+				create("UIStroke", {
+					Color = D.Gold,
+					Thickness = 1.5,
+					Transparency = if discovered then 0.14 else 0.4,
+				}),
+			})
+			create("Frame", {
+				Name = "SecretCrownDiamond",
+				BackgroundColor3 = D.GoldLight,
+				BackgroundTransparency = if discovered then 0.05 else 0.25,
+				BorderSizePixel = 0,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(0.5, 0, 0, 0),
+				Size = UDim2.fromOffset(5, 5),
+				Rotation = 45,
+				ZIndex = 8,
+				Parent = secretRing,
+			})
+		end
 
 		-- Selection ring
 		local ring: Frame = create("Frame", {
@@ -494,10 +947,11 @@ local function buildNodes()
 		orb.Position = UDim2.new(0.5, 0, 0, orbSize / 2)
 
 		UIUtil.label({
-			Text = if discovered then star.DisplayName else "???",
-			FontFace = Theme.Fonts.BodyBold,
+			Text = if discovered then star.DisplayName elseif isSecret then "Astre Secret" else "???",
+			FontFace = if isSecret then DS.Fonts.BodyBold else Theme.Fonts.BodyBold,
 			TextSize = 12,
-			TextColor3 = if discovered then Colors.Ink else Colors.InkMuted,
+			TextColor3 = if discovered then Colors.Ink elseif isSecret then D.GoldLight else Colors.InkMuted,
+			TextTransparency = if discovered then 0 elseif isSecret then 0.12 else 0,
 			TextStrokeColor3 = Colors.Shadow,
 			TextStrokeTransparency = 0.5,
 			TextXAlignment = Enum.TextXAlignment.Center,
@@ -509,11 +963,13 @@ local function buildNodes()
 			Parent = holder,
 		})
 		UIUtil.label({
-			Text = star.DisplayOdds,
+			Text = if isSecret then (if discovered then "Astre Secret" else "Lieu & Météo") else star.DisplayOdds,
+			FontFace = if isSecret then DS.Fonts.Body else Theme.Fonts.Body,
 			TextSize = 11,
-			TextColor3 = if rarity then rarity.Color else Colors.InkMuted,
-			TextTransparency = if discovered then 0.2 else 0.45,
+			TextColor3 = if isSecret then D.Gold elseif rarity then rarity.Color else Colors.InkMuted,
+			TextTransparency = if discovered then 0.15 elseif isSecret then 0.25 else 0.45,
 			TextXAlignment = Enum.TextXAlignment.Center,
+			TextTruncate = Enum.TextTruncate.AtEnd,
 			AnchorPoint = Vector2.new(0.5, 0),
 			Position = UDim2.new(0.5, 0, 0, orbSize + 20),
 			Size = UDim2.new(1, 0, 0, 12),
@@ -557,12 +1013,19 @@ local function buildNodes()
 	end
 
 	-- Lines
-	for i, lineFrame in lines do
-		local a = Config.Stars[i]
-		local b = Config.Stars[i + 1]
-		local lit = a and b and isDiscovered(profile, a.Id) and isDiscovered(profile, b.Id)
-		lineFrame.BackgroundColor3 = if lit then Colors.StardustGlow else Colors.InkMuted
-		lineFrame.BackgroundTransparency = if lit then 0.35 else 0.82
+	for _, line in lines do
+		local a = Config.Stars[line.aIndex]
+		local b = Config.Stars[line.bIndex]
+		local lit = a ~= nil and b ~= nil and isDiscovered(profile, a.Id) and isDiscovered(profile, b.Id)
+		if line.isSecret then
+			line.frame.BackgroundColor3 = if lit then D.GoldLight else D.Gold
+			line.frame.BackgroundTransparency = if lit then 0.25 else 0.72
+			local curSize = line.frame.Size
+			line.frame.Size = UDim2.fromOffset(curSize.X.Offset, if lit then 2 else 1)
+		else
+			line.frame.BackgroundColor3 = if lit then Colors.StardustGlow else Colors.InkMuted
+			line.frame.BackgroundTransparency = if lit then 0.35 else 0.82
+		end
 	end
 end
 
@@ -598,16 +1061,16 @@ local function buildMutations()
 	end
 end
 
--- Plays once per session the first time the Index is opened at 10/10.
+-- Plays once per session the first time the Index is opened at 100% completion.
 local celebrated = false
 local function celebrateCompletion()
 	celebrated = true
-	for i, lineFrame in lines do
-		lineFrame.BackgroundTransparency = 1
+	for i, line in lines do
+		line.frame.BackgroundTransparency = 1
 		task.delay(0.25 + i * 0.14, function()
-			lineFrame.BackgroundColor3 = Colors.StardustGlow
-			UIUtil.tween(lineFrame, TweenInfo.new(0.3), { BackgroundTransparency = 0.1 })
-			Audio.PlayUI("CatchHit", 0.9 + i * 0.07)
+			line.frame.BackgroundColor3 = if line.isSecret then D.GoldLight else Colors.StardustGlow
+			UIUtil.tween(line.frame, TweenInfo.new(0.3), { BackgroundTransparency = 0.1 })
+			Audio.PlayUI("CatchHit", 0.9 + math.min(i, 12) * 0.06)
 		end)
 	end
 	local banner: TextLabel = UIUtil.label({
@@ -635,8 +1098,8 @@ local function celebrateCompletion()
 		task.wait(0.9)
 		banner:Destroy()
 		-- Lines settle back to their normal lit look.
-		for _, lineFrame in lines do
-			UIUtil.tween(lineFrame, TweenInfo.new(0.6), { BackgroundTransparency = 0.35 })
+		for _, line in lines do
+			UIUtil.tween(line.frame, TweenInfo.new(0.6), { BackgroundTransparency = if line.isSecret then 0.25 else 0.35 })
 		end
 	end)
 end
@@ -649,8 +1112,10 @@ local function discoveredCount(): number
 	local profile = ClientState.GetProfile()
 	local n = 0
 	if profile then
-		for _ in profile.UnlockedAuras do
-			n += 1
+		for starId in profile.UnlockedAuras do
+			if Config.StarsById[starId] ~= nil then
+				n += 1
+			end
 		end
 	end
 	return n
@@ -796,27 +1261,42 @@ renderProgress = function()
 		end
 	end
 
-	-- Title selector
+	-- Title selector (ScrollingFrame so all 8+ titles remain 100% visible & clickable)
 	UIUtil.label({
 		Text = "Titres",
 		FontFace = Theme.Fonts.Title,
 		TextSize = 20,
 		TextColor3 = Colors.StardustGlow,
-		Position = UDim2.fromOffset(18, 244),
+		Position = UDim2.fromOffset(18, 242),
 		Size = UDim2.new(1, -36, 0, 24),
 		ZIndex = 31,
 		Parent = progressView,
 	})
-	local grid: Frame = create("Frame", {
+	local grid: ScrollingFrame = create("ScrollingFrame", {
+		Name = "TitlesScroll",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(18, 274),
-		Size = UDim2.new(1, -36, 1, -284),
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(18, 270),
+		Size = UDim2.new(1, -36, 1, -278),
+		ClipsDescendants = true,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		CanvasSize = UDim2.fromOffset(0, 0),
+		ScrollBarThickness = 4,
+		ScrollBarImageColor3 = D.Gold,
+		ScrollBarImageTransparency = 0.35,
 		ZIndex = 31,
 		Parent = progressView,
 	}, {
+		create("UIPadding", {
+			PaddingTop = UDim.new(0, 2),
+			PaddingBottom = UDim.new(0, 8),
+			PaddingLeft = UDim.new(0, 2),
+			PaddingRight = UDim.new(0, 10),
+		}),
 		create("UIGridLayout", {
-			CellSize = UDim2.new(0.5, -6, 0, 52),
-			CellPadding = UDim2.fromOffset(12, 10),
+			CellSize = UDim2.new(0.5, -7, 0, 52),
+			CellPadding = UDim2.fromOffset(12, 8),
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
 	})
@@ -884,6 +1364,723 @@ renderProgress = function()
 	end
 end
 
+-- ============================================================================
+-- V7 Phase 4: "Carnet" (Lore Fragments journal view)
+-- ============================================================================
+
+local selectedLoreIndex = 1
+local loreListScrollY = 0
+local knownFoundLore: { [string]: boolean }? = nil
+
+local function isLoreFound(profile: Types.PlayerProfile?, fragmentId: Types.LoreFragmentId): boolean
+	if not profile or not profile.FoundLoreFragments then
+		return false
+	end
+	return profile.FoundLoreFragments[fragmentId] == true
+end
+
+local function loreFoundCount(profile: Types.PlayerProfile?): number
+	local found = 0
+	for _, frag in Config.LoreFragments do
+		if isLoreFound(profile, frag.Id) then
+			found += 1
+		end
+	end
+	return found
+end
+
+local function updateLoreTabLabel()
+	local loreTab = tabButtons.Lore
+	if not loreTab then
+		return
+	end
+	local profile = ClientState.GetProfile()
+	local found = loreFoundCount(profile)
+	local total = #Config.LoreFragments
+	loreTab.Text = string.format("Carnet (%d/%d)", found, total)
+end
+
+renderLore = function()
+	for _, child in loreView:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+
+	local profile = ClientState.GetProfile()
+	local fragments = Config.LoreFragments
+	local total = #fragments
+	local found = loreFoundCount(profile)
+	local ratio = if total > 0 then math.clamp(found / total, 0, 1) else 0
+
+	if total > 0 then
+		selectedLoreIndex = math.clamp(selectedLoreIndex, 1, total)
+	end
+
+	local completionReward = Config.LoreCompletionReward
+	local completionTitleCfg = Config.TitlesById[completionReward.TitleId]
+	local completionTitleName = if completionTitleCfg then completionTitleCfg.DisplayName else "Archiviste des Étoiles"
+	local completionStardust = completionReward.Stardust or 1000
+	local isComplete = total > 0 and found >= total
+
+	-- Top progression banner
+	local banner: Frame = create("Frame", {
+		Name = "LoreProgressBanner",
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 0.08,
+		Position = UDim2.fromOffset(14, 8),
+		Size = UDim2.new(1, -28, 0, 72),
+		ZIndex = 31,
+		Parent = loreView,
+	}, {
+		create("UICorner", { CornerRadius = DS.CardCorner }),
+		create("UIGradient", {
+			Color = ColorSequence.new(D.WindowTop, D.WindowBottom),
+			Rotation = 90,
+		}),
+		create("UIStroke", {
+			Color = D.Gold,
+			Thickness = 1,
+			Transparency = if isComplete then 0.15 else 0.48,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
+	})
+
+	UIUtil.label({
+		Name = "Counter",
+		Text = string.format("Fragments d'Histoire : %d / %d", found, total),
+		FontFace = DS.Fonts.Title,
+		TextSize = 18,
+		TextColor3 = D.Title,
+		Position = UDim2.fromOffset(16, 10),
+		Size = UDim2.new(0.48, -16, 0, 24),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = 32,
+		Parent = banner,
+	})
+
+	local barTrack: Frame = create("Frame", {
+		Name = "ProgressTrack",
+		BackgroundColor3 = Color3.fromHex("#090F20"),
+		BackgroundTransparency = 0.1,
+		Position = UDim2.fromOffset(16, 44),
+		Size = UDim2.new(0.42, 0, 0, 12),
+		ClipsDescendants = true,
+		ZIndex = 32,
+		Parent = banner,
+	}, {
+		UIUtil.corner(UDim.new(1, 0)),
+		create("UIStroke", {
+			Color = D.CardStroke,
+			Thickness = 1,
+			Transparency = 0.35,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
+	})
+
+	if ratio > 0 then
+		create("Frame", {
+			Name = "ProgressFill",
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BorderSizePixel = 0,
+			Size = UDim2.fromScale(ratio, 1),
+			ZIndex = 33,
+			Parent = barTrack,
+		}, {
+			UIUtil.corner(UDim.new(1, 0)),
+			create("UIGradient", {
+				Color = ColorSequence.new(D.GoldDark, D.GoldLight),
+				Rotation = 0,
+			}),
+		})
+	end
+
+	if isComplete then
+		local completeBadge: Frame = create("Frame", {
+			Name = "CompleteBadge",
+			BackgroundColor3 = D.Gold,
+			BackgroundTransparency = 0.82,
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -16, 0.5, 0),
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 36),
+			ZIndex = 32,
+			Parent = banner,
+		}, {
+			create("UICorner", { CornerRadius = DS.ButtonCorner }),
+			create("UIStroke", {
+				Color = D.Gold,
+				Thickness = 1.5,
+				Transparency = 0.12,
+				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			}),
+			UIUtil.padding(0, 14),
+		})
+		UIUtil.label({
+			Name = "BadgeText",
+			Text = string.format("%s débloqué !", completionTitleName),
+			FontFace = DS.Fonts.BodyBold,
+			TextSize = 14,
+			TextColor3 = D.GoldLight,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 36),
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 33,
+			Parent = completeBadge,
+		})
+	else
+		local rewardBox: Frame = create("Frame", {
+			Name = "CompletionReward",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -16, 0.5, 0),
+			Size = UDim2.new(0.52, -16, 0, 50),
+			ZIndex = 32,
+			Parent = banner,
+		})
+		UIUtil.label({
+			Name = "Kicker",
+			Text = "RÉCOMPENSE DE COMPLÉTION",
+			FontFace = DS.Fonts.BodyBold,
+			TextSize = 11,
+			TextColor3 = D.Gold,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			Position = UDim2.fromOffset(0, 2),
+			Size = UDim2.new(1, 0, 0, 16),
+			ZIndex = 33,
+			Parent = rewardBox,
+		})
+		UIUtil.label({
+			Name = "Details",
+			RichText = true,
+			Text = string.format(
+				'%d/%d : Titre <font color="#E6C27A">« %s »</font> + <font color="#E6C27A">%s Stardust</font>',
+				total,
+				total,
+				completionTitleName,
+				UIUtil.formatNumber(completionStardust)
+			),
+			FontFace = DS.Fonts.Body,
+			TextSize = 13,
+			TextColor3 = D.Title,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			Position = UDim2.fromOffset(0, 20),
+			Size = UDim2.new(1, 0, 0, 30),
+			ZIndex = 33,
+			Parent = rewardBox,
+		})
+	end
+
+	-- Left column: scrollable list of the 10 fragments
+	local listFrame: ScrollingFrame = create("ScrollingFrame", {
+		Name = "FragmentList",
+		BackgroundColor3 = D.CardBg,
+		BackgroundTransparency = 0.35,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(14, 92),
+		Size = UDim2.new(0, 316, 1, -104),
+		ClipsDescendants = true,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		CanvasSize = UDim2.fromOffset(0, 0),
+		ScrollBarThickness = 4,
+		ScrollBarImageColor3 = D.Gold,
+		ScrollBarImageTransparency = 0.35,
+		ZIndex = 31,
+		Parent = loreView,
+	}, {
+		create("UICorner", { CornerRadius = DS.CardCorner }),
+		create("UIStroke", {
+			Color = D.CardStroke,
+			Thickness = 1,
+			Transparency = 0.45,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
+		create("UIPadding", {
+			PaddingTop = UDim.new(0, 8),
+			PaddingBottom = UDim.new(0, 8),
+			PaddingLeft = UDim.new(0, 8),
+			PaddingRight = UDim.new(0, 12),
+		}),
+		create("UIListLayout", {
+			FillDirection = Enum.FillDirection.Vertical,
+			Padding = UDim.new(0, 6),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+	listFrame:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		loreListScrollY = listFrame.CanvasPosition.Y
+	end)
+
+	for i, frag in fragments do
+		local isFound = isLoreFound(profile, frag.Id)
+		local isSelected = i == selectedLoreIndex
+		local baseBg = if isSelected then Color3.fromHex("#1B2B50") elseif isFound then D.CardBg else D.WindowBg
+		local baseTrans = if isSelected then 0.06 elseif isFound then 0.16 else 0.32
+		local strokeColor = if isSelected or isFound then D.Gold else D.CardStroke
+		local strokeTrans = if isSelected then 0.06 elseif isFound then 0.6 else 0.52
+
+		local rowStroke: UIStroke = create("UIStroke", {
+			Name = "RowStroke",
+			Color = strokeColor,
+			Thickness = if isSelected then 1.5 else 1,
+			Transparency = strokeTrans,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		})
+
+		local row: TextButton = create("TextButton", {
+			Name = frag.Id,
+			BackgroundColor3 = baseBg,
+			BackgroundTransparency = baseTrans,
+			AutoButtonColor = false,
+			Text = "",
+			Size = UDim2.new(1, 0, 0, 50),
+			LayoutOrder = frag.Index,
+			ZIndex = 32,
+			Parent = listFrame,
+		}, {
+			create("UICorner", { CornerRadius = DS.CardCorner }),
+			rowStroke,
+		})
+
+		-- Status emblem (filled gold dot when found, discreet grey diamond when sealed)
+		if isFound then
+			create("Frame", {
+				Name = "FoundDot",
+				BackgroundColor3 = D.Gold,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(0, 17, 0.5, 0),
+				Size = UDim2.fromOffset(10, 10),
+				ZIndex = 33,
+				Parent = row,
+			}, {
+				UIUtil.corner(UDim.new(1, 0)),
+				create("UIStroke", {
+					Color = D.GoldLight,
+					Thickness = 1,
+					Transparency = 0.25,
+					ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+				}),
+			})
+		else
+			create("Frame", {
+				Name = "SealedDiamond",
+				BackgroundColor3 = D.Muted,
+				BackgroundTransparency = 0.48,
+				BorderSizePixel = 0,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(0, 17, 0.5, 0),
+				Size = UDim2.fromOffset(8, 8),
+				Rotation = 45,
+				ZIndex = 33,
+				Parent = row,
+			}, {
+				create("UIStroke", {
+					Color = D.CardStroke,
+					Thickness = 1,
+					Transparency = 0.35,
+					ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+				}),
+			})
+		end
+
+		UIUtil.label({
+			Name = "Index",
+			Text = string.format("#%d", frag.Index),
+			FontFace = DS.Fonts.BodyBold,
+			TextSize = 12,
+			TextColor3 = if isFound then D.Gold else D.Muted,
+			Position = UDim2.fromOffset(30, 7),
+			Size = UDim2.fromOffset(28, 18),
+			ZIndex = 33,
+			Parent = row,
+		})
+
+		UIUtil.label({
+			Name = "Title",
+			Text = if isFound then frag.Title else string.format("Fragment #%d — Scellé", frag.Index),
+			FontFace = if isFound then DS.Fonts.BodyBold else DS.Fonts.Body,
+			TextSize = 13,
+			TextColor3 = if isFound then D.Title else D.Muted,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(60, 6),
+			Size = UDim2.new(1, -68, 0, 20),
+			ZIndex = 33,
+			Parent = row,
+		})
+
+		UIUtil.label({
+			Name = "Island",
+			Text = resolveIslandShortName(frag.IslandId),
+			FontFace = DS.Fonts.Body,
+			TextSize = 11,
+			TextColor3 = if isFound then D.Secondary else D.Muted,
+			TextTransparency = if isFound then 0.1 else 0.28,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(60, 26),
+			Size = UDim2.new(1, -68, 0, 16),
+			ZIndex = 33,
+			Parent = row,
+		})
+
+		row.MouseEnter:Connect(function()
+			Audio.PlayUI("Hover")
+			if not isSelected then
+				row.BackgroundColor3 = Color3.fromHex("#182648")
+				row.BackgroundTransparency = 0.12
+				rowStroke.Color = D.Gold
+				rowStroke.Transparency = 0.32
+			end
+		end)
+		row.MouseLeave:Connect(function()
+			if not isSelected then
+				row.BackgroundColor3 = baseBg
+				row.BackgroundTransparency = baseTrans
+				rowStroke.Color = strokeColor
+				rowStroke.Transparency = strokeTrans
+			end
+		end)
+		row.Activated:Connect(function()
+			Audio.PlayUI("Click")
+			loreListScrollY = listFrame.CanvasPosition.Y
+			selectedLoreIndex = i
+			renderLore()
+		end)
+	end
+
+	-- Restore vertical scroll position smoothly after rebuilding the list
+	local targetScrollY = loreListScrollY
+	if targetScrollY > 0 then
+		task.defer(function()
+			if listFrame.Parent then
+				listFrame.CanvasPosition = Vector2.new(0, targetScrollY)
+			end
+		end)
+	end
+
+	-- Right column: Reading page with ASTREIA twilight double gold frame
+	local pageFrame: Frame = create("Frame", {
+		Name = "ReadingPage",
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 0.06,
+		Position = UDim2.fromOffset(342, 92),
+		Size = UDim2.new(1, -356, 1, -104),
+		ZIndex = 31,
+		Parent = loreView,
+	}, {
+		create("UICorner", { CornerRadius = DS.WindowCorner }),
+		create("UIGradient", {
+			Color = ColorSequence.new(D.WindowTop, D.WindowBottom),
+			Rotation = 90,
+		}),
+		create("UIStroke", {
+			Color = D.Gold,
+			Thickness = DS.OuterStroke,
+			Transparency = DS.OuterStrokeTransparency,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
+	})
+
+	create("Frame", {
+		Name = "InnerBorder",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(DS.InnerInset, DS.InnerInset),
+		Size = UDim2.new(1, -DS.InnerInset * 2, 1, -DS.InnerInset * 2),
+		ZIndex = 32,
+		Parent = pageFrame,
+	}, {
+		create("UICorner", { CornerRadius = UDim.new(0, 6) }),
+		create("UIStroke", {
+			Color = D.Gold,
+			Thickness = DS.InnerStroke,
+			Transparency = DS.InnerStrokeTransparency,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
+	})
+
+	local selectedFrag = fragments[selectedLoreIndex]
+	if not selectedFrag then
+		UIUtil.label({
+			Text = "Aucun fragment d'histoire disponible.",
+			FontFace = DS.Fonts.Body,
+			TextSize = 15,
+			TextColor3 = D.Muted,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = 33,
+			Parent = pageFrame,
+		})
+		return
+	end
+
+	local selectedFound = isLoreFound(profile, selectedFrag.Id)
+	local islandFull = resolveIslandFullName(selectedFrag.IslandId)
+
+	if selectedFound then
+		-- Found fragment: chronicle reading page
+		UIUtil.label({
+			Name = "FragmentMeta",
+			Text = string.format("Fragment #%02d • %s", selectedFrag.Index, islandFull),
+			FontFace = DS.Fonts.BodyBold,
+			TextSize = 12,
+			TextColor3 = D.Secondary,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Position = UDim2.fromOffset(24, 20),
+			Size = UDim2.new(1, -48, 0, 18),
+			ZIndex = 33,
+			Parent = pageFrame,
+		})
+
+		UIUtil.label({
+			Name = "FragmentTitle",
+			Text = selectedFrag.Title,
+			FontFace = DS.Fonts.Title,
+			TextSize = 24,
+			TextColor3 = D.Gold,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextWrapped = true,
+			Position = UDim2.fromOffset(24, 42),
+			Size = UDim2.new(1, -48, 0, 34),
+			ZIndex = 33,
+			Parent = pageFrame,
+		})
+
+		Ornate.line(pageFrame, {
+			Name = "TitleDivider",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, 0, 0, 86),
+			Size = UDim2.new(0.68, 0, 0, 1),
+			ZIndex = 33,
+		}, true, true)
+		create("Frame", {
+			Name = "DividerDiamond",
+			BackgroundColor3 = D.GoldLight,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, 0, 0, 86),
+			Size = UDim2.fromOffset(5, 5),
+			Rotation = 45,
+			ZIndex = 34,
+			Parent = pageFrame,
+		})
+
+		local textScroll: ScrollingFrame = create("ScrollingFrame", {
+			Name = "LoreTextScroll",
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Position = UDim2.fromOffset(24, 102),
+			Size = UDim2.new(1, -48, 1, -138),
+			ClipsDescendants = true,
+			ScrollingDirection = Enum.ScrollingDirection.Y,
+			AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			CanvasSize = UDim2.fromOffset(0, 0),
+			ScrollBarThickness = 3,
+			ScrollBarImageColor3 = D.Gold,
+			ScrollBarImageTransparency = 0.45,
+			ZIndex = 33,
+			Parent = pageFrame,
+		}, {
+			create("UIPadding", {
+				PaddingTop = UDim.new(0, 4),
+				PaddingBottom = UDim.new(0, 12),
+				PaddingLeft = UDim.new(0, 6),
+				PaddingRight = UDim.new(0, 10),
+			}),
+		})
+
+		UIUtil.label({
+			Name = "LoreBody",
+			Text = selectedFrag.LoreText,
+			FontFace = DS.Fonts.Body,
+			TextSize = 16,
+			TextColor3 = D.Title,
+			TextWrapped = true,
+			AutomaticSize = Enum.AutomaticSize.Y,
+			Size = UDim2.new(1, 0, 0, 0),
+			LineHeight = 1.25,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			ZIndex = 34,
+			Parent = textScroll,
+		})
+
+		UIUtil.label({
+			Name = "Footer",
+			Text = "Fragment recueilli • Archives d'Astreia",
+			FontFace = DS.Fonts.Body,
+			TextSize = 11,
+			TextColor3 = D.Muted,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 1, -14),
+			Size = UDim2.new(1, -48, 0, 16),
+			ZIndex = 33,
+			Parent = pageFrame,
+		})
+	else
+		-- Sealed fragment: geometric emblem + exploration hint card + discovery reward
+		local sealFrame: Frame = create("Frame", {
+			Name = "SealedEmblem",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, 0, 0, 46),
+			Size = UDim2.fromOffset(30, 30),
+			Rotation = 45,
+			ZIndex = 33,
+			Parent = pageFrame,
+		}, {
+			create("UIStroke", {
+				Color = D.Gold,
+				Thickness = 1.5,
+				Transparency = 0.45,
+				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			}),
+		})
+		create("Frame", {
+			Name = "SealCore",
+			BackgroundColor3 = D.CardBg,
+			BackgroundTransparency = 0.15,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(14, 14),
+			ZIndex = 34,
+			Parent = sealFrame,
+		}, {
+			create("UIStroke", {
+				Color = D.CardStroke,
+				Thickness = 1,
+				Transparency = 0.25,
+				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			}),
+		})
+
+		UIUtil.label({
+			Name = "FragmentMeta",
+			Text = string.format("Fragment #%02d • %s", selectedFrag.Index, islandFull),
+			FontFace = DS.Fonts.BodyBold,
+			TextSize = 12,
+			TextColor3 = D.Muted,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Position = UDim2.fromOffset(24, 76),
+			Size = UDim2.new(1, -48, 0, 18),
+			ZIndex = 33,
+			Parent = pageFrame,
+		})
+
+		UIUtil.label({
+			Name = "SealedTitle",
+			Text = string.format("Fragment #%d — Non recueilli", selectedFrag.Index),
+			FontFace = DS.Fonts.Title,
+			TextSize = 22,
+			TextColor3 = D.GoldLight,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextWrapped = true,
+			Position = UDim2.fromOffset(24, 98),
+			Size = UDim2.new(1, -48, 0, 30),
+			ZIndex = 33,
+			Parent = pageFrame,
+		})
+
+		Ornate.line(pageFrame, {
+			Name = "SealedDivider",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, 0, 0, 138),
+			Size = UDim2.new(0.56, 0, 0, 1),
+			ZIndex = 33,
+		}, true, true)
+
+		local hintCard: Frame = create("Frame", {
+			Name = "ExplorationHintCard",
+			BackgroundColor3 = D.CardBg,
+			BackgroundTransparency = 0.16,
+			Position = UDim2.fromOffset(28, 156),
+			Size = UDim2.new(1, -56, 0, 142),
+			ZIndex = 33,
+			Parent = pageFrame,
+		}, {
+			create("UICorner", { CornerRadius = DS.CardCorner }),
+			create("UIStroke", {
+				Color = D.Gold,
+				Thickness = 1,
+				Transparency = 0.45,
+				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			}),
+		})
+
+		UIUtil.label({
+			Name = "HintHeader",
+			Text = "PISTE D'EXPLORATION",
+			FontFace = DS.Fonts.BodyBold,
+			TextSize = 11,
+			TextColor3 = D.Gold,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Position = UDim2.fromOffset(14, 14),
+			Size = UDim2.new(1, -28, 0, 16),
+			ZIndex = 34,
+			Parent = hintCard,
+		})
+
+		Ornate.line(hintCard, {
+			Name = "HintRule",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, 0, 0, 36),
+			Size = UDim2.new(0.42, 0, 0, 1),
+			ZIndex = 34,
+		}, true, true)
+
+		UIUtil.label({
+			Name = "HintText",
+			Text = selectedFrag.LocationHint,
+			FontFace = DS.Fonts.Body,
+			TextSize = 15,
+			TextColor3 = D.Title,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			Position = UDim2.fromOffset(18, 44),
+			Size = UDim2.new(1, -36, 1, -56),
+			ZIndex = 34,
+			Parent = hintCard,
+		})
+
+		local rewardPill: Frame = create("Frame", {
+			Name = "DiscoveryReward",
+			BackgroundColor3 = D.SecondaryBg,
+			BackgroundTransparency = 0.16,
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 1, -24),
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 32),
+			ZIndex = 33,
+			Parent = pageFrame,
+		}, {
+			create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+			create("UIStroke", {
+				Color = D.Gold,
+				Thickness = 1,
+				Transparency = 0.42,
+				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			}),
+			UIUtil.padding(0, 16),
+		})
+
+		UIUtil.label({
+			Name = "RewardText",
+			Text = string.format("+%s Stardust à la découverte", UIUtil.formatNumber(selectedFrag.StardustReward or 50)),
+			FontFace = DS.Fonts.BodyBold,
+			TextSize = 13,
+			TextColor3 = D.GoldLight,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 32),
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 34,
+			Parent = rewardPill,
+		})
+	end
+end
+
 -- Server says a milestone just became claimable.
 Remotes.GetEvent("IndexMilestoneUnlocked").OnClientEvent:Connect(function(payload: any)
 	if type(payload) ~= "table" then
@@ -902,11 +2099,9 @@ end)
 
 renderAll = function()
 	local profile = ClientState.GetProfile()
-	local discovered, mutations = 0, 0
+	local discovered = discoveredCount()
+	local mutations = 0
 	if profile then
-		for _ in profile.UnlockedAuras do
-			discovered += 1
-		end
 		for _ in profile.DiscoveredMutations do
 			mutations += 1
 		end
@@ -932,7 +2127,7 @@ renderAll = function()
 	end
 end
 
--- Track newly discovered stars so they get a "NOUVEAU" badge.
+-- Track newly discovered stars so they get a "NOUVEAU" badge, and sync Carnet (Lore) state.
 ClientState.ProfileChanged:Connect(function(profile: Types.PlayerProfile)
 	if knownDiscovered then
 		for starId in profile.UnlockedAuras do
@@ -947,13 +2142,41 @@ ClientState.ProfileChanged:Connect(function(profile: Types.PlayerProfile)
 	end
 	knownDiscovered = snapshot
 
+	local loreSnapshot: { [string]: boolean } = {}
+	local newlyFoundLoreIndex: number? = nil
+	if profile.FoundLoreFragments then
+		for i, frag in Config.LoreFragments do
+			if profile.FoundLoreFragments[frag.Id] == true then
+				loreSnapshot[frag.Id] = true
+				if knownFoundLore and not knownFoundLore[frag.Id] then
+					newlyFoundLoreIndex = i
+				end
+			end
+		end
+	end
+	knownFoundLore = loreSnapshot
+
+	if newlyFoundLoreIndex then
+		selectedLoreIndex = newlyFoundLoreIndex
+		loreListScrollY = math.max(0, (newlyFoundLoreIndex - 1) * 56 - 90)
+		if loreBadge and viewMode ~= "Lore" then
+			loreBadge.Visible = true
+		end
+	end
+
+	updateLoreTabLabel()
+
 	if panel:IsOpen() then
 		renderAll()
 		if viewMode == "Progress" then
 			renderProgress()
+		elseif viewMode == "Lore" then
+			renderLore()
 		end
 	end
 end)
+
+updateLoreTabLabel()
 
 -- Equipped aura can also change from elsewhere (attribute replicated by server).
 Players.LocalPlayer:GetAttributeChangedSignal("CodexTierName"):Connect(function()
@@ -977,7 +2200,13 @@ panel.Opened:Connect(function()
 			break
 		end
 	end
+	updateLoreTabLabel()
 	renderAll()
+	if viewMode == "Progress" then
+		renderProgress()
+	elseif viewMode == "Lore" then
+		renderLore()
+	end
 end)
 
 -- Background twinkle loop (only while open).

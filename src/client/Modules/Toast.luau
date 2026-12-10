@@ -62,6 +62,9 @@ local ERROR_COPY: { [string]: string } = {
 	ERR_PRODUCT_NOT_CONFIGURED = "Produit bientôt disponible !",
 	ERR_RATE_LIMITED = "Doucement, veilleur… réessaie dans un instant.",
 	ERR_AUTO_ROLL_LOCKED = "L'Auto-Roll nécessite le Gamepass dédié.",
+	-- V7
+	ERR_FRAGMENT_NOT_FOUND = "Ce fragment d'histoire est introuvable.",
+	ERR_FRAGMENT_ALREADY_FOUND = "Tu as déjà recueilli ce fragment d'histoire.",
 }
 
 -- Codes the contract says to ignore silently or only log.

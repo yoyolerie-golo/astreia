@@ -118,6 +118,9 @@
         "GetPlayerInspect": {
           "$className": "RemoteFunction"
         },
+        "RequestCollectLoreFragment": {
+          "$className": "RemoteFunction"
+        },
         "ProfileUpdated": {
           "$className": "RemoteEvent"
         },
