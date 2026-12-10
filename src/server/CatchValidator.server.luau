@@ -47,6 +47,15 @@ local CATCH_COOLDOWN_KEY = "Catch"
 local MAX_STREAK_BONUS_LEVEL = 5
 local STREAK_MUTATION_BONUS_PER_LEVEL = 0.05
 local STREAK_STARDUST_BONUS_PER_LEVEL = 0.04
+local STREAK_LUCK_PER_PERFECT = 0.02
+local STREAK_LUCK_CAP = 0.20
+local STREAK_INACTIVITY_TIMEOUT = 300
+local STREAK_INACTIVITY_CHECK_INTERVAL_SECONDS = 15
+local STREAK_MILESTONES: { [number]: boolean } = {
+	[3] = true,
+	[5] = true,
+	[10] = true,
+}
 
 type ActiveCatchSession = {
 	sessionId: string,
@@ -65,18 +74,32 @@ type ActiveCatchSession = {
 local rng = Random.new()
 local activeSessions: { [number]: ActiveCatchSession } = {}
 local perfectStreaks: { [number]: number } = {}
+local streakLastCatchAt: { [number]: number } = {}
 local catchCooldowns = ServerUtils.CreateCooldownTracker()
 
 -- ============================================================================
 -- Helpers
 -- ============================================================================
 
+local function computeStreakLuckBonus(streak: number): number
+	return math.min(math.max(0, math.floor(streak)) * STREAK_LUCK_PER_PERFECT, STREAK_LUCK_CAP)
+end
+
 local function syncStreakAttributes(player: Player, streak: number)
-	player:SetAttribute("PerfectCatchStreak", streak)
+	local sanitizedStreak = math.max(0, math.floor(streak))
+	player:SetAttribute("PerfectCatchStreak", sanitizedStreak)
+	player:SetAttribute("CatchStreakLuckBonus", computeStreakLuckBonus(sanitizedStreak))
 	player:SetAttribute(
 		"StreakMutationBonus",
-		math.min(streak, MAX_STREAK_BONUS_LEVEL) * STREAK_MUTATION_BONUS_PER_LEVEL
+		math.min(sanitizedStreak, MAX_STREAK_BONUS_LEVEL) * STREAK_MUTATION_BONUS_PER_LEVEL
 	)
+end
+
+local function resetPlayerStreak(player: Player)
+	local userId = player.UserId
+	perfectStreaks[userId] = 0
+	streakLastCatchAt[userId] = nil
+	syncStreakAttributes(player, 0)
 end
 
 local function initPlayerStreak(player: Player)
@@ -84,6 +107,38 @@ local function initPlayerStreak(player: Player)
 	local streak = perfectStreaks[userId] or 0
 	perfectStreaks[userId] = streak
 	syncStreakAttributes(player, streak)
+end
+
+local function getPlayerStreak(player: Player): number
+	local userId = player.UserId
+	local current = perfectStreaks[userId] or 0
+	if current > 0 then
+		local lastAt = streakLastCatchAt[userId]
+		if lastAt ~= nil and (os.clock() - lastAt) > STREAK_INACTIVITY_TIMEOUT then
+			resetPlayerStreak(player)
+			return 0
+		end
+	end
+	return current
+end
+
+local function getPlayerStreakLuckBonus(player: Player): number
+	return computeStreakLuckBonus(getPlayerStreak(player))
+end
+
+local function setPlayerStreak(player: Player, newStreak: number): (number, number)
+	local sanitizedStreak = if ServerUtils.IsFiniteNumber(newStreak)
+		then math.max(0, math.floor(newStreak))
+		else 0
+	local userId = player.UserId
+	perfectStreaks[userId] = sanitizedStreak
+	if sanitizedStreak > 0 then
+		streakLastCatchAt[userId] = os.clock()
+	else
+		streakLastCatchAt[userId] = nil
+	end
+	syncStreakAttributes(player, sanitizedStreak)
+	return sanitizedStreak, computeStreakLuckBonus(sanitizedStreak)
 end
 
 local function getCurrentWeather(): Types.WeatherState
@@ -187,6 +242,7 @@ RequestCatchStartRemote.OnServerInvoke = function(
 	if existingSession then
 		if isSessionStale(existingSession, now) then
 			activeSessions[userId] = nil
+			resetPlayerStreak(player)
 			StarSpawner.ReleaseStar(existingSession.starInstanceId, userId)
 		else
 			return ServerUtils.Err("ERR_ALREADY_CATCHING", "Tu es déjà en train de capturer une étoile.")
@@ -335,8 +391,7 @@ RequestCatchCompleteRemote.OnServerInvoke = function(
 
 	-- Failed mini-game: release star cleanly and reset perfect catch streak
 	if not success then
-		perfectStreaks[userId] = 0
-		syncStreakAttributes(player, 0)
+		resetPlayerStreak(player)
 		StarSpawner.ReleaseStar(session.starInstanceId, userId)
 		local currentProfile = DataStoreManager.GetProfile(player)
 		local currentStardust = if currentProfile then currentProfile.Stardust else 0
@@ -350,6 +405,9 @@ RequestCatchCompleteRemote.OnServerInvoke = function(
 			isNewDiscovery = false,
 			perfectBonusApplied = false,
 			newStardustTotal = currentStardust,
+			streak = 0,
+			streakLuckBonus = 0,
+			streakTierUp = false,
 		}
 		return ServerUtils.Ok(failResult)
 	end
@@ -365,8 +423,7 @@ RequestCatchCompleteRemote.OnServerInvoke = function(
 	end
 
 	if elapsed > (session.maxDuration + Config.Gameplay.CatchDurationToleranceSeconds) then
-		perfectStreaks[userId] = 0
-		syncStreakAttributes(player, 0)
+		resetPlayerStreak(player)
 		StarSpawner.ReleaseStar(session.starInstanceId, userId)
 		return ServerUtils.Err("ERR_SESSION_EXPIRED", "L'étoile s'est envolée avant la fin de la capture.")
 	end
@@ -415,9 +472,19 @@ RequestCatchCompleteRemote.OnServerInvoke = function(
 	)
 	local codexBonus = CodexRewards.GetBonus(currentProfile)
 
+	-- Inactivity timeout check before computing the new streak
+	local nowClock = os.clock()
+	local lastCatchAt = streakLastCatchAt[userId]
+	if lastCatchAt ~= nil and (nowClock - lastCatchAt) > STREAK_INACTIVITY_TIMEOUT then
+		perfectStreaks[userId] = 0
+		streakLastCatchAt[userId] = nil
+	end
+
 	local perfectBonusApplied = accuracy >= Config.Gameplay.PerfectAccuracyThreshold
 	local currentStreak = perfectStreaks[userId] or 0
-	local nextStreak = if perfectBonusApplied then currentStreak + 1 else currentStreak
+	local nextStreak = if perfectBonusApplied then currentStreak + 1 else 0
+	local streakLuckBonus = computeStreakLuckBonus(nextStreak)
+	local streakTierUp = perfectBonusApplied and (STREAK_MILESTONES[nextStreak] == true)
 	local effectiveStreakLevel = math.min(nextStreak, MAX_STREAK_BONUS_LEVEL)
 	local streakMutationBonus = effectiveStreakLevel * STREAK_MUTATION_BONUS_PER_LEVEL
 	local streakStardustMultiplier = 1 + effectiveStreakLevel * STREAK_STARDUST_BONUS_PER_LEVEL
@@ -443,6 +510,7 @@ RequestCatchCompleteRemote.OnServerInvoke = function(
 		equipStats.MutationBonus
 			+ codexBonus.MutationBonus
 			+ streakMutationBonus
+			+ streakLuckBonus
 			+ campfireMutationBonus
 			+ activeBoostMutationBonus
 	)
@@ -519,6 +587,11 @@ RequestCatchCompleteRemote.OnServerInvoke = function(
 	end
 
 	perfectStreaks[userId] = nextStreak
+	if nextStreak > 0 then
+		streakLastCatchAt[userId] = nowClock
+	else
+		streakLastCatchAt[userId] = nil
+	end
 	syncStreakAttributes(player, nextStreak)
 
 	local afkZone = Services.GetOptional("AfkZoneManager") :: ServerTypes.AfkZoneManagerApi?
@@ -581,6 +654,9 @@ RequestCatchCompleteRemote.OnServerInvoke = function(
 		isNewDiscovery = isNewDiscovery,
 		perfectBonusApplied = perfectBonusApplied,
 		newStardustTotal = newStardustTotal,
+		streak = nextStreak,
+		streakLuckBonus = streakLuckBonus,
+		streakTierUp = streakTierUp,
 	}
 
 	return ServerUtils.Ok(resultData)
@@ -609,14 +685,25 @@ CatchCancelledRemote.OnServerEvent:Connect(function(player: Player, rawPayload: 
 	local session = activeSessions[userId]
 	if session and session.sessionId == sessionId then
 		activeSessions[userId] = nil
-		perfectStreaks[userId] = 0
-		syncStreakAttributes(player, 0)
+		resetPlayerStreak(player)
 		StarSpawner.ReleaseStar(session.starInstanceId, userId)
 	end
 end)
 
 -- ============================================================================
--- Lifecycle: PlayerAdded, PlayerRemoving & Periodic Session Janitor
+-- Service Registration
+-- ============================================================================
+
+local CatchValidatorApi: ServerTypes.CatchValidatorApi = {
+	GetPlayerStreak = getPlayerStreak,
+	GetPlayerStreakLuckBonus = getPlayerStreakLuckBonus,
+	SetPlayerStreak = setPlayerStreak,
+}
+
+Services.Register("CatchValidator", CatchValidatorApi)
+
+-- ============================================================================
+-- Lifecycle: PlayerAdded, PlayerRemoving & Periodic Session/Streak Janitors
 -- ============================================================================
 
 Players.PlayerAdded:Connect(initPlayerStreak)
@@ -633,6 +720,7 @@ Players.PlayerRemoving:Connect(function(player: Player)
 		StarSpawner.ReleaseStar(session.starInstanceId, userId)
 	end
 	perfectStreaks[userId] = nil
+	streakLastCatchAt[userId] = nil
 	catchCooldowns:ClearPlayer(userId)
 end)
 
@@ -651,7 +739,31 @@ task.spawn(function()
 		end
 
 		for _, session in ipairs(expiredSessions) do
+			local timedOutPlayer = Players:GetPlayerByUserId(session.userId)
+			if timedOutPlayer then
+				resetPlayerStreak(timedOutPlayer)
+			else
+				perfectStreaks[session.userId] = 0
+				streakLastCatchAt[session.userId] = nil
+			end
 			StarSpawner.ReleaseStar(session.starInstanceId, session.userId)
+		end
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(STREAK_INACTIVITY_CHECK_INTERVAL_SECONDS)
+
+		local nowClock = os.clock()
+		for _, player in ipairs(Players:GetPlayers()) do
+			local userId = player.UserId
+			if (perfectStreaks[userId] or 0) > 0 then
+				local lastCatchAt = streakLastCatchAt[userId] or 0
+				if (nowClock - lastCatchAt) > STREAK_INACTIVITY_TIMEOUT then
+					resetPlayerStreak(player)
+				end
+			end
 		end
 	end
 end)

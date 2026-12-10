@@ -47,6 +47,7 @@ export type WeatherSystemApi = {
 	ForceWeather: (weatherId: Types.WeatherId, durationSeconds: number?) -> boolean,
 	QueuePurchasedWeather: (weatherId: Types.WeatherId, sponsorDisplayName: string?) -> (boolean, number),
 	GetQueueLength: () -> number,
+	ForceWeatherTease: (weatherId: Types.WeatherId, secondsUntilStart: number) -> Types.WeatherState,
 }
 
 export type CometEventApi = {
@@ -210,6 +211,29 @@ export type GoldenHourManagerApi = {
 	GetStardustMultiplier: () -> number,
 	GetNextAt: () -> number,
 	TriggerForAdmin: (player: Player, durationSeconds: number?) -> boolean,
+}
+
+export type CatchValidatorApi = {
+	GetPlayerStreak: (player: Player) -> number,
+	GetPlayerStreakLuckBonus: (player: Player) -> number,
+	SetPlayerStreak: (player: Player, newStreak: number) -> (number, number),
+}
+
+export type OfflineLeaderboardSummary = {
+	displayName: string?,
+	username: string?,
+	totalCaught: number,
+	totalStardustEarned: number,
+	discoveredCount: number,
+	bestRarityOrder: number,
+	titleId: Types.TitleId?,
+	companionStarId: Types.StarId?,
+	rarestStarId: Types.StarId?,
+}
+
+export type LeaderboardBoardApi = {
+	RefreshPodiums: () -> (),
+	GetCachedPlayerSummary: ((userId: number) -> OfflineLeaderboardSummary?)?,
 }
 
 return {}

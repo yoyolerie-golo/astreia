@@ -22,6 +22,7 @@
 	  /prelaunch (audit live complet pre-lancement : DataStore, Remotes, Services, Config IDs, Assets 3D & Fallback)
 	  /testv3 [all|trade|mythic|daily|tutorial] (Studio uniquement : test rapide V3/V4)
 	  /testv5 [all|forge|afk|ritual|badge] (Studio uniquement : test rapide V5)
+	  /testv65 [all|streak [0..25]|tease [weatherId] [5..180]|podiums] (Studio / admin autorisé : test rapide V6.5)
 	ServerScriptService.Server.AdminCommands
 ]]
 
@@ -113,12 +114,14 @@ local ADMIN_COMMAND_NAMES: { [string]: boolean } = {
 	prelaunch = true,
 	testv3 = true,
 	testv5 = true,
+	testv65 = true,
 }
 
-local PRELAUNCH_EXPECTED_REMOTES = 57
+local PRELAUNCH_EXPECTED_REMOTES = 59
 local PRELAUNCH_KEY_SERVICES: { string } = {
 	"DataStoreManager",
 	"StarSpawner",
+	"CatchValidator",
 	"WeatherSystem",
 	"GachaSystem",
 	"MonetizationManager",
@@ -134,6 +137,7 @@ local PRELAUNCH_KEY_SERVICES: { string } = {
 	"ServerHealth",
 	"ProgressionManager",
 	"SocialManager",
+	"LeaderboardBoard",
 	"LaunchBonuses",
 }
 
@@ -843,7 +847,7 @@ local function handlePrelaunch(player: Player)
 		if dsStatus.BindToCloseRegistered then "OUI" else "NON"
 	))
 
-	-- 2. Remotes Audit (57 attendus)
+	-- 2. Remotes Audit (59 attendus)
 	local remotesFolder = ReplicatedStorage:FindFirstChild("Remotes")
 	local expectedFuncCount = 0
 	local okFuncCount = 0
@@ -1313,6 +1317,130 @@ local function handleTestV5(player: Player, rawMode: string?)
 	end)
 end
 
+local function handleTestV65(player: Player, rawMode: string?, rawArg2: string?, rawArg3: string?)
+	if not isAuthorizedAdmin(player) then
+		warn("[ASTREIA.AdminCommands] /testv65 est réservé à Studio et aux administrateurs autorisés.")
+		return
+	end
+
+	local mode = if rawMode and #rawMode > 0 then string.lower(rawMode) else "all"
+	if mode ~= "all" and mode ~= "streak" and mode ~= "tease" and mode ~= "podiums" then
+		warn(string.format(
+			"[ASTREIA.TestV65] Sous-commande inconnue '%s'. Usage : /testv65 [all | streak [0..25] | tease [AuroraBorealis|MeteorShower|BloodMoon|TwilightCalm] [5..180] | podiums]",
+			mode
+		))
+		return
+	end
+
+	local function runStreak(rawCount: string?): boolean
+		local count = 10
+		if rawCount and #rawCount > 0 then
+			local parsed = tonumber(rawCount)
+			if parsed == nil or not ServerUtils.IsFiniteNumber(parsed) then
+				warn("[ASTREIA.TestV65] Usage : /testv65 streak [0..25, défaut=10]")
+				return false
+			end
+			count = math.clamp(math.floor(parsed), 0, 25)
+		end
+
+		local catchValidator = Services.GetOptional("CatchValidator") :: ServerTypes.CatchValidatorApi?
+		if not catchValidator then
+			warn("[ASTREIA.TestV65] Service CatchValidator indisponible.")
+			return false
+		end
+
+		local appliedStreak, luckBonus = catchValidator.SetPlayerStreak(player, count)
+		local luckPct = math.floor(luckBonus * 100 + 0.5)
+		print(string.format(
+			"[ASTREIA.TestV65] Streak de %s (%d) défini à x%d (Bonus Chance : +%d%%).",
+			player.Name,
+			player.UserId,
+			appliedStreak,
+			luckPct
+		))
+		return true
+	end
+
+	local function runTease(rawWeather: string?, rawSeconds: string?): boolean
+		local targetWeather: Types.WeatherId = "AuroraBorealis"
+		if rawWeather and #rawWeather > 0 then
+			local matched = weatherLookupByLower[string.lower(rawWeather)]
+			if not matched then
+				warn(string.format(
+					"[ASTREIA.TestV65] Météo inconnue '%s'. Valeurs valides : AuroraBorealis, MeteorShower, BloodMoon, TwilightCalm.",
+					rawWeather
+				))
+				return false
+			end
+			targetWeather = matched
+		end
+
+		local seconds = 15
+		if rawSeconds and #rawSeconds > 0 then
+			local parsed = tonumber(rawSeconds)
+			if parsed == nil or not ServerUtils.IsFiniteNumber(parsed) then
+				warn("[ASTREIA.TestV65] Usage : /testv65 tease [AuroraBorealis|MeteorShower|BloodMoon|TwilightCalm] [5..180, défaut=15]")
+				return false
+			end
+			seconds = math.clamp(math.floor(parsed), 5, 180)
+		end
+
+		local snapshot = WeatherSystem.ForceWeatherTease(targetWeather, seconds)
+		print(string.format(
+			"[ASTREIA.TestV65] Teasing météo forcé par %s (%d) : '%s' dans %ds (météo actuelle=%s).",
+			player.Name,
+			player.UserId,
+			tostring(snapshot.NextWeatherId or targetWeather),
+			seconds,
+			snapshot.WeatherId
+		))
+		return true
+	end
+
+	local function runPodiums(): boolean
+		local leaderboardBoard = Services.GetOptional("LeaderboardBoard") :: ServerTypes.LeaderboardBoardApi?
+		if not leaderboardBoard then
+			warn("[ASTREIA.TestV65] Service LeaderboardBoard indisponible.")
+			return false
+		end
+
+		leaderboardBoard.RefreshPodiums()
+		print(string.format(
+			"[ASTREIA.TestV65] Podiums Top 3 rafraîchis et diffusés à la demande de %s (%d).",
+			player.Name,
+			player.UserId
+		))
+		return true
+	end
+
+	if mode == "streak" then
+		runStreak(rawArg2)
+		return
+	end
+
+	if mode == "tease" then
+		runTease(rawArg2, rawArg3)
+		return
+	end
+
+	if mode == "podiums" then
+		runPodiums()
+		return
+	end
+
+	-- Mode "all" : exécute streak 10 + tease AuroraBorealis 15 + podiums
+	local streakOk = runStreak("10")
+	local teaseOk = runTease("AuroraBorealis", "15")
+	local podiumsOk = runPodiums()
+	print(string.format(
+		"[ASTREIA.TestV65] Suite express V6.5 exécutée pour %s | Streak10=%s | TeaseAurora15s=%s | Podiums=%s",
+		player.Name,
+		tostring(streakOk),
+		tostring(teaseOk),
+		tostring(podiumsOk)
+	))
+end
+
 -- ============================================================================
 -- Message Router & Deduplication
 -- ============================================================================
@@ -1388,6 +1516,8 @@ local function onAdminMessage(player: Player, message: string)
 		handleTestV3(player, tokens[2])
 	elseif lowerCmd == "testv5" then
 		handleTestV5(player, tokens[2])
+	elseif lowerCmd == "testv65" then
+		handleTestV65(player, tokens[2], tokens[3], tokens[4])
 	end
 end
 
@@ -1417,6 +1547,7 @@ local function registerTextChatCommands()
 		{ name = "AstreiaAdminPrelaunch", primary = "/prelaunch", secondary = "!prelaunch" },
 		{ name = "AstreiaAdminTestV3", primary = "/testv3", secondary = "!testv3" },
 		{ name = "AstreiaAdminTestV5", primary = "/testv5", secondary = "!testv5" },
+		{ name = "AstreiaAdminTestV65", primary = "/testv65", secondary = "!testv65" },
 	}
 
 	for _, def in ipairs(defs) do
@@ -1467,4 +1598,4 @@ for _, existingPlayer in ipairs(Players:GetPlayers()) do
 	hookPlayer(existingPlayer)
 end
 
-print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /adminritual | /admingoldenhour | /adminaura | /adminauraquality | /prelaunch | /testv3 | /testv5")
+print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /adminritual | /admingoldenhour | /adminaura | /adminauraquality | /prelaunch | /testv3 | /testv5 | /testv65")

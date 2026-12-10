@@ -495,6 +495,8 @@ export type WeatherState = {
 	LuckMultiplier: number,
 	SpawnRateMultiplier: number,
 	MutationMultiplier: number,
+	NextWeatherId: WeatherId?,
+	NextWeatherStartTime: number?,
 }
 
 export type WorldStateData = {
@@ -563,6 +565,9 @@ export type CatchResultData = {
 	isNewDiscovery: boolean,
 	perfectBonusApplied: boolean,
 	newStardustTotal: number,
+	streak: number?,
+	streakLuckBonus: number?,
+	streakTierUp: boolean?,
 }
 
 export type CatchCancelledPayload = {
@@ -699,6 +704,47 @@ export type SocialRosterData = {
 	players: { PlayerSocialState },
 }
 
+export type PlayerInspectPayload = {
+	targetUserId: number,
+}
+
+export type PlayerInspectData = {
+	userId: number,
+	displayName: string,
+	username: string,
+	titleId: TitleId?,
+	titleName: string?,
+	auraStarId: StarId?,
+	companionStarId: StarId?,
+	rarestStarId: StarId?,
+	rarestStarName: string?,
+	rarestRarity: RarityId?,
+	rarestMutationId: MutationId?,
+	discoveredCount: number,
+	totalCaught: number,
+	totalStardustEarned: number,
+	isOnline: boolean,
+	canTrade: boolean,
+}
+
+export type PodiumEntryData = {
+	rank: number,
+	userId: number,
+	username: string,
+	displayName: string,
+	value: number,
+	statLabel: string,
+	titleId: TitleId?,
+	companionStarId: StarId?,
+	rarestStarId: StarId?,
+}
+
+export type PodiumUpdatedPayload = {
+	updatedAt: number,
+	category: string,
+	entries: { PodiumEntryData },
+}
+
 export type LeaderboardEntryData = {
 	rank: number,
 	userId: number,
@@ -712,6 +758,7 @@ export type LeaderboardsSnapshotData = {
 	stardust: { LeaderboardEntryData },
 	rarity: { LeaderboardEntryData },
 	index: { LeaderboardEntryData },
+	podium: { PodiumEntryData }?,
 }
 
 export type PromptPurchasePayload = {

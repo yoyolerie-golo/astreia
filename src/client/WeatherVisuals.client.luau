@@ -139,8 +139,10 @@ for _, profile in PROFILES do
 	local lighting = profile.lighting
 	lighting.Ambient = lift(lighting.Ambient, AMBIENT_LIFT)
 	lighting.OutdoorAmbient = lift(lighting.OutdoorAmbient, OUTDOOR_LIFT)
+	lighting.FogColor = profile.atmosphere.Color
 	lighting.ExposureCompensation += EXPOSURE_LIFT
 	lighting.EnvironmentDiffuseScale = 1
+	profile.bloom.Intensity = math.clamp(profile.bloom.Intensity, 0.20, 0.35)
 end
 
 local function findOrCreate(className: string, name: string): Instance
@@ -158,22 +160,47 @@ local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere") or findOrCreate(
 local grade = findOrCreate("ColorCorrectionEffect", "AstreiaGrade")
 local bloom = findOrCreate("BloomEffect", "AstreiaBloom")
 
+local activeInstanceTweens: { [Instance]: Tween } = {}
+
 local function safeTween(instance: Instance, goals: { [string]: any }, info: TweenInfo)
-	local ok, err = pcall(function()
-		TweenService:Create(instance, info, goals):Play()
+	local prev = activeInstanceTweens[instance]
+	if prev then
+		prev:Cancel()
+		activeInstanceTweens[instance] = nil
+	end
+	local ok, result = pcall(function(): Tween
+		local tween = TweenService:Create(instance, info, goals)
+		activeInstanceTweens[instance] = tween
+		tween.Completed:Once(function()
+			if activeInstanceTweens[instance] == tween then
+				activeInstanceTweens[instance] = nil
+			end
+		end)
+		tween:Play()
+		return tween
 	end)
 	if not ok then
-		warn("[ASTREIA.WeatherVisuals] " .. instance.Name .. ": " .. tostring(err))
+		warn("[ASTREIA.WeatherVisuals] " .. instance.Name .. ": " .. tostring(result))
+	end
+end
+
+local function applyProfileWithInfo(weatherId: string, info: TweenInfo)
+	local profile = PROFILES[weatherId] or PROFILES.TwilightCalm
+	safeTween(Lighting, profile.lighting, info)
+	if atmosphere and atmosphere.Parent then
+		safeTween(atmosphere, profile.atmosphere, info)
+	end
+	if grade and grade.Parent then
+		safeTween(grade, profile.grade, info)
+	end
+	if bloom and bloom.Parent then
+		safeTween(bloom, profile.bloom, info)
 	end
 end
 
 local function applyProfile(weatherId: string, instant: boolean)
-	local profile = PROFILES[weatherId] or PROFILES.TwilightCalm
 	local info = if instant then TweenInfo.new(0) else TRANSITION
-	safeTween(Lighting, profile.lighting, info)
-	safeTween(atmosphere, profile.atmosphere, info)
-	safeTween(grade, profile.grade, info)
-	safeTween(bloom, profile.bloom, info)
+	applyProfileWithInfo(weatherId, info)
 end
 
 -- ============================================================================
@@ -283,6 +310,9 @@ local function crashMeteor()
 	local fall = TweenService:Create(head, TweenInfo.new(1.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = CFrame.new(target) })
 	fall:Play()
 	fall.Completed:Once(function()
+		if not head.Parent then
+			return
+		end
 		head.Transparency = 1
 		local fire = head:FindFirstChild("Fire") :: ParticleEmitter?
 		if fire then
@@ -583,10 +613,11 @@ moonPart({
 }, 0.97)
 
 local function setMoonDetails(visible: boolean)
+	local info = TweenInfo.new(5, Enum.EasingStyle.Sine)
 	for _, entry in moonParts do
-		TweenService:Create(entry.part, TweenInfo.new(5, Enum.EasingStyle.Sine), {
+		safeTween(entry.part, {
 			Transparency = if visible then entry.visible else 1,
-		}):Play()
+		}, info)
 	end
 end
 
@@ -631,6 +662,140 @@ local function announceWeatherEvent(state: any, isInitial: boolean)
 end
 
 -- ============================================================================
+-- 6. V6.5 Phase 4: Progressive atmospheric teasing at T - 60s before rare weather
+-- ============================================================================
+
+local TEASE_WINDOW_SECONDS = 60
+local TEASE_MAX_ALPHA = 0.45
+local TEASE_GRACE_SECONDS = 4
+local TEASE_TICK_SECONDS = 0.5
+local BLOOM_MIN_INTENSITY = 0.20
+local BLOOM_MAX_INTENSITY = 0.35
+
+local TEASE_TWEEN = TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+local TEASE_RECOVER_TWEEN = TweenInfo.new(2.0, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+
+local RARE_WEATHERS: { [string]: boolean } = {
+	MeteorShower = true,
+	AuroraBorealis = true,
+	BloodMoon = true,
+}
+
+local currentWeatherId: string = "TwilightCalm"
+local teasingActive = false
+local activeTeaseTarget: string? = nil
+local activeTeaseStartTime: number? = nil
+local lastTeaseToastKey: string? = nil
+
+local function lerpNumber(a: number, b: number, t: number): number
+	return a + (b - a) * t
+end
+
+local function applyTeaseBlend(fromId: string, toId: string, alpha: number)
+	local fromProfile = PROFILES[fromId] or PROFILES.TwilightCalm
+	local toProfile = PROFILES[toId]
+	if not toProfile then
+		return
+	end
+
+	safeTween(Lighting, {
+		Ambient = (fromProfile.lighting.Ambient :: Color3):Lerp(toProfile.lighting.Ambient :: Color3, alpha),
+		OutdoorAmbient = (fromProfile.lighting.OutdoorAmbient :: Color3):Lerp(toProfile.lighting.OutdoorAmbient :: Color3, alpha),
+		FogColor = (fromProfile.atmosphere.Color :: Color3):Lerp(toProfile.atmosphere.Color :: Color3, alpha),
+	}, TEASE_TWEEN)
+
+	if atmosphere and atmosphere.Parent then
+		safeTween(atmosphere, {
+			Color = (fromProfile.atmosphere.Color :: Color3):Lerp(toProfile.atmosphere.Color :: Color3, alpha),
+			Decay = (fromProfile.atmosphere.Decay :: Color3):Lerp(toProfile.atmosphere.Decay :: Color3, alpha),
+			Glare = lerpNumber(fromProfile.atmosphere.Glare :: number, toProfile.atmosphere.Glare :: number, alpha),
+			Haze = lerpNumber(fromProfile.atmosphere.Haze :: number, toProfile.atmosphere.Haze :: number, alpha),
+		}, TEASE_TWEEN)
+	end
+
+	if grade and grade.Parent then
+		safeTween(grade, {
+			TintColor = (fromProfile.grade.TintColor :: Color3):Lerp(toProfile.grade.TintColor :: Color3, alpha),
+		}, TEASE_TWEEN)
+	end
+
+	if bloom and bloom.Parent then
+		local bloomIntensity = math.clamp(
+			lerpNumber(fromProfile.bloom.Intensity :: number, toProfile.bloom.Intensity :: number, alpha),
+			BLOOM_MIN_INTENSITY,
+			BLOOM_MAX_INTENSITY
+		)
+		safeTween(bloom, {
+			Intensity = bloomIntensity,
+		}, TEASE_TWEEN)
+	end
+end
+
+local function clearTeaseState(restoreCurrentProfile: boolean)
+	local wasTeasing = teasingActive
+	teasingActive = false
+	activeTeaseTarget = nil
+	activeTeaseStartTime = nil
+	if restoreCurrentProfile and wasTeasing then
+		applyProfileWithInfo(currentWeatherId, TEASE_RECOVER_TWEEN)
+	end
+end
+
+local function readForecast(): (string?, number?)
+	local nextId, nextStart = ClientState.GetNextWeather()
+	if nextId ~= nil and nextStart ~= nil then
+		return nextId, nextStart
+	end
+	local attrId = Workspace:GetAttribute("NextWeather")
+	local attrStart = Workspace:GetAttribute("NextWeatherStartTime")
+	if type(attrId) == "string" and type(attrStart) == "number" and attrStart > 0 then
+		return attrId, attrStart
+	end
+	return nil, nil
+end
+
+local function stepWeatherTease()
+	local nextId, nextStart = readForecast()
+	if nextId ~= nil and RARE_WEATHERS[nextId] == true and nextId ~= currentWeatherId and nextStart ~= nil then
+		local remaining = nextStart - ClientState.Now()
+		if remaining > 0 and remaining <= TEASE_WINDOW_SECONDS then
+			local teaseAlpha = math.clamp((TEASE_WINDOW_SECONDS - remaining) / TEASE_WINDOW_SECONDS, 0, 1) * TEASE_MAX_ALPHA
+			teasingActive = true
+			activeTeaseTarget = nextId
+			activeTeaseStartTime = nextStart
+			applyTeaseBlend(currentWeatherId, nextId, teaseAlpha)
+
+			local toastKey = string.format("%s:%d", nextId, math.floor(nextStart))
+			if lastTeaseToastKey ~= toastKey then
+				lastTeaseToastKey = toastKey
+				local weatherCfg = Config.WeathersById[nextId]
+				local weatherName = if weatherCfg and type(weatherCfg.DisplayName) == "string"
+					then weatherCfg.DisplayName
+					else nextId
+				local etaLabel = if remaining >= 45
+					then "1 min"
+					else string.format("%d s", math.max(1, math.ceil(remaining)))
+				UIBus.Toast:Fire(string.format("%s approche dans %s...", weatherName, etaLabel), "Info")
+			end
+			return
+		elseif
+			teasingActive
+			and activeTeaseTarget == nextId
+			and activeTeaseStartTime == nextStart
+			and remaining <= 0
+			and remaining > -TEASE_GRACE_SECONDS
+		then
+			-- Hold the progressive blend briefly while awaiting the server WeatherChanged broadcast.
+			return
+		end
+	end
+
+	if teasingActive then
+		clearTeaseState(true)
+	end
+end
+
+-- ============================================================================
 -- Wiring
 -- ============================================================================
 
@@ -640,12 +805,14 @@ local function onWeather(state: any, isInitial: boolean)
 	if type(state) ~= "table" or not state.WeatherId then
 		return
 	end
+	currentWeatherId = state.WeatherId
+	clearTeaseState(false)
 	applyProfile(state.WeatherId, isInitial)
 	announceWeatherEvent(state, isInitial)
 
-	TweenService:Create(auroraValue, TweenInfo.new(if isInitial then 0 else 5, Enum.EasingStyle.Sine), {
+	safeTween(auroraValue, {
 		Value = if state.WeatherId == "AuroraBorealis" then 1 else 0,
-	}):Play()
+	}, TweenInfo.new(if isInitial then 0 else 5, Enum.EasingStyle.Sine))
 	setMoonDetails(state.WeatherId == "BloodMoon")
 
 	meteorLoopToken += 1
@@ -662,10 +829,27 @@ local function onWeather(state: any, isInitial: boolean)
 			end
 		end)
 	end
+
+	stepWeatherTease()
 end
 
 ClientState.WeatherChanged:Connect(onWeather)
+ClientState.WeatherForecastChanged:Connect(function()
+	stepWeatherTease()
+end)
+Workspace:GetAttributeChangedSignal("NextWeather"):Connect(stepWeatherTease)
+Workspace:GetAttributeChangedSignal("NextWeatherStartTime"):Connect(stepWeatherTease)
+
 local initial = ClientState.GetWeather()
 if initial then
 	onWeather(initial, true)
+else
+	stepWeatherTease()
 end
+
+task.spawn(function()
+	while fxFolder.Parent do
+		stepWeatherTease()
+		task.wait(TEASE_TICK_SECONDS)
+	end
+end)

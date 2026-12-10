@@ -33,6 +33,7 @@ local DataStoreManager: ServerTypes.DataStoreManagerApi = Services.WaitFor("Data
 
 local RequestEquipCompanionRemote = Remotes.GetFunction("RequestEquipCompanion")
 local GetSocialRosterRemote = Remotes.GetFunction("GetSocialRoster")
+local GetPlayerInspectRemote = Remotes.GetFunction("GetPlayerInspect")
 
 local PlayerCompanionChangedEvent = Remotes.GetEvent("PlayerCompanionChanged")
 local GlobalAnnouncementEvent = Remotes.GetEvent("GlobalAnnouncement")
@@ -48,6 +49,21 @@ local OVERHEAD_MAX_DISTANCE = 68
 
 local COOLDOWN_EQUIP_COMPANION = 0.5
 local COOLDOWN_GET_SOCIAL_ROSTER = 1.0
+local COOLDOWN_GET_PLAYER_INSPECT = 0.75
+local MAX_INSPECT_USER_ID = 1e15
+local OFFLINE_NAME_CACHE_LIMIT = 256
+
+local MUTATION_PRIORITY: { [Types.MutationId]: number } = {
+	Lunar = 1,
+	Astral = 2,
+	Prismatic = 3,
+	Celestial = 4,
+}
+
+local RARITY_ID_BY_ORDER: { [number]: Types.RarityId } = {}
+for _, rarityCfg in ipairs(Config.Rarities) do
+	RARITY_ID_BY_ORDER[rarityCfg.Order] = rarityCfg.Id
+end
 
 local MESSAGING_TOPIC_MYTHIC_DROPS = "ASTREIA_MythicDrops_v1"
 local SERVER_JOB_ID: string = if game.JobId ~= "" then game.JobId else ("Studio_" .. ServerUtils.GenerateId())
@@ -69,6 +85,8 @@ local UI_MUTED_HEX = "#B8B0DC"
 
 local cooldowns = ServerUtils.CreateCooldownTracker()
 local characterConnections: { [number]: RBXScriptConnection } = {}
+local offlineUsernameCache: { [number]: string } = {}
+local offlineUsernameCacheCount = 0
 local messagingAvailable = true
 local hasWarnedMessaging = false
 
@@ -753,6 +771,238 @@ GetSocialRosterRemote.OnServerInvoke = function(player: Player): Types.ApiRespon
 		players = roster,
 	}
 	return ServerUtils.Ok(rosterData)
+end
+
+-- ============================================================================
+-- RemoteFunction: GetPlayerInspect (V6.5 Phase 3 — Domain O2)
+-- ============================================================================
+
+local function computeRarestStar(
+	profile: Types.PlayerProfile
+): (Types.StarId?, string?, Types.RarityId?, Types.MutationId?)
+	local bestStarId: Types.StarId? = nil
+	local bestStarName: string? = nil
+	local bestRarity: Types.RarityId? = nil
+	local bestMutationId: Types.MutationId? = nil
+	local bestRarityOrder = -1
+	local bestMutationRank = -1
+	local bestStardustValue = -1
+
+	local foundInInventory = false
+	for _, entry in ipairs(profile.StarInventory) do
+		local starCfg = getStarConfig(entry.StarId)
+		local rarityCfg = if starCfg then getRarityConfig(starCfg.Rarity) else nil
+		if starCfg and rarityCfg then
+			foundInInventory = true
+			local rarityOrder = rarityCfg.Order
+			local mutationRank = if entry.MutationId ~= nil then (MUTATION_PRIORITY[entry.MutationId] or 0) else 0
+			local stardustValue = if ServerUtils.IsFiniteNumber(entry.StardustValue)
+				then entry.StardustValue
+				else starCfg.BaseStardust
+
+			local isBetter = rarityOrder > bestRarityOrder
+				or (rarityOrder == bestRarityOrder and mutationRank > bestMutationRank)
+				or (
+					rarityOrder == bestRarityOrder
+					and mutationRank == bestMutationRank
+					and stardustValue > bestStardustValue
+				)
+
+			if isBetter then
+				bestRarityOrder = rarityOrder
+				bestMutationRank = mutationRank
+				bestStardustValue = stardustValue
+				bestStarId = starCfg.Id
+				bestStarName = starCfg.DisplayName
+				bestRarity = starCfg.Rarity
+				bestMutationId = entry.MutationId
+			end
+		end
+	end
+
+	-- Fallback to Codex discovered stars (UnlockedAuras) when StarInventory is empty
+	if not foundInInventory then
+		for starId, amount in pairs(profile.UnlockedAuras) do
+			if type(amount) == "number" and amount > 0 then
+				local starCfg = getStarConfig(starId)
+				local rarityCfg = if starCfg then getRarityConfig(starCfg.Rarity) else nil
+				if starCfg and rarityCfg then
+					local rarityOrder = rarityCfg.Order
+					local baseValue = starCfg.BaseStardust
+					if
+						rarityOrder > bestRarityOrder
+						or (rarityOrder == bestRarityOrder and baseValue > bestStardustValue)
+					then
+						bestRarityOrder = rarityOrder
+						bestStardustValue = baseValue
+						bestStarId = starCfg.Id
+						bestStarName = starCfg.DisplayName
+						bestRarity = starCfg.Rarity
+						bestMutationId = nil
+					end
+				end
+			end
+		end
+	end
+
+	return bestStarId, bestStarName, bestRarity, bestMutationId
+end
+
+local function resolveOfflineUsername(userId: number): string
+	local cached = offlineUsernameCache[userId]
+	if cached then
+		return cached
+	end
+
+	if userId <= 0 then
+		return "Veilleur #" .. tostring(math.abs(userId))
+	end
+
+	local ok, fetched = pcall(function(): string
+		return Players:GetNameFromUserIdAsync(userId)
+	end)
+	if ok and type(fetched) == "string" and fetched ~= "" then
+		if offlineUsernameCacheCount >= OFFLINE_NAME_CACHE_LIMIT then
+			table.clear(offlineUsernameCache)
+			offlineUsernameCacheCount = 0
+		end
+		offlineUsernameCache[userId] = fetched
+		offlineUsernameCacheCount += 1
+		return fetched
+	end
+
+	return "Veilleur #" .. tostring(userId)
+end
+
+GetPlayerInspectRemote.OnServerInvoke = function(
+	player: Player,
+	rawPayload: any
+): Types.ApiResponse<Types.PlayerInspectData>
+	if not SecurityGuard.CheckRateLimit(player, "GetPlayerInspect", 10) then
+		return SecurityGuard.RateLimitedError()
+	end
+
+	if not cooldowns:CheckAndConsume(player.UserId, "GetPlayerInspect", COOLDOWN_GET_PLAYER_INSPECT) then
+		return ServerUtils.Err("ERR_COOLDOWN_ACTIVE", "Merci de patienter un instant avant d'inspecter un autre veilleur.")
+	end
+
+	local payloadTbl = SecurityGuard.ValidateTable(rawPayload)
+	if not payloadTbl then
+		return ServerUtils.Err("ERR_INVALID_PAYLOAD", "Requête d'inspection de joueur invalide.")
+	end
+
+	local rawTargetUserId = payloadTbl.targetUserId
+	if not ServerUtils.IsFiniteNumber(rawTargetUserId) then
+		return ServerUtils.Err("ERR_INVALID_PAYLOAD", "Identifiant de joueur invalide.")
+	end
+
+	local targetUserId = rawTargetUserId :: number
+	if
+		math.floor(targetUserId) ~= targetUserId
+		or targetUserId == 0
+		or math.abs(targetUserId) > MAX_INSPECT_USER_ID
+		or (targetUserId < 0 and not RunService:IsStudio())
+	then
+		return ServerUtils.Err("ERR_INVALID_PAYLOAD", "Identifiant de joueur invalide.")
+	end
+
+	local targetPlayer = Players:GetPlayerByUserId(targetUserId)
+	if targetPlayer and targetPlayer.Parent == Players then
+		local profile = DataStoreManager.GetProfile(targetPlayer)
+		if not profile then
+			return ServerUtils.Err("ERR_PROFILE_NOT_LOADED", "Le profil de ce veilleur est encore en cours de chargement.")
+		end
+
+		local rarestStarId, rarestStarName, rarestRarity, rarestMutationId = computeRarestStar(profile)
+		local titleId = profile.EquippedTitle
+		local titleCfg = if titleId ~= nil then Config.TitlesById[titleId] else nil
+		local titleName = if titleCfg then titleCfg.DisplayName else nil
+
+		local canTrade = targetPlayer ~= player
+		if canTrade then
+			local tradeManager: ServerTypes.TradeManagerApi? = Services.GetOptional("TradeManager")
+			if tradeManager and type(tradeManager.IsPlayerInTrade) == "function" then
+				if
+					tradeManager.IsPlayerInTrade(player.UserId)
+					or tradeManager.IsPlayerInTrade(targetPlayer.UserId)
+				then
+					canTrade = false
+				end
+			end
+		end
+
+		local inspectData: Types.PlayerInspectData = {
+			userId = targetPlayer.UserId,
+			displayName = getDisplayName(targetPlayer),
+			username = targetPlayer.Name,
+			titleId = titleId,
+			titleName = titleName,
+			auraStarId = profile.EquippedAura,
+			companionStarId = profile.EquippedCompanion,
+			rarestStarId = rarestStarId,
+			rarestStarName = rarestStarName,
+			rarestRarity = rarestRarity,
+			rarestMutationId = rarestMutationId,
+			discoveredCount = CodexRewards.CountDiscoveredStars(profile),
+			totalCaught = math.max(0, math.floor(profile.Stats.TotalStarsCaught or 0)),
+			totalStardustEarned = math.max(0, math.floor(profile.Stats.TotalStardustEarned or 0)),
+			isOnline = true,
+			canTrade = canTrade,
+		}
+		return ServerUtils.Ok(inspectData)
+	end
+
+	-- Offline target (e.g. Global Leaderboard / 3D Podium player)
+	local leaderboardBoard: ServerTypes.LeaderboardBoardApi? = Services.GetOptional("LeaderboardBoard")
+	local summary: ServerTypes.OfflineLeaderboardSummary? = nil
+	if leaderboardBoard and leaderboardBoard.GetCachedPlayerSummary then
+		summary = leaderboardBoard.GetCachedPlayerSummary(targetUserId)
+	end
+
+	local username = if summary and summary.username and summary.username ~= ""
+		then summary.username
+		else resolveOfflineUsername(targetUserId)
+	local displayName = if summary and summary.displayName and summary.displayName ~= ""
+		then summary.displayName
+		else username
+
+	local titleId: Types.TitleId? = if summary then summary.titleId else nil
+	local titleCfg = if titleId ~= nil then Config.TitlesById[titleId] else nil
+	local titleName: string? = if titleCfg then titleCfg.DisplayName else nil
+
+	local rarestStarId: Types.StarId? = nil
+	local rarestStarName: string? = nil
+	local rarestRarity: Types.RarityId? = nil
+	if summary and summary.rarestStarId ~= nil then
+		local starCfg = getStarConfig(summary.rarestStarId)
+		if starCfg then
+			rarestStarId = starCfg.Id
+			rarestStarName = starCfg.DisplayName
+			rarestRarity = starCfg.Rarity
+		end
+	elseif summary and summary.bestRarityOrder > 0 then
+		rarestRarity = RARITY_ID_BY_ORDER[summary.bestRarityOrder]
+	end
+
+	local offlineInspectData: Types.PlayerInspectData = {
+		userId = targetUserId,
+		displayName = displayName,
+		username = username,
+		titleId = titleId,
+		titleName = titleName,
+		auraStarId = nil,
+		companionStarId = if summary then summary.companionStarId else nil,
+		rarestStarId = rarestStarId,
+		rarestStarName = rarestStarName,
+		rarestRarity = rarestRarity,
+		rarestMutationId = nil,
+		discoveredCount = if summary then summary.discoveredCount else 0,
+		totalCaught = if summary then summary.totalCaught else 0,
+		totalStardustEarned = if summary then summary.totalStardustEarned else 0,
+		isOnline = false,
+		canTrade = false,
+	}
+	return ServerUtils.Ok(offlineInspectData)
 end
 
 -- ============================================================================

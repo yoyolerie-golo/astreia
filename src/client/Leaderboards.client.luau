@@ -20,6 +20,8 @@ local Modules = script.Parent:WaitForChild("Modules")
 local ClientState = require(Modules:WaitForChild("ClientState"))
 local Theme = require(Modules:WaitForChild("Theme"))
 local UIUtil = require(Modules:WaitForChild("UIUtil"))
+local UIBus = require(Modules:WaitForChild("UIBus"))
+local Audio = require(Modules:WaitForChild("Audio"))
 local Toast = require(Modules:WaitForChild("Toast"))
 local Net = require(Modules:WaitForChild("Net"))
 local Panel = require(Modules:WaitForChild("Panel"))
@@ -119,15 +121,26 @@ local function message(text: string)
 	})
 end
 
-local function row(order: number, rank: number?, name: string, detail: string?, score: string, isMe: boolean, accent: Color3?)
-	local frame: Frame = create("Frame", {
-		BackgroundColor3 = if isMe then Color3.fromRGB(120, 90, 40) else Colors.PanelTop,
-		BackgroundTransparency = if isMe then 0.35 else 0.45,
+local function row(order: number, rank: number?, name: string, detail: string?, score: string, isMe: boolean, accent: Color3?, userId: number?)
+	local clickable = type(userId) == "number" and userId > 0
+	local baseBg = if isMe then Color3.fromRGB(120, 90, 40) else Colors.PanelTop
+	local baseBgTrans = if isMe then 0.35 else 0.45
+	local hoverBg = if isMe then Color3.fromRGB(142, 108, 48) else Colors.PanelHover
+	local baseStrokeColor = if isMe then Colors.Stardust else Colors.StrokeSoft
+	local baseStrokeTrans = if isMe then 0.1 else 0.7
+
+	local stroke = UIUtil.stroke(baseStrokeColor, baseStrokeTrans)
+	local frame: TextButton = create("TextButton", {
+		AutoButtonColor = false,
+		Active = clickable,
+		Text = "",
+		BackgroundColor3 = baseBg,
+		BackgroundTransparency = baseBgTrans,
 		Size = UDim2.new(1, 0, 0, 46),
 		LayoutOrder = order,
 		ZIndex = 5,
 		Parent = list,
-	}, { UIUtil.corner(UDim.new(0, 10)), UIUtil.stroke(if isMe then Colors.Stardust else Colors.StrokeSoft, if isMe then 0.1 else 0.7) })
+	}, { UIUtil.corner(UDim.new(0, 10)), stroke })
 
 	if rank then
 		local medal = MEDALS[rank]
@@ -168,7 +181,7 @@ local function row(order: number, rank: number?, name: string, detail: string?, 
 			Parent = frame,
 		})
 	end
-	UIUtil.label({
+	local scoreLabel = UIUtil.label({
 		Text = score,
 		FontFace = Theme.Fonts.Number,
 		TextSize = 17,
@@ -180,6 +193,45 @@ local function row(order: number, rank: number?, name: string, detail: string?, 
 		ZIndex = 6,
 		Parent = frame,
 	})
+
+	if clickable then
+		local inspectHint: TextLabel = create("TextLabel", {
+			Name = "InspectHint",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(1, 1),
+			Position = UDim2.new(1, -14, 1, -3),
+			Size = UDim2.fromOffset(110, 13),
+			FontFace = Theme.DS.Fonts.Body,
+			Text = "Inspecter",
+			TextColor3 = Theme.DS.Colors.Gold,
+			TextSize = 10,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			Visible = false,
+			ZIndex = 7,
+			Parent = frame,
+		})
+		frame.MouseEnter:Connect(function()
+			frame.BackgroundColor3 = hoverBg
+			frame.BackgroundTransparency = math.max(0.18, baseBgTrans - 0.16)
+			stroke.Color = Theme.DS.Colors.Gold
+			stroke.Transparency = 0.1
+			scoreLabel.Position = UDim2.new(1, -14, 0, -5)
+			inspectHint.Visible = true
+			Audio.PlayUI("Hover")
+		end)
+		frame.MouseLeave:Connect(function()
+			frame.BackgroundColor3 = baseBg
+			frame.BackgroundTransparency = baseBgTrans
+			stroke.Color = baseStrokeColor
+			stroke.Transparency = baseStrokeTrans
+			scoreLabel.Position = UDim2.new(1, -14, 0, 0)
+			inspectHint.Visible = false
+		end)
+		frame.Activated:Connect(function()
+			Audio.PlayUI("Click")
+			UIBus.InspectPlayer:Fire(userId :: number)
+		end)
+	end
 end
 
 local function fetch(force: boolean)
@@ -217,7 +269,8 @@ render = function()
 	local me = Players.LocalPlayer.UserId
 
 	if currentTab == "Roster" then
-		panel:SetSubtitle(string.format("%d veilleur%s sur ce serveur", #Players:GetPlayers(), if #Players:GetPlayers() > 1 then "s" else ""))
+		local count = #Players:GetPlayers()
+		panel:SetSubtitle(string.format("%d veilleur%s sur ce serveur • Cliquer pour inspecter", count, if count > 1 then "s" else ""))
 		if not roster or type(roster.players) ~= "table" then
 			message(if loading then "Lecture des étoiles…" else "Aucune donnée pour l'instant.")
 			return
@@ -241,25 +294,35 @@ render = function()
 			if companion then
 				table.insert(parts, "Compagnon " .. companion.DisplayName)
 			end
-			row(i, nil, tostring(entry.displayName), if #parts > 0 then table.concat(parts, " · ") else "Veilleur", string.format("%d/%d · %s", entry.discoveredCount or 0, #Config.Stars, if rarity then rarity.DisplayName else "-"), entry.userId == me, if title then title.Color else nil)
+			row(
+				i,
+				nil,
+				tostring(entry.displayName),
+				if #parts > 0 then table.concat(parts, " • ") else "Veilleur",
+				string.format("%d/%d • %s", entry.discoveredCount or 0, #Config.Stars, if rarity then rarity.DisplayName else "-"),
+				entry.userId == me,
+				if title then title.Color else nil,
+				entry.userId
+			)
 		end
 		return
 	end
 
 	if not snapshot then
-		panel:SetSubtitle("")
+		panel:SetSubtitle("Cliquer pour inspecter")
 		message(if loading then "Lecture des constellations…" else "Classements indisponibles pour l'instant.")
 		return
 	end
 	local age = math.max(0, math.floor(ClientState.Now() - (snapshot.updatedAt or ClientState.Now())))
-	panel:SetSubtitle(if age < 60 then string.format("Mis à jour il y a %d s", age) else string.format("Mis à jour il y a %d min", age // 60))
+	local ageText = if age < 60 then string.format("Mis à jour il y a %d s", age) else string.format("Mis à jour il y a %d min", age // 60)
+	panel:SetSubtitle(ageText .. " • Cliquer pour inspecter")
 	local entries = if currentTab == "Stardust" then snapshot.stardust elseif currentTab == "Rarity" then snapshot.rarity else snapshot.index
 	if type(entries) ~= "table" or #entries == 0 then
 		message("Personne n'a encore brillé ici… sois le premier !")
 		return
 	end
 	for i, entry in entries do
-		row(i, entry.rank or i, tostring(entry.displayName), nil, tostring(entry.label or entry.score), entry.userId == me, nil)
+		row(i, entry.rank or i, tostring(entry.displayName), nil, tostring(entry.label or entry.score), entry.userId == me, nil, entry.userId)
 	end
 end
 

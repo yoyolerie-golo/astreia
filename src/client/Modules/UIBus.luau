@@ -40,6 +40,10 @@ UIBus.FlyToHud = Signal.new() :: Signal.Signal<string, Vector2, Color3>
 UIBus.CatchFinished = Signal.new() :: Signal.Signal<boolean>
 UIBus.Toast = Signal.new() :: Signal.Signal<string, ToastKind?>
 
+-- Opens the floating Player Inspection card for the target UserId (Leaderboards,
+-- HubPodiums, world click/tap, or proximity prompt).
+UIBus.InspectPlayer = Signal.new() :: Signal.Signal<number>
+
 -- True while a full-screen moment (catch minigame, gacha reveal) owns the screen.
 -- The HUD fades its secondary widgets out when this is set.
 UIBus.FocusModeChanged = Signal.new() :: Signal.Signal<boolean>

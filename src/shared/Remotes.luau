@@ -44,6 +44,7 @@ local FunctionNames = table.freeze({
 	RequestForgeCraft = "RequestForgeCraft",
 	GetRitualState = "GetRitualState",
 	RequestAfkTeleport = "RequestAfkTeleport",
+	GetPlayerInspect = "GetPlayerInspect",
 })
 
 local EventNames = table.freeze({
@@ -71,6 +72,7 @@ local EventNames = table.freeze({
 	RequestMarkIntroSeen = "RequestMarkIntroSeen",
 	RequestSetEmote = "RequestSetEmote",
 	PlayerEmoteChanged = "PlayerEmoteChanged",
+	PodiumUpdated = "PodiumUpdated",
 })
 
 export type FunctionName =
@@ -107,6 +109,7 @@ export type FunctionName =
 	| "RequestForgeCraft"
 	| "GetRitualState"
 	| "RequestAfkTeleport"
+	| "GetPlayerInspect"
 
 export type EventName =
 	"ProfileUpdated"
@@ -133,6 +136,7 @@ export type EventName =
 	| "RequestMarkIntroSeen"
 	| "RequestSetEmote"
 	| "PlayerEmoteChanged"
+	| "PodiumUpdated"
 
 local function getRemotesFolder(timeoutSeconds: number?): Folder
 	local timeout = timeoutSeconds or DEFAULT_WAIT_TIMEOUT
@@ -198,6 +202,7 @@ local function getAllFunctions(timeoutSeconds: number?): { [FunctionName]: Remot
 		RequestForgeCraft = getRemoteFunction("RequestForgeCraft", timeoutSeconds),
 		GetRitualState = getRemoteFunction("GetRitualState", timeoutSeconds),
 		RequestAfkTeleport = getRemoteFunction("RequestAfkTeleport", timeoutSeconds),
+		GetPlayerInspect = getRemoteFunction("GetPlayerInspect", timeoutSeconds),
 	}
 	return table.freeze(result)
 end
@@ -228,6 +233,7 @@ local function getAllEvents(timeoutSeconds: number?): { [EventName]: RemoteEvent
 		RequestMarkIntroSeen = getRemoteEvent("RequestMarkIntroSeen", timeoutSeconds),
 		RequestSetEmote = getRemoteEvent("RequestSetEmote", timeoutSeconds),
 		PlayerEmoteChanged = getRemoteEvent("PlayerEmoteChanged", timeoutSeconds),
+		PodiumUpdated = getRemoteEvent("PodiumUpdated", timeoutSeconds),
 	}
 	return table.freeze(result)
 end

@@ -860,6 +860,108 @@ create("Frame", {
 	Parent = compassFace,
 }, { UIUtil.corner(UDim.new(1, 0)) })
 
+-- ============================================================================
+-- 3b. Top-Center: Discreet rare-weather teasing pill (< 3 min before event)
+-- ============================================================================
+
+local TEASE_H = 26
+local TEASE_GAP = 4
+local TEASE_WINDOW_SECONDS = 180
+local TEASE_ACCENT_SECONDS = 60
+
+local TEASE_DOT_COLORS: { [string]: Color3 } = {
+	MeteorShower = Color3.fromRGB(238, 152, 118),
+	AuroraBorealis = Color3.fromRGB(88, 214, 200),
+	BloodMoon = Color3.fromRGB(214, 78, 106),
+}
+
+local teaseSizeConstraint: UISizeConstraint = create("UISizeConstraint", {
+	MinSize = Vector2.new(136, TEASE_H),
+	MaxSize = Vector2.new(340, TEASE_H),
+})
+local teasePadding: UIPadding = create("UIPadding", {
+	PaddingLeft = UDim.new(0, 12),
+	PaddingRight = UDim.new(0, 12),
+})
+local teaseStroke: UIStroke = create("UIStroke", {
+	Name = "GoldBorder",
+	Color = GOLD_BORDER,
+	Thickness = 1,
+	Transparency = 0.28,
+	ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+})
+
+local teasePill: Frame = create("Frame", {
+	Name = "WeatherTease",
+	BackgroundColor3 = NIGHT_BG,
+	BackgroundTransparency = 0.18,
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, WEATHER_TOP_MARGIN + WEATHER_H + COMPASS_GAP + COMPASS_H + TEASE_GAP),
+	Size = UDim2.fromOffset(0, TEASE_H),
+	AutomaticSize = Enum.AutomaticSize.X,
+	ClipsDescendants = true,
+	Visible = false,
+	ZIndex = 6,
+	Parent = canvas,
+}, {
+	teaseSizeConstraint,
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+	teaseStroke,
+	teasePadding,
+	create("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		Padding = UDim.new(0, 7),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}),
+})
+local teaseScale: UIScale = create("UIScale", { Scale = 1, Parent = teasePill })
+
+local teaseDotHolder: Frame = create("Frame", {
+	Name = "DotHolder",
+	BackgroundTransparency = 1,
+	Size = UDim2.fromOffset(10, 10),
+	LayoutOrder = 1,
+	ZIndex = 7,
+	Parent = teasePill,
+})
+local teaseDot: Frame = create("Frame", {
+	Name = "Diamond",
+	BackgroundColor3 = GOLD_BORDER,
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(7, 7),
+	Rotation = 45,
+	ZIndex = 7,
+	Parent = teaseDotHolder,
+})
+
+local teaseLabelConstraint: UISizeConstraint = create("UISizeConstraint", {
+	MinSize = Vector2.new(0, TEASE_H),
+	MaxSize = Vector2.new(300, TEASE_H),
+})
+local teaseLabel: TextLabel = create("TextLabel", {
+	Name = "TeaseText",
+	BackgroundTransparency = 1,
+	AutomaticSize = Enum.AutomaticSize.X,
+	Size = UDim2.fromOffset(0, TEASE_H),
+	FontFace = DSF.Body,
+	RichText = true,
+	Text = "",
+	TextColor3 = IVORY_TEXT,
+	TextSize = 12,
+	TextTruncate = Enum.TextTruncate.AtEnd,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	LayoutOrder = 2,
+	ZIndex = 7,
+	Parent = teasePill,
+}, { teaseLabelConstraint })
+
+local teaseDesiredVisible = false
+local teaseAccentHot = false
+local lastTeaseWeatherId: Types.WeatherId? = nil
+
 -- Top-center stack layout: publishes AstreiaCompassBottom (and AstreiaTopStackBottom when RitualHUD is hidden)
 local function layoutTopStack(animate: boolean)
 	local scale = math.max(hudScale.Scale, 0.01)
@@ -870,11 +972,14 @@ local function layoutTopStack(animate: boolean)
 		top = math.max(top, (eventBottom - inset) / scale + 6)
 	end
 	local compassY = top + WEATHER_H + COMPASS_GAP
-	local compassBottomPx = inset + (compassY + COMPASS_H) * scale
+	local teaseY = compassY + COMPASS_H + TEASE_GAP
+	local stackEndY = if teasePill.Visible then (teaseY + TEASE_H) else (compassY + COMPASS_H)
+	local compassBottomPx = inset + stackEndY * scale
 
 	local entries: { { GuiObject | number } } = {
 		{ weatherWrapper, top },
 		{ compassWrapper, compassY },
+		{ teasePill, teaseY },
 	}
 	for _, entry in ipairs(entries) do
 		local gui = entry[1] :: GuiObject
@@ -895,9 +1000,88 @@ local function layoutTopStack(animate: boolean)
 	local stackBottom = playerGui:GetAttribute("AstreiaTopStackBottom")
 	local tooltipY = if type(stackBottom) == "number" and stackBottom > 0
 		then math.round((stackBottom - inset) / scale) + 8
-		else compassY + COMPASS_H + 8
+		else stackEndY + 8
 	tooltipWrapper.Position = UDim2.new(0.5, centerShiftX, 0, tooltipY)
 end
+
+local function applyTeaseVisibility(animateLayout: boolean)
+	local shouldShow = teaseDesiredVisible and (not focusActive) and (not modalOpen)
+	if teasePill.Visible ~= shouldShow then
+		teasePill.Visible = shouldShow
+		if shouldShow and not Settings.reducedMotion() then
+			teaseScale.Scale = 0.94
+			UIUtil.tween(teaseScale, Theme.Motion.Normal, { Scale = 1 })
+		else
+			teaseScale.Scale = 1
+		end
+		layoutTopStack(animateLayout)
+	end
+end
+
+local function setTeaseBorderAccent(hot: boolean)
+	if teaseAccentHot == hot then
+		return
+	end
+	teaseAccentHot = hot
+	local targetColor = if hot then GOLD_BORDER:Lerp(D.GoldLight, 0.35) else GOLD_BORDER
+	local targetThickness = if hot then 1.35 else 1
+	local targetTrans = if hot then 0.08 else 0.28
+	if Settings.reducedMotion() then
+		teaseStroke.Color = targetColor
+		teaseStroke.Thickness = targetThickness
+		teaseStroke.Transparency = targetTrans
+	else
+		UIUtil.tween(teaseStroke, Theme.Motion.Slow, {
+			Color = targetColor,
+			Thickness = targetThickness,
+			Transparency = targetTrans,
+		})
+	end
+end
+
+local function updateWeatherTeasePill()
+	local nextId, nextStart = ClientState.GetNextWeather()
+	local nextCfg = if nextId then Config.WeathersById[nextId] else nil
+	local remaining = if type(nextStart) == "number" then (nextStart - ClientState.Now()) else -1
+
+	local isRareForecast = nextId ~= nil
+		and nextId ~= "TwilightCalm"
+		and nextCfg ~= nil
+		and remaining > 0
+		and remaining <= TEASE_WINDOW_SECONDS
+
+	if isRareForecast and nextId ~= nil and nextCfg ~= nil then
+		if lastTeaseWeatherId ~= nextId then
+			lastTeaseWeatherId = nextId
+			teaseDot.BackgroundColor3 = TEASE_DOT_COLORS[nextId] or nextCfg.AtmosphereColor
+		end
+		local isHot = remaining <= TEASE_ACCENT_SECONDS
+		setTeaseBorderAccent(isHot)
+		local timeHex = if isHot then "#F5E6C4" else "#E6C27A"
+		teaseLabel.Text = string.format(
+			'%s dans <font color="%s">%s</font>',
+			nextCfg.DisplayName,
+			timeHex,
+			UIUtil.formatClock(remaining)
+		)
+		teaseDesiredVisible = true
+		applyTeaseVisibility(true)
+	else
+		teaseDesiredVisible = false
+		lastTeaseWeatherId = nil
+		setTeaseBorderAccent(false)
+		applyTeaseVisibility(true)
+	end
+end
+
+ClientState.WeatherChanged:Connect(function()
+	updateWeatherTeasePill()
+end)
+ClientState.WeatherForecastChanged:Connect(function()
+	updateWeatherTeasePill()
+end)
+Workspace:GetAttributeChangedSignal("NextWeather"):Connect(updateWeatherTeasePill)
+Workspace:GetAttributeChangedSignal("NextWeatherStartTime"):Connect(updateWeatherTeasePill)
 
 layoutTopStack(false)
 playerGui:GetAttributeChangedSignal("AstreiaEventBarBottom"):Connect(function()
@@ -1030,6 +1214,7 @@ task.spawn(function()
 		if currentWeather then
 			formatWeatherPillText()
 		end
+		updateWeatherTeasePill()
 		task.wait(0.5)
 	end
 end)
@@ -1438,6 +1623,7 @@ local function refreshVisibility()
 	local showSecondary = (not focusActive) and (not modalOpen)
 	weatherWrapper.Visible = showSecondary
 	compassWrapper.Visible = showSecondary
+	applyTeaseVisibility(false)
 	if trackedSettingsButton and trackedSettingsButton.Parent then
 		trackedSettingsButton.Visible = showSecondary
 	end
@@ -1536,7 +1722,14 @@ local function applyResponsiveLayout()
 	weatherSizeConstraint.MaxSize = Vector2.new(weatherMaxW, WEATHER_H)
 	weatherLineConstraint.MaxSize = Vector2.new(math.max(110, weatherMaxW - 44), WEATHER_H)
 
+	teaseSizeConstraint.MaxSize = Vector2.new(weatherMaxW, TEASE_H)
+	teaseLabelConstraint.MaxSize = Vector2.new(math.max(110, weatherMaxW - 40), TEASE_H)
+	teaseLabel.TextSize = if compact then 11 else 12
+	teasePadding.PaddingLeft = UDim.new(0, if compact then 10 else 12)
+	teasePadding.PaddingRight = UDim.new(0, if compact then 10 else 12)
+
 	formatWeatherPillText()
+	updateWeatherTeasePill()
 	layoutTopStack(false)
 	task.defer(syncWeatherWrapperWidth)
 end
@@ -1591,4 +1784,5 @@ local existingWeather = ClientState.GetWeather()
 if existingWeather then
 	applyWeather(existingWeather, true)
 end
+updateWeatherTeasePill()
 ClientState.Start()

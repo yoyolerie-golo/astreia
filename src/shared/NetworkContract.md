@@ -1491,6 +1491,139 @@ end)
 
 ---
 
+### Domaine O — V6.5 : Game Feel (Catch Streak), Flex Social (Inspection & Podiums 3D) & Rétention Météo
+
+> **Statut de déploiement (Phase 1 — Architecture) :** Cette section fige le contrat réseau de la mise à jour **V6.5**.
+> Les **extensions non-cassantes** de payloads existants (`RequestCatchComplete`, `GetWorldState`, `WeatherChanged`, `GetLeaderboards`) ne créent aucun Remote supplémentaire. Les **2 nouveaux Remotes dédiés** (`GetPlayerInspect`, `PodiumUpdated`) seront déclarés dans `default.project.json` et `Remotes.luau` simultanément à leur branchement serveur/client en **Phase 3** (garantissant 0 erreur sur `scripts/prelaunch-audit.sh` à chaque étape).
+
+#### O1. Extension `RequestCatchComplete` — Catch Streak & Bonus de Chance (V6.5 Phase 2)
+- **Remote étendu :** `RequestCatchComplete` (`RemoteFunction`, Domaine B4) — **0 nouveau Remote**.
+- **Champs additifs optionnels dans `Types.CatchResultData` (100 % rétrocompatibles) :**
+  ```luau
+  {
+      -- Champs existants inchangés :
+      caught: boolean,
+      starId: Types.StarId,
+      mutationId: Types.MutationId?,
+      stardustEarned: number,
+      entry: Types.CaughtStarEntry?,
+      isNewDiscovery: boolean,
+      perfectBonusApplied: boolean,
+      newStardustTotal: number,
+      -- Champs additifs V6.5 Phase 2 :
+      streak: number?,          -- série actuelle de captures réussies consécutives (0 si échec)
+      streakLuckBonus: number?, -- bonus additif de Chance actif issu du streak (0.0 .. 0.50, soit +0 % à +50 %)
+      streakTierUp: boolean?,   -- true si un palier visuel/sonore vient d'être atteint (ex: 3, 5, 10)
+  }
+  ```
+- **Attributs `Player` répliqués en miroir (pour synchronisation immédiate HUD & `CatchCancelled` / timeout) :**
+  - `Player.CatchStreak: number` (`0..N`, remis à `0` sur échec, annulation ou expiration de session)
+  - `Player.CatchStreakLuckBonus: number` (`0.0 .. 0.50`, ex: `+0.05` par capture réussie consécutive, plafonné à `+0.50` à `10` captures)
+- **Autorité serveur :**
+  - `CatchValidator.server.luau` incrémente `CatchStreak` sur chaque capture réussie (`caught == true`) et le réinitialise à `0` sur échec (`success == false`), timeout (`ERR_SESSION_EXPIRED`) ou `CatchCancelled`.
+  - Le bonus `1 + streakLuckBonus` (en plus du bonus de série parfaite existant `PerfectCatchStreak`) est exposé via `Services.Register("CatchValidator", ...)` afin que `GachaSystem.server.luau` et `CatchValidator.server.luau` l'appliquent de façon autoritaire.
+  - Le client (`CatchMinigame.client.luau`, `CatchBar.luau`, `ProgressHUD.client.luau`) utilise `result.streak`, `result.streakLuckBonus`, `result.streakTierUp` et les attributs `Player` pour le pitch-shifting audio progressif, l'affichage combo et les particules de palier.
+
+#### O2. `GetPlayerInspect` *(Planifié V6.5 Phase 3 — à déclarer dans `default.project.json` en Phase 3)*
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.PlayerInspectPayload`
+  ```luau
+  {
+      targetUserId: number, -- UserId du joueur à inspecter (en ligne ou présent dans le cache Top Podium)
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.PlayerInspectData>`
+  ```luau
+  {
+      userId: number,
+      displayName: string,
+      username: string,
+      titleId: Types.TitleId?,          -- titre équipé ou nil
+      titleName: string?,               -- nom affiché français du titre (depuis Config.TitlesById)
+      auraStarId: Types.StarId?,        -- aura équipée (lecture seule) ou nil
+      companionStarId: Types.StarId?,   -- compagnon orbital équipé ou nil
+      rarestStarId: Types.StarId?,      -- étoile la plus rare possédée (sac / Codex) ou nil
+      rarestStarName: string?,          -- nom affiché de l'étoile la plus rare
+      rarestRarity: Types.RarityId?,    -- rareté de cette étoile
+      rarestMutationId: Types.MutationId?, -- meilleure mutation associée dans le sac (si présente)
+      discoveredCount: number,          -- nombre d'étoiles distinctes découvertes au Codex
+      totalCaught: number,              -- profile.Stats.TotalStarsCaught
+      totalStardustEarned: number,      -- profile.Stats.TotalStardustEarned
+      isOnline: boolean,                -- true si la cible est actuellement connectée sur ce serveur
+      canTrade: boolean,                -- true si isOnline, cible ~= appelant, et aucun des deux n'est en trade/capture
+  }
+  ```
+- **Validation serveur & Anti-spam :**
+  - `SecurityGuard.CheckRateLimit(player, "GetPlayerInspect", 10)` (`ERR_RATE_LIMITED`) + cooldown `0.75 s` (`ERR_COOLDOWN_ACTIVE`).
+  - Valide que `targetUserId` est un entier fini non nul (`ERR_INVALID_PAYLOAD` ; les `UserId` négatifs de Local Server Studio sont acceptés pour les playtests multi-clients).
+  - Si la cible est en ligne : lit le profil autoritaire via `DataStoreManager.GetProfile(target)`, détermine l'étoile la plus rare (ordre de rareté maximal, départagé par valeur de mutation puis `BaseStardust`), et évalue `canTrade` via `TradeManager.IsPlayerInTrade`.
+  - Si la cible est hors ligne mais présente dans le cache Podium/Leaderboard : retourne un snapshot léger en lecture seule (`isOnline = false`, `canTrade = false`) ; sinon retourne `ERR_TARGET_NOT_FOUND`.
+- **Intégration client :**
+  - Déclenché via un `ProximityPrompt` local `"AstreiaInspectPrompt"` sur les autres personnages (`R` / `ButtonL2`, `UIOffset = Vector2.new(0, 62)` pour ne jamais chevaucher `"Échanger"` `[T]` de `TradeUI.client.luau`), par clic sur une ligne dans `Leaderboards.client.luau`, ou par interaction sur les **3 Podiums 3D**.
+  - Affiche la fiche modale d'inspection (`StarViewport.create` sur `rarestStarId` + `companionStarId` + bouton « Échanger » si `canTrade == true`).
+
+#### O3. Podiums 3D Top 3 — Extension `GetLeaderboards` & `PodiumUpdated` *(Planifié V6.5 Phase 3)*
+- **Source serveur :** `LeaderboardBoard.server.luau` ajoute une 4e piste `OrderedDataStore` **`ASTREIA_TopCaptures_v1`** (`profile.Stats.TotalStarsCaught`, fallback automatique sur la session locale en Studio, et fallback sur `Stardust` si aucun score de captures n'est encore enregistré).
+- **Extension non-cassante de `Types.LeaderboardsSnapshotData` (retourné par `GetLeaderboards`, Domaine G4) :**
+  ```luau
+  {
+      updatedAt: number,
+      stardust: { Types.LeaderboardEntryData },
+      rarity: { Types.LeaderboardEntryData },
+      index: { Types.LeaderboardEntryData },
+      -- Champ additif V6.5 Phase 3 :
+      podium: { Types.PodiumEntryData }?, -- Top 3 (rang 1..3) pour alimenter les 3 Podiums 3D du Hub
+  }
+  ```
+  Schéma `Types.PodiumEntryData` :
+  ```luau
+  {
+      rank: number,                     -- 1 (Or) | 2 (Argent) | 3 (Bronze)
+      userId: number,
+      displayName: string,
+      score: number,                    -- TotalStarsCaught (ou score de repli)
+      label: string,                    -- texte formaté prêt pour le socle (ex: "142 captures")
+      titleId: Types.TitleId?,          -- renseigné si le champion est en ligne ou en cache
+      companionStarId: Types.StarId?,   -- compagnon orbital du champion si disponible
+  }
+  ```
+- **Nouveau RemoteEvent léger `PodiumUpdated` *(à déclarer dans `default.project.json` en Phase 3)* :**
+  - **Type :** `RemoteEvent` (`Server -> Client (All)`)
+  - **Payload (`Types.PodiumUpdatedPayload`) :** `{ updatedAt: number, entries: { Types.PodiumEntryData } }`
+  - **Fréquence :** émis par `LeaderboardBoard.server.luau` lors du rafraîchissement périodique (`45 s` en prod, `15 s` en Studio) **uniquement si la signature du Top 3 a changé** (zéro trafic réseau inutile).
+- **Emplacement 3D & rendu :**
+  - Les 3 socles architecturaux (`TopPodiums`, tagués `CollectionService` `AstreiaTopPodiums`) sont construits par `SocialHubBuilder.luau` sur `SanctuaryIsle` autour de l'offset `(24, 0, 32)` (monde `(24, 60, 32)`), face à l'allée Spawn↔Puits `(0, 60, 36)` (zone libre de l'ex-`LeaderboardBoard` désactivé).
+  - Les mannequins avatars (`Players:CreateHumanoidModelFromUserId`, cachés par `userId` avec mannequin stylisé en repli si `userId <= 0` ou erreur API) sont assemblés **100 % côté client** (zéro charge serveur).
+
+#### O4. Extension `GetWorldState` & `WeatherChanged` — Weather Teasing (V6.5 Phase 4)
+- **Remotes étendus :** `GetWorldState` (Domaine A2) et `WeatherChanged` (Domaine E1) — **0 nouveau Remote**.
+- **Champs additifs optionnels dans `Types.WeatherState` (100 % rétrocompatibles) :**
+  ```luau
+  {
+      WeatherId: Types.WeatherId,
+      StartedAt: number,
+      EndsAt: number,
+      LuckMultiplier: number,
+      SpawnRateMultiplier: number,
+      MutationMultiplier: number,
+      -- Champs additifs V6.5 Phase 4 (Weather Teasing) :
+      NextWeatherId: Types.WeatherId?,     -- prochaine météo planifiée (file d'attente prioritaire, sinon pré-tirée)
+      NextWeatherStartTime: number?,       -- timestamp serveur (s) de transition prévue (= EndsAt)
+  }
+  ```
+- **Attributs `Workspace` répliqués en miroir :**
+  - `Workspace.NextWeather: Types.WeatherId`
+  - `Workspace.NextWeatherStartTime: number`
+- **Logique serveur (`WeatherSystem.server.luau`) :**
+  - Pré-tire la prochaine météo dès l'entrée dans `applyWeather(...)` (en donnant toujours priorité à `weatherQueue[1]` si un joueur/Puits à Étoiles a acheté ou déclenché une météo).
+  - Si `queuePurchasedWeather` insère un événement en tête de file (`#weatherQueue == 1`), met immédiatement à jour `NextWeatherId`, synchronise `Workspace.NextWeather` et re-diffuse `WeatherChanged` afin que tous les clients affichent la nouvelle prévision instantanément.
+- **Intégration client (Phase 4) :**
+  - `HUD.client.luau` : affiche la prévision dans la pilule/tooltip météo dès `T - 60 s` avant `NextWeatherStartTime` (sans augmenter la hauteur mobile).
+  - `WeatherVisuals.client.luau` / `SkyFX.client.luau` : signes atmosphériques subtils dès `T - 30 s` pour les météos rares (`MeteorShower`, `AuroraBorealis`, `BloodMoon`) + toast d'annonce discret 1 seule fois par transition.
+
+---
+
 ## 5. Codes d'erreur standardisés (`ERR_*`)
 
 | Code d'erreur | Signification | Action UI recommandée |
@@ -1575,6 +1708,7 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
   - `ToolCatchRange: number` — portée effective de capture (`BaseCatchRange + Net + Lantern`)
   - *(Optionnels / bonus Phases 4–5)* `CodexDiscoveredCount: number`, `CodexLuckMultiplier: number`, `CodexTierName: string`
   - *(Optionnels / bonus Phase 5)* `PerfectCatchStreak: number`, `StreakMutationBonus: number`
+  - *(Catch Streak V6.5 Phase 2 — planifié)* `CatchStreak: number`, `CatchStreakLuckBonus: number` (`0.0 .. 0.50`)
   - *(Optionnels / bonus Phase 5)* `QuestsCompletedCount: number`, `QuestsTotalCount: number`
   - *(Optionnels / bonus Phase 6)* `CampfireBuffActive: boolean`, `CampfireBuffIsCoop: boolean`, `CampfireBuffEndsAt: number`, `CampfireLuckMultiplier: number`, `CampfireMutationBonus: number`
   - *(Daily Login 7 jours — V3 Phase 7)* `DailyStreakDay: number`, `DailyRewardReady: boolean`, `DailyNextClaimAt: number`
@@ -1598,6 +1732,7 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
   - *(Zone AFK Feu du Crépuscule — V5 Phase 12)* `AfkZoneActive: boolean`, `AfkZoneSeated: boolean`, `AfkZoneMinutes: number`, `AfkZoneMultiplier: number`, `AfkZoneNextTickAt: number`, `AfkZoneSessionEarned: number`, `AfkZoneCapReached: boolean`, `AfkZoneVipBonus: boolean`
 - Sur `Workspace` *(météo live, file d'attente & Semaine de Lancement)* :
   - `CurrentWeather: Types.WeatherId`, `WeatherStartedAt: number`, `WeatherEndsAt: number`
+  - *(Weather Teasing V6.5 Phase 4 — planifié)* `NextWeather: Types.WeatherId`, `NextWeatherStartTime: number`
   - `WeatherLuckMultiplier: number`, `WeatherSpawnRateMultiplier: number`, `WeatherMutationMultiplier: number`
   - `Workspace.WeatherQueueLength: number` *(attribut `WeatherQueueLength` sur `Workspace` — nombre d'événements météo serveur en attente, V2 Phase 6)*
   - `Workspace.LaunchEventActive: boolean` *(attribut `LaunchEventActive` sur `Workspace` — `true` tant que la Semaine de Lancement est active, V3 Phase 8)*
@@ -1634,6 +1769,7 @@ Ces 4 tags garantissent le découplage entre la construction du monde (`src/worl
 | `AstreiaForgePrompt` | `SocialHubBuilder.luau` | `ProximityPrompt` de la Forge Stellaire | Déclenche l'ouverture du panneau Forge Stellaire (touche `E` / bouton manette `X`). |
 | `AstreiaRitualAltar` | `SocialHubBuilder.luau` | `Model` de l'Autel du Rituel Coopératif (`RitualAltar`) | Anime `RitualCrystal`, `RitualRing1`, `RitualRing2`, le faisceau lumineux et met à jour `StatusLabel` sur `RitualStateChanged`. |
 | `AstreiaTelescope` | `MapBuilder.luau` | `Model` du Télescope de l'Observatoire (`Telescope`) | Identifie le télescope de l'Observatoire (supporte l'attribut optionnel `YawDegrees: number` sur le modèle source importé). |
+| `AstreiaTopPodiums` *(V6.5 Phase 3)* | `SocialHubBuilder.luau` | `Model` des 3 Podiums Top 3 (`TopPodiums`) | Identifie les 3 socles Or/Argent/Bronze sur `SanctuaryIsle` pour monter les mannequins avatars clients, les plaques de score et le prompt d'inspection (`GetPlayerInspect`). |
 
 #### Noms d'auto-mount dans `ReplicatedStorage.AstreiaAssets`
 

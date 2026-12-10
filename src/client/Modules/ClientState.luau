@@ -17,8 +17,10 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config")) :: any
 local Types = require(Shared:WaitForChild("Types"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
@@ -46,6 +48,8 @@ local ClientState = {}
 
 ClientState.ProfileChanged = Signal.new() :: Signal.Signal<PlayerProfile, string>
 ClientState.WeatherChanged = Signal.new() :: Signal.Signal<WeatherState, boolean>
+-- V6.5 Phase 4: next scheduled weather forecast (NextWeatherId, NextWeatherStartTime).
+ClientState.WeatherForecastChanged = Signal.new() :: Signal.Signal<Types.WeatherId?, number?>
 -- Fired once the initial world snapshot lands (for Phase 2 star markers).
 ClientState.WorldHydrated = Signal.new() :: Signal.Signal<WorldStateData>
 -- V2: Robux / friends state (GetMonetizationState + MonetizationUpdated).
@@ -59,6 +63,8 @@ ClientState.HydrationFailed = Signal.new() :: Signal.Signal<string, string>
 
 local profile: PlayerProfile? = nil
 local weather: WeatherState? = nil
+local nextWeatherId: Types.WeatherId? = nil
+local nextWeatherStartTime: number? = nil
 local worldSnapshot: WorldStateData? = nil
 local started = false
 local monetization: any = nil
@@ -154,13 +160,55 @@ local function setProfile(newProfile: PlayerProfile, reason: string)
 	ClientState.ProfileChanged:Fire(newProfile, reason)
 end
 
+local function parseWeatherId(raw: any): Types.WeatherId?
+	if type(raw) == "string" and Config.WeathersById[raw] ~= nil then
+		return (raw :: any) :: Types.WeatherId
+	end
+	return nil
+end
+
+local function setWeatherForecast(rawId: any, rawStart: any)
+	local parsedId = parseWeatherId(rawId)
+	local parsedStart: number? = if type(rawStart) == "number" and rawStart > 0 then rawStart else nil
+	if parsedId ~= nextWeatherId or parsedStart ~= nextWeatherStartTime then
+		nextWeatherId = parsedId
+		nextWeatherStartTime = parsedStart
+		ClientState.WeatherForecastChanged:Fire(nextWeatherId, nextWeatherStartTime)
+	end
+end
+
 local function setWeather(newWeather: WeatherState, isInitial: boolean)
 	local previous = weather
 	weather = newWeather
+
+	local stateAny: any = newWeather
+	local rawNextId = stateAny.NextWeatherId
+	local rawNextStart = stateAny.NextWeatherStartTime
+	if rawNextId == nil then
+		rawNextId = Workspace:GetAttribute("NextWeather")
+	end
+	if rawNextStart == nil then
+		rawNextStart = Workspace:GetAttribute("NextWeatherStartTime")
+	end
+	if rawNextStart == nil and rawNextId ~= nil then
+		rawNextStart = newWeather.EndsAt
+	end
+
+	local parsedNextId = parseWeatherId(rawNextId)
+	local parsedNextStart: number? = if type(rawNextStart) == "number" and rawNextStart > 0 then rawNextStart else nil
+	local forecastChanged = parsedNextId ~= nextWeatherId or parsedNextStart ~= nextWeatherStartTime
+	if forecastChanged then
+		nextWeatherId = parsedNextId
+		nextWeatherStartTime = parsedNextStart
+	end
+
 	-- isInitial = true means "do not play transition stingers / banners".
 	local changed = previous == nil or previous.WeatherId ~= newWeather.WeatherId or previous.StartedAt ~= newWeather.StartedAt
 	if changed then
 		ClientState.WeatherChanged:Fire(newWeather, isInitial)
+	end
+	if forecastChanged then
+		ClientState.WeatherForecastChanged:Fire(nextWeatherId, nextWeatherStartTime)
 	end
 end
 
@@ -181,6 +229,22 @@ function ClientState.Start()
 		if type(state) == "table" and state.WeatherId then
 			setWeather(state, false)
 		end
+	end)
+
+	-- V6.5 Phase 4: mirror Workspace forecast attributes in case a purchased weather updates the queue mid-cycle.
+	local function syncForecastFromWorkspace(allowClear: boolean)
+		local attrId = Workspace:GetAttribute("NextWeather")
+		local attrStart = Workspace:GetAttribute("NextWeatherStartTime")
+		if allowClear or attrId ~= nil or attrStart ~= nil then
+			setWeatherForecast(attrId, attrStart)
+		end
+	end
+	syncForecastFromWorkspace(false)
+	Workspace:GetAttributeChangedSignal("NextWeather"):Connect(function()
+		syncForecastFromWorkspace(true)
+	end)
+	Workspace:GetAttributeChangedSignal("NextWeatherStartTime"):Connect(function()
+		syncForecastFromWorkspace(true)
 	end)
 
 	Remotes.GetEvent("DailyQuestUpdated").OnClientEvent:Connect(function(payload: any)
@@ -277,6 +341,19 @@ end
 
 function ClientState.GetWeather(): WeatherState?
 	return weather
+end
+
+function ClientState.GetNextWeather(): (Types.WeatherId?, number?)
+	if nextWeatherId ~= nil and nextWeatherStartTime ~= nil then
+		return nextWeatherId, nextWeatherStartTime
+	end
+	local attrId = parseWeatherId(Workspace:GetAttribute("NextWeather"))
+	local attrStart = Workspace:GetAttribute("NextWeatherStartTime")
+	local startNum: number? = if type(attrStart) == "number" and attrStart > 0 then attrStart else nil
+	if attrId ~= nil and startNum ~= nil then
+		return attrId, startNum
+	end
+	return nextWeatherId, nextWeatherStartTime
 end
 
 function ClientState.GetWorldSnapshot(): WorldStateData?

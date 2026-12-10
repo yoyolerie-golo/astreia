@@ -22,6 +22,7 @@ local UIBus = require(Modules:WaitForChild("UIBus"))
 local Audio = require(Modules:WaitForChild("Audio"))
 local Toast = require(Modules:WaitForChild("Toast"))
 local Icons = require(Modules:WaitForChild("Icons"))
+local Settings = require(Modules:WaitForChild("Settings"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
@@ -47,8 +48,8 @@ local QUEST_W_DESKTOP = 122
 local QUEST_W_COMPACT = 116
 local QUEST_H_DESKTOP = 34
 local QUEST_H_COMPACT = 32
-local BUFF_H_DESKTOP = 26
-local BUFF_H_COMPACT = 24
+local BUFF_H_DESKTOP = 28
+local BUFF_H_COMPACT = 26
 local DRAWER_W_DESKTOP = 228
 local DRAWER_W_COMPACT = 218
 local DRAWER_MAX_H_DESKTOP = 220
@@ -244,7 +245,7 @@ local buffBar: Frame = create("Frame", {
 	BackgroundTransparency = 1,
 	Position = UDim2.fromOffset(Theme.EDGE_MARGIN, currentBuffBaseY),
 	Size = UDim2.fromOffset(420, currentBuffH),
-	ClipsDescendants = true,
+	ClipsDescendants = false,
 	ZIndex = 6,
 	Parent = canvas,
 }, {
@@ -255,6 +256,128 @@ local buffBar: Frame = create("Frame", {
 		Wraps = false,
 		Padding = UDim.new(0, 5),
 		SortOrder = Enum.SortOrder.LayoutOrder,
+	}),
+})
+
+-- Persistent dedicated Perfect-Catch Streak pill (ASTREIA double-gold frame + 0..10 gauge)
+local streakPill: TextButton = create("TextButton", {
+	Name = "StreakIndicator",
+	BackgroundColor3 = NIGHT_BG,
+	BackgroundTransparency = 0.12,
+	Text = "",
+	AutoButtonColor = false,
+	AutomaticSize = Enum.AutomaticSize.X,
+	Size = UDim2.fromOffset(0, currentBuffH),
+	LayoutOrder = 1,
+	Visible = false,
+	ZIndex = 7,
+	Parent = buffBar,
+}, {
+	create("UICorner", { CornerRadius = UDim.new(0, 8) }),
+})
+
+local streakOuterStroke: UIStroke = create("UIStroke", {
+	Name = "OuterStroke",
+	Color = GOLD_BORDER,
+	Thickness = 1.5,
+	Transparency = 0.14,
+	ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	Parent = streakPill,
+})
+
+local streakScale: UIScale = create("UIScale", {
+	Name = "PopScale",
+	Scale = 1,
+	Parent = streakPill,
+})
+
+create("Frame", {
+	Name = "InnerBorder",
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.new(1, -5, 1, -5),
+	ZIndex = 7,
+	Parent = streakPill,
+}, {
+	create("UICorner", { CornerRadius = UDim.new(0, 6) }),
+	create("UIStroke", {
+		Color = GOLD_BORDER,
+		Thickness = 1,
+		Transparency = 0.65,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}),
+})
+
+local streakContentPadding: UIPadding = create("UIPadding", {
+	PaddingLeft = UDim.new(0, 7),
+	PaddingRight = UDim.new(0, 8),
+})
+
+local streakContent: Frame = create("Frame", {
+	Name = "Content",
+	BackgroundTransparency = 1,
+	AutomaticSize = Enum.AutomaticSize.X,
+	Position = UDim2.fromOffset(0, 1),
+	Size = UDim2.fromOffset(0, currentBuffH - 6),
+	ZIndex = 8,
+	Parent = streakPill,
+}, {
+	streakContentPadding,
+	create("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, 4),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}),
+})
+
+local streakIcon = Icons.new(streakContent, "Streak", {
+	Name = "Icon",
+	Size = UDim2.fromOffset(15, 15),
+	LayoutOrder = 1,
+	ZIndex = 9,
+})
+
+local streakLabel: TextLabel = create("TextLabel", {
+	Name = "Value",
+	BackgroundTransparency = 1,
+	AutomaticSize = Enum.AutomaticSize.X,
+	Size = UDim2.fromOffset(0, currentBuffH - 6),
+	FontFace = DSF.BodyBold,
+	Text = "Série x1",
+	TextColor3 = D.GoldLight,
+	TextSize = 11,
+	LayoutOrder = 2,
+	ZIndex = 9,
+	Parent = streakContent,
+})
+
+local streakGaugeTrack: Frame = create("Frame", {
+	Name = "GaugeTrack",
+	BackgroundColor3 = Color3.fromRGB(22, 32, 62),
+	BackgroundTransparency = 0.25,
+	AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.new(0.5, 0, 1, -3),
+	Size = UDim2.new(1, -12, 0, 3),
+	ClipsDescendants = true,
+	ZIndex = 8,
+	Parent = streakPill,
+}, {
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+})
+
+local streakGaugeFill: Frame = create("Frame", {
+	Name = "GaugeFill",
+	BackgroundColor3 = Color3.new(1, 1, 1),
+	Size = UDim2.fromScale(0, 1),
+	ZIndex = 9,
+	Parent = streakGaugeTrack,
+}, {
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+	create("UIGradient", {
+		Color = ColorSequence.new(GOLD_BORDER, D.GoldLight),
+		Rotation = 0,
 	}),
 })
 
@@ -355,8 +478,18 @@ local function updateBuffRowPosition()
 		extraY = math.round(drawerH / scale) + 8
 	end
 	local rowY = currentBuffBaseY + extraY
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	local uiScale = canvas:FindFirstChildOfClass("UIScale")
+	local scale = if uiScale and uiScale.Scale > 0.01 then uiScale.Scale else 1
+	local virtualW = viewport.X / scale
+	local buffBarW = if isCompact
+		then math.clamp(math.floor(virtualW - Theme.EDGE_MARGIN - 68), 180, 284)
+		else 420
+
 	buffBar.Position = UDim2.fromOffset(Theme.EDGE_MARGIN, rowY)
-	buffBar.Size = UDim2.fromOffset(if isCompact then 284 else 420, currentBuffH)
+	buffBar.Size = UDim2.fromOffset(buffBarW, currentBuffH)
+	buffBar.ClipsDescendants = isCompact
 	buffTooltip.Position = UDim2.fromOffset(Theme.EDGE_MARGIN, rowY + currentBuffH + 5)
 end
 
@@ -379,6 +512,32 @@ local function refreshTooltip()
 	hoveredBuffId = nil
 	buffTooltip.Visible = false
 end
+
+streakPill.MouseEnter:Connect(function()
+	if streakPill.Visible then
+		hoveredBuffId = "Streak"
+		refreshTooltip()
+	end
+end)
+streakPill.MouseLeave:Connect(function()
+	if hoveredBuffId == "Streak" then
+		hoveredBuffId = nil
+		buffTooltip.Visible = false
+	end
+end)
+streakPill.Activated:Connect(function()
+	if not streakPill.Visible then
+		return
+	end
+	Audio.PlayUI("Hover")
+	if hoveredBuffId == "Streak" then
+		hoveredBuffId = nil
+		buffTooltip.Visible = false
+	else
+		hoveredBuffId = "Streak"
+		refreshTooltip()
+	end
+end)
 
 local function makeBuffBadge(
 	id: string,
@@ -702,7 +861,7 @@ end
 
 local function refreshBuffs()
 	for _, child in ipairs(buffBar:GetChildren()) do
-		if child:IsA("GuiObject") then
+		if child:IsA("GuiObject") and child ~= streakPill then
 			child:Destroy()
 		end
 	end
@@ -711,27 +870,66 @@ local function refreshBuffs()
 	cometEntry = nil
 	campfireEntry = nil
 
-	-- 1. Perfect Catch Streak
+	-- 1. Perfect Catch Streak (persistent golden ASTREIA indicator + 0..10 gauge)
 	local streakAttr = localPlayer:GetAttribute("PerfectCatchStreak")
+	local luckBonusAttr = localPlayer:GetAttribute("CatchStreakLuckBonus")
 	local streakBonusAttr = localPlayer:GetAttribute("StreakMutationBonus")
-	local streakVal = if type(streakAttr) == "number" then streakAttr else 0
-	if streakVal >= 2 then
-		local bonusPct = if type(streakBonusAttr) == "number" and streakBonusAttr > 0
+	local streakVal = if type(streakAttr) == "number" then math.max(0, math.floor(streakAttr)) else 0
+	if streakVal >= 1 then
+		local luckBonus = if type(luckBonusAttr) == "number"
+			then math.clamp(luckBonusAttr, 0, 0.20)
+			else math.min(streakVal * 0.02, 0.20)
+		local luckPct = math.floor(luckBonus * 100 + 0.5)
+		local mutPct = if type(streakBonusAttr) == "number" and streakBonusAttr > 0
 			then math.floor(streakBonusAttr * 100 + 0.5)
 			else 0
-		makeBuffBadge(
-			"Streak",
-			1,
-			"Streak",
-			string.format("x%d", streakVal),
-			D.GoldBright,
-			function()
-				local extra = if bonusPct > 0 then string.format(" • Mutations +%d%%", bonusPct) else ""
-				return "Série Parfaite", string.format("Série actuelle : x%d%s", streakVal, extra)
-			end
-		)
-	elseif lastStreak >= 2 and streakVal < 2 then
-		Toast.show("Série parfaite interrompue.", "Info", 1.8)
+
+		streakLabel.Text = string.format("Série x%d", streakVal)
+		streakOuterStroke.Color = if streakVal >= 10 then D.GoldLight else GOLD_BORDER
+		streakOuterStroke.Transparency = if streakVal >= 10 then 0 elseif streakVal >= 3 then 0.06 else 0.16
+		streakPill.Visible = true
+
+		local gaugeFrac = math.clamp(streakVal / 10, 0, 1)
+		if Settings.reducedMotion() then
+			streakGaugeFill.Size = UDim2.fromScale(gaugeFrac, 1)
+		else
+			UIUtil.tween(streakGaugeFill, Theme.Motion.Normal, {
+				Size = UDim2.fromScale(gaugeFrac, 1),
+			})
+		end
+
+		if streakVal > lastStreak and not Settings.reducedMotion() then
+			streakScale.Scale = 1.16
+			UIUtil.tween(
+				streakScale,
+				TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+				{ Scale = 1 }
+			)
+		end
+
+		table.insert(buffEntries, {
+			id = "Streak",
+			button = streakPill,
+			valueLabel = streakLabel,
+			getTooltip = function()
+				local base = string.format("Série de Perfect : x%d • +%d%% Chance (max +20%%)", streakVal, luckPct)
+				if mutPct > 0 then
+					return "Série de Perfect", string.format("%s • Mutations +%d%%", base, mutPct)
+				end
+				return "Série de Perfect", base
+			end,
+		})
+	else
+		streakPill.Visible = false
+		streakScale.Scale = 1
+		streakGaugeFill.Size = UDim2.fromScale(0, 1)
+		if hoveredBuffId == "Streak" then
+			hoveredBuffId = nil
+			buffTooltip.Visible = false
+		end
+		if lastStreak >= 2 then
+			Toast.show("Série parfaite interrompue.", "Info", 1.8)
+		end
 	end
 	lastStreak = streakVal
 
@@ -899,6 +1097,7 @@ end
 
 for _, attr in {
 	"PerfectCatchStreak",
+	"CatchStreakLuckBonus",
 	"StreakMutationBonus",
 	"FriendCountOnServer",
 	"FriendLuckMultiplier",
@@ -1087,8 +1286,18 @@ local function applyResponsiveLayout()
 	trackerButton.Size = UDim2.fromOffset(currentQuestW, currentQuestH)
 	updateQuestDrawerSize()
 	updateBuffRowPosition()
+
+	streakPill.Size = UDim2.fromOffset(0, currentBuffH)
+	streakContent.Size = UDim2.fromOffset(0, currentBuffH - 6)
+	streakContentPadding.PaddingLeft = UDim.new(0, if compact then 5 else 7)
+	streakContentPadding.PaddingRight = UDim.new(0, if compact then 6 else 8)
+	local streakIconSz = if compact then 13 else 15
+	streakIcon.Size = UDim2.fromOffset(streakIconSz, streakIconSz)
+	streakLabel.Size = UDim2.fromOffset(0, currentBuffH - 6)
+	streakLabel.TextSize = if compact then 10 else 11
+
 	for _, entry in ipairs(buffEntries) do
-		if entry.button.Parent then
+		if entry.id ~= "Streak" and entry.button.Parent then
 			entry.button.Size = UDim2.fromOffset(0, currentBuffH)
 			entry.valueLabel.Size = UDim2.fromOffset(0, currentBuffH)
 			entry.valueLabel.TextSize = if compact then 10 else 11

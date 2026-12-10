@@ -317,6 +317,16 @@ local function isDarkEyePart(part: BasePart, modelMaxExtent: number): boolean
 	return false
 end
 
+local function hasCustomSurface(part: BasePart): boolean
+	if part:FindFirstChildOfClass("SurfaceAppearance") ~= nil then
+		return true
+	end
+	if part:IsA("MeshPart") and (part :: MeshPart).TextureID ~= "" then
+		return true
+	end
+	return false
+end
+
 local function isImportedCompanionModel(model: Model): boolean
 	if model:GetAttribute("AstreiaImportedCompanion") == true then
 		return true
@@ -419,12 +429,36 @@ local function tryCloneImportedCompanion(starId: string): Model?
 			error("invalid imported bounding box")
 		end
 
-		if not model.PrimaryPart then
+		-- Normalize atypical FBX/Meshy import scales before mutation/ornament attachment
+		-- so halos, rings, and viewport framing stay proportional.
+		local maxDim = math.max(bbSize.X, bbSize.Y, bbSize.Z)
+		if maxDim < 1.2 or maxDim > 3.6 then
+			local currentScale = model:GetScale()
+			if isFinite(currentScale) and currentScale > 0 then
+				local targetScale = currentScale * (2.4 / maxDim)
+				if isFinite(targetScale) and targetScale > 0 then
+					pcall(model.ScaleTo, model, targetScale)
+					bbCf, bbSize = model:GetBoundingBox()
+					if not isValidCFrame(bbCf) or not isValidSize(bbSize) then
+						error("invalid scaled bounding box")
+					end
+					maxDim = math.max(bbSize.X, bbSize.Y, bbSize.Z)
+				end
+			end
+		end
+
+		-- Ensure a centered Core PrimaryPart (also corrects off-center FBX pivots before ApplyMutation).
+		local yawAttr = model:GetAttribute("YawDegrees")
+		local yawRad = if type(yawAttr) == "number" and isFinite(yawAttr) then math.rad(yawAttr) else 0
+		local needsCenteredCore = (not model.PrimaryPart)
+			or ((model:GetPivot().Position - bbCf.Position).Magnitude > maxDim * 0.2)
+			or yawRad ~= 0
+		if needsCenteredCore then
 			local core = Instance.new("Part")
 			core.Name = "Core"
 			core.Transparency = 1
 			core.Size = Vector3.new(0.2, 0.2, 0.2)
-			core.CFrame = CFrame.new(bbCf.Position)
+			core.CFrame = CFrame.new(bbCf.Position) * CFrame.Angles(0, -yawRad, 0)
 			sanitizePart(core)
 			core.Parent = model
 			model.PrimaryPart = core
@@ -802,6 +836,7 @@ local function processModelForViewport(
 					isImportedCompanion
 					and (desc.Material == Enum.Material.SmoothPlastic or desc.Material == Enum.Material.Plastic)
 					and desc.Transparency < 0.15
+					and not hasCustomSurface(desc)
 					and not isDarkEyePart(desc, modelMaxExtent)
 				then
 					desc.Material = Enum.Material.Glass
@@ -1172,11 +1207,29 @@ function StarViewport.create(
 			if not loaded or not loaded.BuildStar then
 				return
 			end
-			local ok, upgraded = pcall(loaded.BuildStar, star.Id, {
-				anchored = true,
-				mutationId = mutationId,
-			})
-			if not ok or not upgraded or typeof(upgraded) ~= "Instance" or not upgraded:IsA("Model") then
+			-- Re-check Priority 1 imported companion in case AstreiaAssets replicated after frame 1.
+			local upgraded: Model? = tryCloneImportedCompanion(star.Id)
+			local upgradedIsImported = upgraded ~= nil
+			if upgraded then
+				if mutationId then
+					if loaded.ApplyMutation then
+						pcall(loaded.ApplyMutation, upgraded, mutationId)
+					else
+						applyFallbackMutation(upgraded, mutationId)
+					end
+				end
+			else
+				local ok, built = pcall(loaded.BuildStar, star.Id, {
+					anchored = true,
+					mutationId = mutationId,
+				})
+				if not ok or not built or typeof(built) ~= "Instance" or not built:IsA("Model") then
+					return
+				end
+				upgraded = built
+				upgradedIsImported = isImportedCompanionModel(built)
+			end
+			if not upgraded then
 				return
 			end
 			if entry.destroyed or not viewport.Parent or not worldModel.Parent then
@@ -1184,7 +1237,7 @@ function StarViewport.create(
 				return
 			end
 
-			processModelForViewport(upgraded, star, rarityColor, silhouette, isImportedCompanionModel(upgraded))
+			processModelForViewport(upgraded, star, rarityColor, silhouette, upgradedIsImported)
 			local oldModel = entry.model
 			local newOffset, newRadius = frameModelInViewport(upgraded, worldModel, camera, entry.cameraFov, entry.scale)
 			entry.model = upgraded

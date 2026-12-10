@@ -44,6 +44,8 @@ local rng = Random.new()
 local cycleGeneration = 0
 local consecutiveCalmCycles = 0
 local activeCycleThread: thread? = nil
+local preRolledNextWeatherId: Types.WeatherId = defaultWeatherConfig.Id
+local forcedNextWeatherId: Types.WeatherId? = nil
 
 type QueuedWeatherEntry = {
 	WeatherId: Types.WeatherId,
@@ -55,6 +57,24 @@ local weatherQueue: { QueuedWeatherEntry } = {}
 -- ============================================================================
 -- Helpers
 -- ============================================================================
+
+local function resolveUpcomingWeatherId(): Types.WeatherId
+	local forcedId = forcedNextWeatherId
+	if forcedId ~= nil and Config.WeathersById[forcedId] ~= nil then
+		return forcedId
+	end
+
+	local queuedFirst = weatherQueue[1]
+	if queuedFirst ~= nil and Config.WeathersById[queuedFirst.WeatherId] ~= nil then
+		return queuedFirst.WeatherId
+	end
+
+	if Config.WeathersById[preRolledNextWeatherId] ~= nil then
+		return preRolledNextWeatherId
+	end
+
+	return defaultWeatherConfig.Id
+end
 
 local function syncQueueAttribute()
 	workspace:SetAttribute("WeatherQueueLength", #weatherQueue)
@@ -76,6 +96,8 @@ local function cloneWeatherState(state: Types.WeatherState): Types.WeatherState
 		LuckMultiplier = state.LuckMultiplier,
 		SpawnRateMultiplier = state.SpawnRateMultiplier,
 		MutationMultiplier = state.MutationMultiplier,
+		NextWeatherId = state.NextWeatherId,
+		NextWeatherStartTime = state.NextWeatherStartTime,
 	}
 end
 
@@ -84,13 +106,16 @@ local function buildWeatherState(
 	durationSeconds: number,
 	startedAt: number
 ): Types.WeatherState
+	local endsAt = startedAt + durationSeconds
 	return {
 		WeatherId = weatherCfg.Id,
 		StartedAt = startedAt,
-		EndsAt = startedAt + durationSeconds,
+		EndsAt = endsAt,
 		LuckMultiplier = weatherCfg.LuckMultiplier,
 		SpawnRateMultiplier = weatherCfg.SpawnRateMultiplier,
 		MutationMultiplier = weatherCfg.MutationMultiplier,
+		NextWeatherId = resolveUpcomingWeatherId(),
+		NextWeatherStartTime = endsAt,
 	}
 end
 
@@ -176,6 +201,22 @@ local currentState: Types.WeatherState = buildWeatherState(
 	workspace:GetServerTimeNow()
 )
 
+local function syncWorkspaceForecast()
+	local upcomingId = resolveUpcomingWeatherId()
+	currentState.NextWeatherId = upcomingId
+	currentState.NextWeatherStartTime = currentState.EndsAt
+	workspace:SetAttribute("NextWeather", upcomingId)
+	workspace:SetAttribute("NextWeatherStartTime", currentState.EndsAt)
+end
+
+local function getCurrentWeatherState(): Types.WeatherState
+	local upcomingId = resolveUpcomingWeatherId()
+	local snapshot = cloneWeatherState(currentState)
+	snapshot.NextWeatherId = upcomingId
+	snapshot.NextWeatherStartTime = currentState.EndsAt
+	return snapshot
+end
+
 -- ============================================================================
 -- Weather Cycle Management
 -- ============================================================================
@@ -201,6 +242,16 @@ local function scheduleNextTransition(expectedGeneration: number, targetEndsAt: 
 
 		activeCycleThread = nil
 
+		if forcedNextWeatherId ~= nil then
+			local forcedId = forcedNextWeatherId
+			forcedNextWeatherId = nil
+			local forcedCfg = Config.WeathersById[forcedId]
+			if forcedCfg then
+				applyWeather(forcedCfg, forcedCfg.DurationSeconds, nil)
+				return
+			end
+		end
+
 		while #weatherQueue > 0 do
 			local queued = table.remove(weatherQueue, 1)
 			enforceQueueLimit()
@@ -213,7 +264,8 @@ local function scheduleNextTransition(expectedGeneration: number, targetEndsAt: 
 			end
 		end
 
-		local nextWeather = pickNextWeather(currentState.WeatherId)
+		local nextWeather = Config.WeathersById[preRolledNextWeatherId]
+			or pickNextWeather(currentState.WeatherId)
 		applyWeather(nextWeather, nextWeather.DurationSeconds, nil)
 	end)
 end
@@ -222,12 +274,16 @@ applyWeather = function(weatherCfg: Types.WeatherConfig, durationSeconds: number
 	cycleGeneration += 1
 	local myGeneration = cycleGeneration
 	cancelActiveCycleThread()
+	forcedNextWeatherId = nil
 
 	if weatherCfg.Id == CALM_WEATHER_ID then
 		consecutiveCalmCycles += 1
 	else
 		consecutiveCalmCycles = 0
 	end
+
+	preRolledNextWeatherId = pickNextWeather(weatherCfg.Id).Id
+	enforceQueueLimit()
 
 	local safeDuration = if ServerUtils.IsFiniteNumber(durationSeconds) and durationSeconds > 0
 		then durationSeconds
@@ -238,8 +294,8 @@ applyWeather = function(weatherCfg: Types.WeatherConfig, durationSeconds: number
 	currentState = nextState
 
 	syncWorkspaceAttributes(nextState)
-	enforceQueueLimit()
-	WeatherChangedRemote:FireAllClients(cloneWeatherState(nextState))
+	syncWorkspaceForecast()
+	WeatherChangedRemote:FireAllClients(getCurrentWeatherState())
 
 	local hasSponsor = sponsorDisplayName ~= nil and sponsorDisplayName ~= ""
 	if isSpecialWeather(weatherCfg.Id) or hasSponsor then
@@ -268,10 +324,6 @@ end
 -- ============================================================================
 -- Service API
 -- ============================================================================
-
-local function getCurrentWeatherState(): Types.WeatherState
-	return cloneWeatherState(currentState)
-end
 
 local function forceWeather(weatherId: Types.WeatherId, durationSeconds: number?): boolean
 	if type(weatherId) ~= "string" then
@@ -321,6 +373,12 @@ local function queuePurchasedWeather(weatherId: Types.WeatherId, sponsorDisplayN
 	enforceQueueLimit()
 
 	local position = #weatherQueue
+	if position == 1 then
+		forcedNextWeatherId = nil
+		syncWorkspaceForecast()
+		WeatherChangedRemote:FireAllClients(getCurrentWeatherState())
+	end
+
 	local socialManager = Services.GetOptional("SocialManager") :: ServerTypes.SocialManagerApi?
 	if socialManager then
 		local queueMsg = if sponsorDisplayName ~= nil and sponsorDisplayName ~= ""
@@ -350,11 +408,48 @@ local function getQueueLength(): number
 	return #weatherQueue
 end
 
+local function forceWeatherTease(weatherId: Types.WeatherId, secondsUntilStart: number): Types.WeatherState
+	local weatherCfg: Types.WeatherConfig? = nil
+	if type(weatherId) == "string" then
+		weatherCfg = (Config.WeathersById :: { [string]: Types.WeatherConfig })[weatherId]
+	end
+	if not weatherCfg then
+		warn(
+			string.format(
+				"[ASTREIA.WeatherSystem] ForceWeatherTease: weatherId invalide '%s'.",
+				tostring(weatherId)
+			)
+		)
+		return getCurrentWeatherState()
+	end
+
+	local rawSeconds = if ServerUtils.IsFiniteNumber(secondsUntilStart) then secondsUntilStart else 15
+	local clampedSeconds = math.clamp(math.floor(rawSeconds), 5, 300)
+	local newEndsAt = workspace:GetServerTimeNow() + clampedSeconds
+
+	preRolledNextWeatherId = weatherCfg.Id
+	forcedNextWeatherId = weatherCfg.Id
+	currentState.EndsAt = newEndsAt
+
+	cycleGeneration += 1
+	local myGeneration = cycleGeneration
+
+	syncWorkspaceAttributes(currentState)
+	syncWorkspaceForecast()
+
+	local snapshot = getCurrentWeatherState()
+	WeatherChangedRemote:FireAllClients(snapshot)
+
+	scheduleNextTransition(myGeneration, newEndsAt)
+	return snapshot
+end
+
 local api: ServerTypes.WeatherSystemApi = {
 	GetCurrentWeatherState = getCurrentWeatherState,
 	ForceWeather = forceWeather,
 	QueuePurchasedWeather = queuePurchasedWeather,
 	GetQueueLength = getQueueLength,
+	ForceWeatherTease = forceWeatherTease,
 }
 
 local function ensureDefaultTwilightLighting()
@@ -381,9 +476,9 @@ local function ensureDefaultTwilightLighting()
 	if not Lighting:FindFirstChildOfClass("BloomEffect") then
 		local bloom = Instance.new("BloomEffect")
 		bloom.Name = "AstreiaBloom"
-		bloom.Intensity = 0.45
-		bloom.Size = 24
-		bloom.Threshold = 1.1
+		bloom.Intensity = 0.24
+		bloom.Size = 20
+		bloom.Threshold = 1.44
 		bloom.Parent = Lighting
 	end
 end

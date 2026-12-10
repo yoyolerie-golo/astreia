@@ -59,6 +59,51 @@ local FORGE_RADIUS = 13
 local RITUAL_OFFSET = Vector3.new(0, 0, -56)
 local RITUAL_RADIUS = 14
 
+-- South-east of the plaza, facing the Spawn <-> Wishing Well axis (0, Y, +36).
+local PODIUMS_OFFSET = Vector3.new(24, 0, 32)
+local PODIUMS_RADIUS = 10
+local PODIUMS_LOOK_OFFSET = Vector3.new(0, 0, 36)
+
+type PodiumSpec = {
+	rank: number,
+	name: string,
+	offset: Vector3,
+	height: number,
+	apothem: number,
+	trimColor: Color3,
+	rankTitle: string,
+}
+
+local TOP_PODIUM_SPECS: { PodiumSpec } = {
+	{
+		rank = 1,
+		name = "Podium_1",
+		offset = Vector3.new(24.00, 0, 32.00),
+		height = 3.2,
+		apothem = 2.38,
+		trimColor = Color3.fromRGB(230, 194, 122), -- #E6C27A Or
+		rankTitle = "1er — TOP CAPTURES",
+	},
+	{
+		rank = 2,
+		name = "Podium_2",
+		offset = Vector3.new(22.03, 0, 26.85),
+		height = 2.3,
+		apothem = 2.12,
+		trimColor = Color3.fromRGB(214, 226, 245), -- #D6E2F5 Argent
+		rankTitle = "2ème",
+	},
+	{
+		rank = 3,
+		name = "Podium_3",
+		offset = Vector3.new(23.80, 0, 37.51),
+		height = 1.6,
+		apothem = 2.08,
+		trimColor = Color3.fromRGB(228, 162, 108), -- #E4A26C Bronze
+		rankTitle = "3ème",
+	},
+}
+
 local C = {
 	RockDark = Color3.fromRGB(46, 40, 72),
 	RockMid = Color3.fromRGB(70, 60, 104),
@@ -71,6 +116,12 @@ local C = {
 	ForgeObsidian = Color3.fromRGB(13, 21, 43),
 	ForgeObsidianMid = Color3.fromRGB(24, 34, 66),
 	ForgeGold = Color3.fromRGB(214, 182, 126),
+	PodiumStoneBase = Color3.fromRGB(25, 34, 59), -- #19223B
+	PodiumStoneDeep = Color3.fromRGB(18, 26, 48), -- #121A30
+	PodiumStoneCap = Color3.fromRGB(29, 39, 69), -- #1D2745
+	PodiumStoneInset = Color3.fromRGB(22, 30, 54), -- #161E36
+	PodiumPlaqueGold = Color3.fromRGB(217, 179, 104), -- #D9B368
+	PodiumRune = Color3.fromRGB(104, 230, 245), -- #68E6F5
 	AuroraTeal = Color3.fromRGB(118, 202, 196),
 	NebulaViolet = Color3.fromRGB(164, 134, 214),
 	Holo = Color3.fromRGB(130, 182, 224),
@@ -1194,6 +1245,284 @@ local function buildRitualAltar(parent: Instance, base: CFrame, AssetModels: any
 end
 
 -- ============================================================================
+-- POI 3: Top 3 Twilight Podiums (V6.5 Phase 3 — AstreiaTopPodiums)
+-- ============================================================================
+
+local function buildPodiumFaceRune(parent: Instance, faceCf: CFrame, bodyHeight: number)
+	local spineH = math.max(0.36, bodyHeight * 0.66)
+	local barOffset = spineH * 0.46
+	local barWidth = 0.44
+
+	-- Central vertical luminous stem
+	neon(parent, "RuneSpine", Vector3.new(0.055, spineH, 0.04), faceCf, C.PodiumRune, 0.25)
+	-- Upper & lower horizontal rune serifs
+	neon(parent, "RuneBarTop", Vector3.new(barWidth, 0.05, 0.04), faceCf * CFrame.new(0, barOffset, 0), C.PodiumRune, 0.25)
+	neon(parent, "RuneBarBottom", Vector3.new(barWidth, 0.05, 0.04), faceCf * CFrame.new(0, -barOffset, 0), C.PodiumRune, 0.25)
+	-- Central geometric diamond sigil
+	neon(parent, "RuneDiamond", Vector3.new(0.18, 0.18, 0.045), faceCf * CFrame.Angles(0, 0, math.rad(45)), C.PodiumRune, 0.25)
+
+	if bodyHeight >= 1.1 then
+		local sideH = spineH * 0.56
+		for side = -1, 1, 2 do
+			neon(parent, "RuneWing", Vector3.new(0.045, sideH, 0.04), faceCf * CFrame.new(side * 0.34, 0, 0), C.PodiumRune, 0.25)
+		end
+	end
+end
+
+local function buildPodiumPlaque(parent: Instance, baseCf: CFrame, spec: PodiumSpec)
+	local isFirst = spec.rank == 1
+	local plaqueW = if isFirst then 3.55 else 3.12
+	local plaqueH = if isFirst then 1.08 else 0.96
+	local plaqueY = 0.64
+	local plaqueZ = -(spec.apothem + 0.24)
+	local plaqueCf = baseCf * CFrame.new(0, plaqueY, plaqueZ) * CFrame.Angles(math.rad(14), 0, 0)
+
+	-- Subtle dark twilight support brackets behind the plaque
+	for side = -1, 1, 2 do
+		part(
+			parent,
+			"PlaqueBracket",
+			Vector3.new(0.22, 0.56, 0.48),
+			baseCf * CFrame.new(side * (plaqueW * 0.32), 0.34, -(spec.apothem + 0.04)),
+			C.PodiumStoneDeep,
+			Enum.Material.Slate,
+			{ CastShadow = false }
+		)
+	end
+
+	-- Golden frontal plaque plate
+	local plaque = part(
+		parent,
+		"Plaque",
+		Vector3.new(plaqueW, plaqueH, 0.14),
+		plaqueCf,
+		C.PodiumPlaqueGold,
+		Enum.Material.Metal,
+		{ CastShadow = false }
+	)
+
+	-- Fine outer top & bottom bevel accents
+	part(
+		parent,
+		"PlaqueRimTop",
+		Vector3.new(plaqueW + 0.12, 0.07, 0.18),
+		plaqueCf * CFrame.new(0, plaqueH * 0.5 + 0.02, 0),
+		spec.trimColor,
+		Enum.Material.Metal,
+		{ CastShadow = false }
+	)
+	part(
+		parent,
+		"PlaqueRimBottom",
+		Vector3.new(plaqueW + 0.12, 0.07, 0.18),
+		plaqueCf * CFrame.new(0, -(plaqueH * 0.5 + 0.02), 0),
+		spec.trimColor,
+		Enum.Material.Metal,
+		{ CastShadow = false }
+	)
+
+	local gui = make("SurfaceGui", {
+		Name = "PlaqueGui",
+		Adornee = plaque,
+		Face = Enum.NormalId.Front,
+		SizingMode = Enum.SurfaceGuiSizingMode.FixedSize,
+		CanvasSize = Vector2.new(360, 110),
+		LightInfluence = 0.2,
+		Brightness = 1.0,
+		MaxDistance = 130,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		Parent = plaque,
+	})
+
+	local backdrop = make("Frame", {
+		Name = "Backdrop",
+		Position = UDim2.fromOffset(6, 6),
+		Size = UDim2.new(1, -12, 1, -12),
+		BackgroundColor3 = C.PodiumStoneInset,
+		BackgroundTransparency = 0.06,
+		BorderSizePixel = 0,
+		ZIndex = 1,
+		Parent = gui,
+	})
+	make("UICorner", { CornerRadius = UDim.new(0, 8), Parent = backdrop })
+	make("UIStroke", {
+		Color = spec.trimColor,
+		Thickness = 2.4,
+		Transparency = 0.12,
+		Parent = backdrop,
+	})
+
+	make("TextLabel", {
+		Name = "RankLabel",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(16, 10),
+		Size = UDim2.new(1, -32, 0, 22),
+		FontFace = Font.fromEnum(Enum.Font.GothamBold),
+		Text = spec.rankTitle,
+		TextColor3 = spec.trimColor,
+		TextSize = 17,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextStrokeColor3 = Color3.fromRGB(10, 14, 28),
+		TextStrokeTransparency = 0.35,
+		ZIndex = 2,
+		Parent = gui,
+	})
+
+	make("TextLabel", {
+		Name = "NameLabel",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(16, 34),
+		Size = UDim2.new(1, -32, 0, 38),
+		FontFace = Font.fromEnum(Enum.Font.GothamBold),
+		Text = "En attente...",
+		TextColor3 = Color3.fromRGB(246, 242, 255),
+		TextSize = 27,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextStrokeColor3 = Color3.fromRGB(10, 14, 28),
+		TextStrokeTransparency = 0.25,
+		ZIndex = 2,
+		Parent = gui,
+	})
+
+	make("TextLabel", {
+		Name = "StatLabel",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(16, 74),
+		Size = UDim2.new(1, -32, 0, 22),
+		FontFace = Font.fromEnum(Enum.Font.GothamMedium),
+		Text = "0 capture",
+		TextColor3 = Color3.fromRGB(168, 230, 245),
+		TextSize = 17,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextStrokeColor3 = Color3.fromRGB(10, 14, 28),
+		TextStrokeTransparency = 0.4,
+		ZIndex = 2,
+		Parent = gui,
+	})
+end
+
+local function buildSinglePodium(parent: Instance, center: Vector3, lookTarget: Vector3, spec: PodiumSpec): Model
+	local podium = model(spec.name, parent)
+	podium:SetAttribute("Rank", spec.rank)
+	podium:SetAttribute("AstreiaRole", "TopPodiumSlot")
+
+	local pos = center + spec.offset
+	local targetFlat = Vector3.new(lookTarget.X, pos.Y, lookTarget.Z)
+	local baseCf = CFrame.lookAt(pos, targetFlat)
+
+	local h = spec.height
+	local baseA = spec.apothem
+	local tierA = baseA - 0.24
+	local bodyA = baseA - 0.50
+	local neckA = baseA - 0.34
+	local capA = baseA - 0.16
+
+	-- Stepped octagonal twilight stone base
+	local footH = 0.28
+	local tierH = 0.24
+	local baseTop = footH + tierH
+	local neckH = 0.16
+	local capH = 0.26
+	local bodyTop = h - neckH - capH
+	local bodyH = math.max(0.4, bodyTop - baseTop)
+	local bodyCenterY = baseTop + bodyH * 0.5
+
+	octagonSlab(podium, "PlinthBase", baseA, footH, baseCf * CFrame.new(0, footH * 0.5, 0), C.PodiumStoneBase, Enum.Material.Slate, { CanCollide = true })
+	octagonSlab(podium, "PlinthTier", tierA, tierH, baseCf * CFrame.new(0, footH + tierH * 0.5, 0), C.PodiumStoneInset, Enum.Material.SmoothPlastic, { CanCollide = true })
+
+	-- Double metallic trim framing the base
+	octagonSlab(podium, "TrimBottomA", tierA + 0.06, 0.055, baseCf * CFrame.new(0, footH + 0.03, 0), spec.trimColor, Enum.Material.Metal, { CastShadow = false })
+	octagonSlab(podium, "TrimBottomB", tierA + 0.04, 0.055, baseCf * CFrame.new(0, baseTop - 0.03, 0), spec.trimColor, Enum.Material.Metal, { CastShadow = false })
+
+	-- Dark stone octagonal shaft
+	octagonSlab(podium, "Body", bodyA, bodyH, baseCf * CFrame.new(0, bodyCenterY, 0), C.PodiumStoneDeep, Enum.Material.Slate, { CanCollide = true })
+
+	-- Stylized bioluminescent turquoise runes on front and lateral faces
+	for _, deg in { 0, -45, 45, -90, 90 } do
+		local faceCf = baseCf * CFrame.Angles(0, math.rad(deg), 0) * CFrame.new(0, bodyCenterY, -(bodyA + 0.02))
+		buildPodiumFaceRune(podium, faceCf, bodyH)
+	end
+
+	-- Molded capital & double metallic top trim
+	octagonSlab(podium, "CapitalNeck", neckA, neckH, baseCf * CFrame.new(0, bodyTop + neckH * 0.5, 0), C.PodiumStoneBase, Enum.Material.SmoothPlastic, { CastShadow = false })
+	octagonSlab(podium, "CapitalTop", capA, capH, baseCf * CFrame.new(0, h - capH * 0.5, 0), C.PodiumStoneCap, Enum.Material.SmoothPlastic, { CanCollide = true })
+	octagonSlab(podium, "TrimTopA", capA + 0.05, 0.055, baseCf * CFrame.new(0, h - capH + 0.02, 0), spec.trimColor, Enum.Material.Metal, { CastShadow = false })
+	octagonSlab(podium, "TrimTopB", capA + 0.07, 0.055, baseCf * CFrame.new(0, h - 0.04, 0), spec.trimColor, Enum.Material.Metal, { CastShadow = false })
+
+	-- Subtle inlaid turquoise rune ring on the top deck
+	runeRing(podium, baseCf * CFrame.new(0, h + 0.012, 0), capA - 0.44, 8, C.PodiumRune, 0.30)
+
+	-- Inclined front golden plaque with PlaqueGui
+	buildPodiumPlaque(podium, baseCf, spec)
+
+	-- Exact StandAnchor on top center, facing the viewer along the Spawn <-> Well axis
+	local topPos = pos + Vector3.new(0, h, 0)
+	local standAnchor = make("Part", {
+		Name = "StandAnchor",
+		Size = Vector3.new(0.4, 0.1, 0.4),
+		CFrame = CFrame.lookAt(topPos, Vector3.new(lookTarget.X, topPos.Y, lookTarget.Z)),
+		Transparency = 1,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Parent = podium,
+	})
+	podium.PrimaryPart = standAnchor
+
+	-- Soft warm gold-turquoise accent light above the #1 pedestal
+	if spec.rank == 1 then
+		local lightAnchor = make("Part", {
+			Name = "PodiumLightAnchor",
+			Size = Vector3.one * 0.2,
+			CFrame = baseCf * CFrame.new(0, h + 5.6, -0.6),
+			Transparency = 1,
+			CanCollide = false,
+			CanQuery = false,
+			CanTouch = false,
+			CastShadow = false,
+			Parent = podium,
+		})
+		make("PointLight", {
+			Name = "PodiumGlow",
+			Color = Color3.fromRGB(198, 218, 184),
+			Brightness = 1.1,
+			Range = 14,
+			Shadows = false,
+			Parent = lightAnchor,
+		})
+	end
+
+	return podium
+end
+
+local function buildTopPodiums(hub: Instance, center: Vector3): Model
+	local podiums = model("TopPodiums", hub)
+	setPersistent(podiums)
+	podiums:SetAttribute("AstreiaRole", "TopPodiums")
+	CollectionService:AddTag(podiums, "AstreiaTopPodiums")
+
+	local lookTarget = center + PODIUMS_LOOK_OFFSET
+	local firstPodium: Model? = nil
+
+	for _, spec in ipairs(TOP_PODIUM_SPECS) do
+		local p = buildSinglePodium(podiums, center, lookTarget, spec)
+		if spec.rank == 1 then
+			firstPodium = p
+		end
+	end
+
+	if firstPodium and firstPodium.PrimaryPart then
+		podiums.PrimaryPart = firstPodium.PrimaryPart
+	end
+
+	return podiums
+end
+
+-- ============================================================================
 -- Public API
 -- ============================================================================
 
@@ -1209,6 +1538,7 @@ function SocialHubBuilder.Reserved(island: any): { { position: Vector3, radius: 
 	table.insert(list, { position = island.Center + SHOP_OFFSET, radius = SHOP_RADIUS + 2 })
 	table.insert(list, { position = island.Center + FORGE_OFFSET, radius = FORGE_RADIUS })
 	table.insert(list, { position = island.Center + RITUAL_OFFSET, radius = RITUAL_RADIUS })
+	table.insert(list, { position = island.Center + PODIUMS_OFFSET, radius = PODIUMS_RADIUS })
 	return list
 end
 
@@ -1252,6 +1582,8 @@ function SocialHubBuilder.Build(island: any?, parent: Instance?): Model?
 
 	local ritualPos = c + RITUAL_OFFSET
 	buildRitualAltar(hub, CFrame.lookAt(ritualPos, flatCenter), assetModels)
+
+	buildTopPodiums(hub, c)
 
 	return hub
 end

@@ -33,6 +33,7 @@ local DataStoreManager: ServerTypes.DataStoreManagerApi = Services.WaitFor("Data
 Services.WaitFor("StarSpawner")
 
 local GetLeaderboardsRemote = Remotes.GetFunction("GetLeaderboards")
+local PodiumUpdatedEvent = Remotes.GetEvent("PodiumUpdated")
 
 -- ============================================================================
 -- Constants & Types
@@ -44,6 +45,18 @@ type LeaderboardEntry = {
 	UserId: number,
 	DisplayName: string,
 	Score: number,
+}
+
+type CachedPlayerMeta = {
+	Username: string,
+	DisplayName: string,
+	TitleId: Types.TitleId?,
+	CompanionStarId: Types.StarId?,
+	RarestStarId: Types.StarId?,
+	TotalCaught: number,
+	TotalStardustEarned: number,
+	DiscoveredCount: number,
+	BestRarityOrder: number,
 }
 
 type RowRefs = {
@@ -67,6 +80,7 @@ local RAYCAST_START_OFFSET_Y = 80
 local RAYCAST_LENGTH = 160
 
 local TOP_ENTRY_COUNT = 10
+local PODIUM_ENTRY_COUNT = 3
 local TAB_SWITCH_COOLDOWN_SECONDS = 1.0
 local TAB_COOLDOWN_KEY = "LeaderboardTabSwitch"
 local GET_LEADERBOARDS_COOLDOWN_SECONDS = 2.0
@@ -76,6 +90,14 @@ local REFRESH_INTERVAL_SECONDS = if RunService:IsStudio() then 15 else 45
 local STORE_NAME_STARDUST = "ASTREIA_TopStardust_v1"
 local STORE_NAME_RARITY = "ASTREIA_TopRarities_v1"
 local STORE_NAME_INDEX = "ASTREIA_TopIndex_v1"
+local STORE_NAME_CAPTURES = "ASTREIA_TopCaptures_v1"
+
+local MUTATION_PRIORITY: { [Types.MutationId]: number } = {
+	Lunar = 1,
+	Astral = 2,
+	Prismatic = 3,
+	Celestial = 4,
+}
 
 local RARITY_ORDER_MULTIPLIER = 10000
 local MAX_RARE_PLUS_SUBSCORE = 9999
@@ -115,8 +137,10 @@ local RANK_COLOR_DEFAULT = Color3.fromRGB(190, 184, 226)
 local stardustStore: OrderedDataStore? = nil
 local rarityStore: OrderedDataStore? = nil
 local indexStore: OrderedDataStore? = nil
+local capturesStore: OrderedDataStore? = nil
 local fallbackMode = false
 local hasWarnedFallback = false
+local isRefreshing = false
 
 local activeTab: LeaderboardTab = "Stardust"
 local lastUpdatedAt = workspace:GetServerTimeNow()
@@ -126,12 +150,19 @@ local cachedEntries: { [LeaderboardTab]: { LeaderboardEntry } } = {
 	Rarity = {},
 	Index = {},
 }
+local cachedCapturesEntries: { LeaderboardEntry } = {}
 local lastUploadedScores: { [LeaderboardTab]: { [number]: number } } = {
 	Stardust = {},
 	Rarity = {},
 	Index = {},
 }
+local lastUploadedCaptures: { [number]: number } = {}
+local currentPodiumEntries: { Types.PodiumEntryData } = {}
+local currentPodiumCategory: string = "ServerCaptures"
+local lastPodiumSignature: string = ""
 local usernameCache: { [number]: string } = {}
+local exactUsernameCache: { [number]: string } = {}
+local playerMetaCache: { [number]: CachedPlayerMeta } = {}
 local cooldowns = ServerUtils.CreateCooldownTracker()
 
 -- UI references populated when the 3D board is built
@@ -293,6 +324,7 @@ local function resolvePlayerName(userId: number): string
 	if onlinePlayer then
 		local display = if onlinePlayer.DisplayName ~= "" then onlinePlayer.DisplayName else onlinePlayer.Name
 		usernameCache[userId] = display
+		exactUsernameCache[userId] = onlinePlayer.Name
 		return display
 	end
 
@@ -304,6 +336,7 @@ local function resolvePlayerName(userId: number): string
 	if userId <= 0 then
 		local localName = "Veilleur #" .. tostring(math.abs(userId))
 		usernameCache[userId] = localName
+		exactUsernameCache[userId] = localName
 		return localName
 	end
 
@@ -312,10 +345,106 @@ local function resolvePlayerName(userId: number): string
 	end)
 	if ok and type(fetched) == "string" and fetched ~= "" then
 		usernameCache[userId] = fetched
+		exactUsernameCache[userId] = fetched
 		return fetched
 	end
 
 	return "Veilleur #" .. tostring(userId)
+end
+
+local function resolveExactUsername(userId: number): string
+	local onlinePlayer = Players:GetPlayerByUserId(userId)
+	if onlinePlayer then
+		exactUsernameCache[userId] = onlinePlayer.Name
+		return onlinePlayer.Name
+	end
+
+	local cached = exactUsernameCache[userId]
+	if cached then
+		return cached
+	end
+
+	local resolved = resolvePlayerName(userId)
+	return exactUsernameCache[userId] or resolved
+end
+
+local function findRarestStarId(profile: Types.PlayerProfile): Types.StarId?
+	local bestStarId: Types.StarId? = nil
+	local bestRarityOrder = -1
+	local bestMutationRank = -1
+	local bestStardustValue = -1
+
+	local foundInInventory = false
+	for _, entry in ipairs(profile.StarInventory) do
+		local starCfg = (Config.StarsById :: { [string]: Types.StarConfig })[entry.StarId]
+		local rarityCfg = if starCfg then Config.RaritiesById[starCfg.Rarity] else nil
+		if starCfg and rarityCfg then
+			foundInInventory = true
+			local rarityOrder = rarityCfg.Order
+			local mutationRank = if entry.MutationId ~= nil then (MUTATION_PRIORITY[entry.MutationId] or 0) else 0
+			local stardustValue = if ServerUtils.IsFiniteNumber(entry.StardustValue)
+				then entry.StardustValue
+				else starCfg.BaseStardust
+
+			local isBetter = rarityOrder > bestRarityOrder
+				or (rarityOrder == bestRarityOrder and mutationRank > bestMutationRank)
+				or (
+					rarityOrder == bestRarityOrder
+					and mutationRank == bestMutationRank
+					and stardustValue > bestStardustValue
+				)
+
+			if isBetter then
+				bestRarityOrder = rarityOrder
+				bestMutationRank = mutationRank
+				bestStardustValue = stardustValue
+				bestStarId = starCfg.Id
+			end
+		end
+	end
+
+	if not foundInInventory then
+		for starId, amount in pairs(profile.UnlockedAuras) do
+			if type(amount) == "number" and amount > 0 then
+				local starCfg = (Config.StarsById :: { [string]: Types.StarConfig })[starId]
+				local rarityCfg = if starCfg then Config.RaritiesById[starCfg.Rarity] else nil
+				if starCfg and rarityCfg then
+					local rarityOrder = rarityCfg.Order
+					local baseValue = starCfg.BaseStardust
+					if
+						rarityOrder > bestRarityOrder
+						or (rarityOrder == bestRarityOrder and baseValue > bestStardustValue)
+					then
+						bestRarityOrder = rarityOrder
+						bestStardustValue = baseValue
+						bestStarId = starCfg.Id
+					end
+				end
+			end
+		end
+	end
+
+	return bestStarId
+end
+
+local function updatePlayerMetaCache(player: Player, profile: Types.PlayerProfile): CachedPlayerMeta
+	local displayName = if player.DisplayName ~= "" then player.DisplayName else player.Name
+	usernameCache[player.UserId] = displayName
+	exactUsernameCache[player.UserId] = player.Name
+
+	local meta: CachedPlayerMeta = {
+		Username = player.Name,
+		DisplayName = displayName,
+		TitleId = profile.EquippedTitle,
+		CompanionStarId = profile.EquippedCompanion,
+		RarestStarId = findRarestStarId(profile),
+		TotalCaught = math.max(0, math.floor(profile.Stats.TotalStarsCaught or 0)),
+		TotalStardustEarned = math.max(0, math.floor(profile.Stats.TotalStardustEarned or 0)),
+		DiscoveredCount = CodexRewards.CountDiscoveredStars(profile),
+		BestRarityOrder = math.max(0, math.floor(profile.Stats.BestRarityOrder or 0)),
+	}
+	playerMetaCache[player.UserId] = meta
+	return meta
 end
 
 local function findGroundY(boardsFolder: Folder, x: number, z: number, fallbackY: number): number
@@ -738,16 +867,21 @@ local function initializeOrderedDataStores()
 	local okIndex, resultIndex = pcall(function(): OrderedDataStore
 		return DataStoreService:GetOrderedDataStore(STORE_NAME_INDEX)
 	end)
+	local okCaptures, resultCaptures = pcall(function(): OrderedDataStore
+		return DataStoreService:GetOrderedDataStore(STORE_NAME_CAPTURES)
+	end)
 
-	if okStardust and okRarity and okIndex then
+	if okStardust and okRarity and okIndex and okCaptures then
 		stardustStore = resultStardust
 		rarityStore = resultRarity
 		indexStore = resultIndex
+		capturesStore = resultCaptures
 	else
 		local errMsg = if not okStardust
 			then tostring(resultStardust)
 			elseif not okRarity then tostring(resultRarity)
-			else tostring(resultIndex)
+			elseif not okIndex then tostring(resultIndex)
+			else tostring(resultCaptures)
 		enableFallbackMode(errMsg)
 	end
 end
@@ -758,13 +892,12 @@ local function buildLocalSessionEntries(tab: LeaderboardTab): { LeaderboardEntry
 	for _, player in ipairs(Players:GetPlayers()) do
 		local profile = DataStoreManager.GetProfile(player)
 		if profile then
+			local meta = updatePlayerMetaCache(player, profile)
 			local score = computeProfileScore(tab, profile)
-			local displayName = if player.DisplayName ~= "" then player.DisplayName else player.Name
-			usernameCache[player.UserId] = displayName
 
 			table.insert(entries, {
 				UserId = player.UserId,
-				DisplayName = displayName,
+				DisplayName = meta.DisplayName,
 				Score = score,
 			})
 		end
@@ -826,7 +959,43 @@ local function uploadPlayerScoreToStore(
 	return false
 end
 
-local function fetchTopFromStore(store: OrderedDataStore, tab: LeaderboardTab): { LeaderboardEntry }?
+local function uploadCapturesScoreToStore(
+	store: OrderedDataStore,
+	userId: number,
+	capturesCount: number
+): boolean
+	if userId <= 0 or capturesCount <= 0 then
+		return true
+	end
+
+	local intScore = math.floor(capturesCount)
+	if lastUploadedCaptures[userId] == intScore then
+		return true
+	end
+
+	local ok, err = pcall(function()
+		store:SetAsync(tostring(userId), intScore)
+	end)
+
+	if ok then
+		lastUploadedCaptures[userId] = intScore
+		return true
+	end
+
+	local errStr = tostring(err)
+	if RunService:IsStudio() or isStudioOfflineError(errStr) then
+		enableFallbackMode(errStr)
+	else
+		warn(string.format(
+			"[ASTREIA.LeaderboardBoard] Échec SetAsync (Captures) pour %d : %s",
+			userId,
+			errStr
+		))
+	end
+	return false
+end
+
+local function fetchTopFromStore(store: OrderedDataStore, label: string): { LeaderboardEntry }?
 	local ok, pagesOrErr = pcall(function(): DataStorePages
 		return store:GetSortedAsync(false, TOP_ENTRY_COUNT)
 	end)
@@ -836,7 +1005,7 @@ local function fetchTopFromStore(store: OrderedDataStore, tab: LeaderboardTab): 
 		if RunService:IsStudio() or isStudioOfflineError(errStr) then
 			enableFallbackMode(errStr)
 		else
-			warn(string.format("[ASTREIA.LeaderboardBoard] Échec GetSortedAsync (%s) : %s", tab, errStr))
+			warn(string.format("[ASTREIA.LeaderboardBoard] Échec GetSortedAsync (%s) : %s", label, errStr))
 		end
 		return nil
 	end
@@ -865,12 +1034,176 @@ local function fetchTopFromStore(store: OrderedDataStore, tab: LeaderboardTab): 
 	return entries
 end
 
-local function refreshLeaderboards()
+-- ============================================================================
+-- 3D Podiums Top 3 (V6.5 Phase 3 — Domain O3)
+-- ============================================================================
+
+local function computePodiumEntries(): ({ Types.PodiumEntryData }, string)
+	-- Keep in-session metadata up to date for all currently connected players
+	for _, player in ipairs(Players:GetPlayers()) do
+		local profile = DataStoreManager.GetProfile(player)
+		if profile then
+			updatePlayerMetaCache(player, profile)
+		end
+	end
+
+	-- 1. Try Global Top 3 from ASTREIA_TopCaptures_v1
+	if not fallbackMode and #cachedCapturesEntries >= 1 then
+		local globalPodium: { Types.PodiumEntryData } = {}
+		for _, entry in ipairs(cachedCapturesEntries) do
+			if #globalPodium >= PODIUM_ENTRY_COUNT then
+				break
+			end
+			if entry.Score > 0 and entry.UserId ~= 0 then
+				local userId = entry.UserId
+				local value = math.max(0, math.floor(entry.Score))
+				local username: string
+				local displayName: string
+				local titleId: Types.TitleId? = nil
+				local companionStarId: Types.StarId? = nil
+				local rarestStarId: Types.StarId? = nil
+
+				local onlinePlayer = Players:GetPlayerByUserId(userId)
+				local onlineProfile = if onlinePlayer then DataStoreManager.GetProfile(onlinePlayer) else nil
+				if onlinePlayer and onlineProfile then
+					local meta = updatePlayerMetaCache(onlinePlayer, onlineProfile)
+					value = math.max(value, meta.TotalCaught)
+					username = meta.Username
+					displayName = meta.DisplayName
+					titleId = meta.TitleId
+					companionStarId = meta.CompanionStarId
+					rarestStarId = meta.RarestStarId
+				else
+					local cachedMeta = playerMetaCache[userId]
+					if cachedMeta then
+						username = cachedMeta.Username
+						displayName = cachedMeta.DisplayName
+						titleId = cachedMeta.TitleId
+						companionStarId = cachedMeta.CompanionStarId
+						rarestStarId = cachedMeta.RarestStarId
+					else
+						username = resolveExactUsername(userId)
+						displayName = if entry.DisplayName ~= "" then entry.DisplayName else username
+					end
+				end
+
+				local rank = #globalPodium + 1
+				table.insert(globalPodium, {
+					rank = rank,
+					userId = userId,
+					username = username,
+					displayName = displayName,
+					value = value,
+					statLabel = string.format("%d captures", value),
+					titleId = titleId,
+					companionStarId = companionStarId,
+					rarestStarId = rarestStarId,
+				})
+			end
+		end
+
+		if #globalPodium >= 1 then
+			return globalPodium, "GlobalCaptures"
+		end
+	end
+
+	-- 2. Fallback: Top 3 connected players sorted by TotalStarsCaught desc, then Stardust desc
+	type LocalCandidate = {
+		UserId: number,
+		Meta: CachedPlayerMeta,
+		Stardust: number,
+	}
+
+	local candidates: { LocalCandidate } = {}
+	for _, player in ipairs(Players:GetPlayers()) do
+		local profile = DataStoreManager.GetProfile(player)
+		if profile then
+			local meta = updatePlayerMetaCache(player, profile)
+			table.insert(candidates, {
+				UserId = player.UserId,
+				Meta = meta,
+				Stardust = math.max(0, math.floor(profile.Stardust or 0)),
+			})
+		end
+	end
+
+	table.sort(candidates, function(a: LocalCandidate, b: LocalCandidate): boolean
+		if a.Meta.TotalCaught ~= b.Meta.TotalCaught then
+			return a.Meta.TotalCaught > b.Meta.TotalCaught
+		end
+		if a.Stardust ~= b.Stardust then
+			return a.Stardust > b.Stardust
+		end
+		return a.Meta.DisplayName < b.Meta.DisplayName
+	end)
+
+	local localPodium: { Types.PodiumEntryData } = {}
+	local count = math.min(PODIUM_ENTRY_COUNT, #candidates)
+	for rank = 1, count do
+		local candidate = candidates[rank]
+		local value = candidate.Meta.TotalCaught
+		table.insert(localPodium, {
+			rank = rank,
+			userId = candidate.UserId,
+			username = candidate.Meta.Username,
+			displayName = candidate.Meta.DisplayName,
+			value = value,
+			statLabel = string.format("%d captures", value),
+			titleId = candidate.Meta.TitleId,
+			companionStarId = candidate.Meta.CompanionStarId,
+			rarestStarId = candidate.Meta.RarestStarId,
+		})
+	end
+
+	return localPodium, "ServerCaptures"
+end
+
+local function computePodiumSignature(category: string, entries: { Types.PodiumEntryData }): string
+	local parts: { string } = { category, tostring(#entries) }
+	for _, entry in ipairs(entries) do
+		table.insert(
+			parts,
+			string.format(
+				"%d:%d:%d:%s:%s:%s:%s",
+				entry.rank,
+				entry.userId,
+				entry.value,
+				entry.displayName,
+				entry.titleId or "",
+				entry.companionStarId or "",
+				entry.rarestStarId or ""
+			)
+		)
+	end
+	return table.concat(parts, "|")
+end
+
+local function refreshPodiums(forceBroadcast: boolean)
+	local entries, category = computePodiumEntries()
+	currentPodiumEntries = entries
+	currentPodiumCategory = category
+
+	local signature = computePodiumSignature(category, entries)
+	if forceBroadcast or signature ~= lastPodiumSignature then
+		lastPodiumSignature = signature
+		local payload: Types.PodiumUpdatedPayload = {
+			updatedAt = os.time(),
+			category = currentPodiumCategory,
+			entries = entries,
+		}
+		PodiumUpdatedEvent:FireAllClients(payload)
+	end
+end
+
+local function refreshLeaderboards(forcePodiumBroadcast: boolean?)
+	isRefreshing = true
+
 	local sStore = stardustStore
 	local rStore = rarityStore
 	local iStore = indexStore
+	local cStore = capturesStore
 
-	if not fallbackMode and sStore ~= nil and rStore ~= nil and iStore ~= nil then
+	if not fallbackMode and sStore ~= nil and rStore ~= nil and iStore ~= nil and cStore ~= nil then
 		-- 1. Upload connected players' scores (if > 0 and changed)
 		for _, player in ipairs(Players:GetPlayers()) do
 			if fallbackMode then
@@ -879,9 +1212,12 @@ local function refreshLeaderboards()
 
 			local profile = DataStoreManager.GetProfile(player)
 			if profile then
+				updatePlayerMetaCache(player, profile)
+
 				local stardustScore = computeProfileScore("Stardust", profile)
 				local rarityScore = computeProfileScore("Rarity", profile)
 				local indexScore = computeProfileScore("Index", profile)
+				local capturesScore = math.max(0, math.floor(profile.Stats.TotalStarsCaught or 0))
 
 				if stardustScore > 0 then
 					uploadPlayerScoreToStore(sStore, "Stardust", player.UserId, stardustScore)
@@ -892,10 +1228,13 @@ local function refreshLeaderboards()
 				if not fallbackMode and indexScore > 0 then
 					uploadPlayerScoreToStore(iStore, "Index", player.UserId, indexScore)
 				end
+				if not fallbackMode and capturesScore > 0 then
+					uploadCapturesScoreToStore(cStore, player.UserId, capturesScore)
+				end
 			end
 		end
 
-		-- 2. Fetch Top 10 from all 3 OrderedDataStores
+		-- 2. Fetch Top 10 from all 4 OrderedDataStores
 		if not fallbackMode then
 			local fetchedStardust = fetchTopFromStore(sStore, "Stardust")
 			if fetchedStardust then
@@ -916,20 +1255,153 @@ local function refreshLeaderboards()
 				cachedEntries.Index = fetchedIndex
 			end
 		end
+
+		if not fallbackMode then
+			local fetchedCaptures = fetchTopFromStore(cStore, "Captures")
+			if fetchedCaptures then
+				cachedCapturesEntries = fetchedCaptures
+			end
+		end
 	end
 
 	if fallbackMode then
 		for _, tab in ipairs(TAB_ORDER) do
 			cachedEntries[tab] = buildLocalSessionEntries(tab)
 		end
+		table.clear(cachedCapturesEntries)
 	end
 
 	lastUpdatedAt = workspace:GetServerTimeNow()
 	renderBoard()
+	refreshPodiums(forcePodiumBroadcast == true)
+	isRefreshing = false
 end
 
 -- ============================================================================
--- RemoteFunction: GetLeaderboards (NetworkContract G4 — Cache-Only)
+-- Offline Summary Cache Lookup (for SocialManager GetPlayerInspect)
+-- ============================================================================
+
+local function getCachedPlayerSummary(userId: number): ServerTypes.OfflineLeaderboardSummary?
+	local found = false
+	local displayName: string? = nil
+	local username: string? = nil
+	local totalCaught = 0
+	local totalStardustEarned = 0
+	local discoveredCount = 0
+	local bestRarityOrder = 0
+	local titleId: Types.TitleId? = nil
+	local companionStarId: Types.StarId? = nil
+	local rarestStarId: Types.StarId? = nil
+
+	local meta = playerMetaCache[userId]
+	if meta then
+		found = true
+		displayName = meta.DisplayName
+		username = meta.Username
+		totalCaught = math.max(totalCaught, meta.TotalCaught)
+		totalStardustEarned = math.max(totalStardustEarned, meta.TotalStardustEarned)
+		discoveredCount = math.max(discoveredCount, meta.DiscoveredCount)
+		bestRarityOrder = math.max(bestRarityOrder, meta.BestRarityOrder)
+		titleId = meta.TitleId
+		companionStarId = meta.CompanionStarId
+		rarestStarId = meta.RarestStarId
+	end
+
+	for _, entry in ipairs(cachedEntries.Stardust) do
+		if entry.UserId == userId then
+			found = true
+			if not displayName and entry.DisplayName ~= "" then
+				displayName = entry.DisplayName
+			end
+			totalStardustEarned = math.max(totalStardustEarned, entry.Score)
+			break
+		end
+	end
+
+	for _, entry in ipairs(cachedEntries.Rarity) do
+		if entry.UserId == userId then
+			found = true
+			if not displayName and entry.DisplayName ~= "" then
+				displayName = entry.DisplayName
+			end
+			local order = math.floor(entry.Score / RARITY_ORDER_MULTIPLIER)
+			bestRarityOrder = math.max(bestRarityOrder, order)
+			break
+		end
+	end
+
+	for _, entry in ipairs(cachedEntries.Index) do
+		if entry.UserId == userId then
+			found = true
+			if not displayName and entry.DisplayName ~= "" then
+				displayName = entry.DisplayName
+			end
+			local stars = math.clamp(math.floor(entry.Score / 100), 0, #Config.Stars)
+			discoveredCount = math.max(discoveredCount, stars)
+			break
+		end
+	end
+
+	for _, entry in ipairs(cachedCapturesEntries) do
+		if entry.UserId == userId then
+			found = true
+			if not displayName and entry.DisplayName ~= "" then
+				displayName = entry.DisplayName
+			end
+			totalCaught = math.max(totalCaught, entry.Score)
+			break
+		end
+	end
+
+	for _, entry in ipairs(currentPodiumEntries) do
+		if entry.userId == userId then
+			found = true
+			if not displayName and entry.displayName ~= "" then
+				displayName = entry.displayName
+			end
+			if not username and entry.username ~= "" then
+				username = entry.username
+			end
+			totalCaught = math.max(totalCaught, entry.value)
+			if titleId == nil then
+				titleId = entry.titleId
+			end
+			if companionStarId == nil then
+				companionStarId = entry.companionStarId
+			end
+			if rarestStarId == nil then
+				rarestStarId = entry.rarestStarId
+			end
+			break
+		end
+	end
+
+	if not found then
+		return nil
+	end
+
+	if not username and exactUsernameCache[userId] then
+		username = exactUsernameCache[userId]
+	end
+	if not displayName and usernameCache[userId] then
+		displayName = usernameCache[userId]
+	end
+
+	return {
+		displayName = displayName,
+		username = username,
+		totalCaught = totalCaught,
+		totalStardustEarned = totalStardustEarned,
+		discoveredCount = discoveredCount,
+		bestRarityOrder = bestRarityOrder,
+		titleId = titleId,
+		companionStarId = companionStarId,
+		rarestStarId = rarestStarId,
+	}
+end
+
+-- ============================================================================
+-- RemoteFunction: GetLeaderboards (NetworkContract G4 & O3 — Cache-Only)
 -- ============================================================================
 
 local function buildSnapshotCategory(tab: LeaderboardTab): { Types.LeaderboardEntryData }
@@ -956,15 +1428,38 @@ GetLeaderboardsRemote.OnServerInvoke = function(player: Player): Types.ApiRespon
 		return ServerUtils.Err("ERR_COOLDOWN_ACTIVE", "Merci de patienter un instant avant de rafraîchir les classements.")
 	end
 
+	local podiumCopy: { Types.PodiumEntryData } = {}
+	for _, entry in ipairs(currentPodiumEntries) do
+		table.insert(podiumCopy, entry)
+	end
+
 	local snapshot: Types.LeaderboardsSnapshotData = {
 		updatedAt = lastUpdatedAt,
 		stardust = buildSnapshotCategory("Stardust"),
 		rarity = buildSnapshotCategory("Rarity"),
 		index = buildSnapshotCategory("Index"),
+		podium = podiumCopy,
 	}
 
 	return ServerUtils.Ok(snapshot)
 end
+
+-- ============================================================================
+-- Public Service API (ServerTypes.LeaderboardBoardApi)
+-- ============================================================================
+
+local leaderboardApi: ServerTypes.LeaderboardBoardApi = {
+	RefreshPodiums = function()
+		if not isRefreshing then
+			refreshLeaderboards(true)
+		else
+			refreshPodiums(true)
+		end
+	end,
+	GetCachedPlayerSummary = getCachedPlayerSummary,
+}
+
+Services.Register("LeaderboardBoard", leaderboardApi)
 
 -- ============================================================================
 -- Initialization & Background Refresh Loop
@@ -1007,6 +1502,16 @@ local function isUserInCachedLeaderboards(userId: number): boolean
 			end
 		end
 	end
+	for _, entry in ipairs(cachedCapturesEntries) do
+		if entry.UserId == userId then
+			return true
+		end
+	end
+	for _, entry in ipairs(currentPodiumEntries) do
+		if entry.userId == userId then
+			return true
+		end
+	end
 	return false
 end
 
@@ -1014,25 +1519,49 @@ local function clearPlayerLeaderboardCaches(userId: number)
 	lastUploadedScores.Stardust[userId] = nil
 	lastUploadedScores.Rarity[userId] = nil
 	lastUploadedScores.Index[userId] = nil
+	lastUploadedCaptures[userId] = nil
 	if not isUserInCachedLeaderboards(userId) then
 		usernameCache[userId] = nil
+		exactUsernameCache[userId] = nil
+		playerMetaCache[userId] = nil
 	end
+end
+
+local function onPlayerAdded(player: Player)
+	task.spawn(function()
+		local profile = DataStoreManager.WaitForProfile(player, 15)
+		if profile and player.Parent == Players then
+			updatePlayerMetaCache(player, profile)
+			refreshPodiums(false)
+		end
+	end)
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+for _, existingPlayer in ipairs(Players:GetPlayers()) do
+	onPlayerAdded(existingPlayer)
 end
 
 Players.PlayerRemoving:Connect(function(player: Player)
 	local userId = player.UserId
 	cooldowns:ClearPlayer(userId)
 
+	local profile = DataStoreManager.GetProfile(player)
+	if profile then
+		updatePlayerMetaCache(player, profile)
+	end
+
 	local sStore = stardustStore
 	local rStore = rarityStore
 	local iStore = indexStore
+	local cStore = capturesStore
 
-	if not fallbackMode and sStore ~= nil and rStore ~= nil and iStore ~= nil and userId > 0 then
-		local profile = DataStoreManager.GetProfile(player)
+	if not fallbackMode and sStore ~= nil and rStore ~= nil and iStore ~= nil and cStore ~= nil and userId > 0 then
 		if profile then
 			local stardustScore = computeProfileScore("Stardust", profile)
 			local rarityScore = computeProfileScore("Rarity", profile)
 			local indexScore = computeProfileScore("Index", profile)
+			local capturesScore = math.max(0, math.floor(profile.Stats.TotalStarsCaught or 0))
 
 			task.spawn(function()
 				if stardustScore > 0 then
@@ -1044,21 +1573,30 @@ Players.PlayerRemoving:Connect(function(player: Player)
 				if not fallbackMode and indexScore > 0 then
 					uploadPlayerScoreToStore(iStore, "Index", userId, indexScore)
 				end
+				if not fallbackMode and capturesScore > 0 then
+					uploadCapturesScoreToStore(cStore, userId, capturesScore)
+				end
 				if Players:GetPlayerByUserId(userId) == nil then
 					clearPlayerLeaderboardCaches(userId)
 				end
+			end)
+			task.defer(function()
+				refreshPodiums(false)
 			end)
 			return
 		end
 	end
 
 	clearPlayerLeaderboardCaches(userId)
+	task.defer(function()
+		refreshPodiums(false)
+	end)
 end)
 
 task.spawn(function()
-	refreshLeaderboards()
+	refreshLeaderboards(false)
 	while true do
 		task.wait(REFRESH_INTERVAL_SECONDS)
-		refreshLeaderboards()
+		refreshLeaderboards(false)
 	end
 end)

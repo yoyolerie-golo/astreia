@@ -50,8 +50,13 @@ local PROMPT_NAME = "AstreiaCatchPrompt"
 local FX_NAME = "AstreiaStarFX"
 -- Server allows CatchRange + 4 studs; cancel a bit before the hard limit.
 local WALK_AWAY_TOLERANCE = 2
-local FOV_ZOOM = 8
+local FOV_LOCK_DELTA = 5
+local FOV_PUNCH_DELTA = 8
 local RESULT_SECONDS = 3.4
+local GOLD_CHAMPAGNE = Color3.fromHex("#E6C27A")
+local GOLD_LIGHT = Color3.fromHex("#F5E6C4")
+local SPARKLE_TEX_PRIMARY = "rbxassetid://117030931093084"
+local SPARKLE_TEX_SECONDARY = "rbxassetid://102648375149008"
 
 ClientState.Start()
 
@@ -285,6 +290,171 @@ local function burstAt(position: Vector3, colorA: Color3, colorB: Color3, amount
 	Debris:AddItem(part, 2.5)
 end
 
+-- 3D shockwave + central star burst scaled by rarity (Bloom-calmed).
+local function spawnCaptureShockwave(
+	worldPos: Vector3,
+	rarityId: string,
+	auraColor: Color3,
+	secondaryColor: Color3,
+	isPerfect: boolean,
+	streakTierUp: boolean
+)
+	local rarity = Config.RaritiesById[rarityId :: any]
+	local order = if rarity then rarity.Order else 1
+	local ringColor = if rarity then rarity.Color else auraColor
+	local reduced = Settings.reducedMotion()
+
+	local container = create("Folder", {
+		Name = "AstreiaCaptureShockwave",
+		Parent = Workspace,
+	})
+	Debris:AddItem(container, 1.4)
+
+	-- Central star burst sphere + radiant particle burst
+	local burst: Part = create("Part", {
+		Name = "Burst",
+		Shape = Enum.PartType.Ball,
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Material = Enum.Material.Neon,
+		Color = auraColor:Lerp(Color3.new(1, 1, 1), 0.35),
+		Transparency = if reduced then 0.45 else 0.25,
+		Size = Vector3.new(0.6, 0.6, 0.6),
+		CFrame = CFrame.new(worldPos),
+		Parent = container,
+	})
+
+	local burstTarget = if reduced then 1.4 else (2.0 + order * 0.35)
+	TweenService:Create(burst, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(burstTarget, burstTarget, burstTarget),
+		Transparency = 1,
+	}):Play()
+
+	local bonusParticles = (if isPerfect then 6 else 0) + (if streakTierUp then 4 else 0)
+	local particleCount = 12 + order * 6 + bonusParticles
+	if reduced then
+		particleCount = math.max(6, math.floor(particleCount * 0.4))
+	end
+
+	local accentTail = if isPerfect or streakTierUp then GOLD_CHAMPAGNE else secondaryColor
+	local mainEmitter: ParticleEmitter = create("ParticleEmitter", {
+		Name = "StarBurstPrimary",
+		Texture = SPARKLE_TEX_PRIMARY,
+		Color = ColorSequence.new(auraColor, accentTail),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.42 + order * 0.05),
+			NumberSequenceKeypoint.new(0.45, 0.24 + order * 0.02),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.05),
+			NumberSequenceKeypoint.new(0.7, 0.35),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Lifetime = NumberRange.new(0.42, 0.88),
+		Speed = NumberRange.new(6 + order * 1.1, 13 + order * 2.0),
+		SpreadAngle = Vector2.new(180, 180),
+		RotSpeed = NumberRange.new(-140, 140),
+		Drag = 4.5,
+		Rate = 0,
+		Parent = burst,
+	})
+	mainEmitter:Emit(particleCount)
+
+	if not reduced and (isPerfect or streakTierUp or order >= 3) then
+		local glintEmitter: ParticleEmitter = create("ParticleEmitter", {
+			Name = "StarBurstGlint",
+			Texture = SPARKLE_TEX_SECONDARY,
+			Color = ColorSequence.new(GOLD_LIGHT, if streakTierUp then GOLD_CHAMPAGNE else secondaryColor),
+			LightEmission = 1,
+			LightInfluence = 0,
+			Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.35 + order * 0.04),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+			Transparency = NumberSequence.new(0.1, 1),
+			Lifetime = NumberRange.new(0.35, 0.72),
+			Speed = NumberRange.new(5 + order * 0.9, 11 + order * 1.6),
+			SpreadAngle = Vector2.new(180, 180),
+			Drag = 5,
+			Rate = 0,
+			Parent = burst,
+		})
+		glintEmitter:Emit(math.max(4, math.floor(particleCount * 0.38)))
+	end
+
+	if reduced then
+		return
+	end
+
+	-- Horizontal shockwave ring (Cylinder axis is local X -> rotate 90 deg Z to lie flat on XZ)
+	local ringDiameter = 4.5 + order * 1.4 + (if isPerfect then 0.6 else 0)
+	local ring: Part = create("Part", {
+		Name = "Ring",
+		Shape = Enum.PartType.Cylinder,
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Material = Enum.Material.Neon,
+		Color = ringColor,
+		Transparency = 0.35,
+		Size = Vector3.new(0.14, 0.8, 0.8),
+		CFrame = CFrame.new(worldPos) * CFrame.Angles(0, 0, math.rad(90)),
+		Parent = container,
+	})
+	TweenService:Create(ring, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.04, ringDiameter, ringDiameter),
+		Transparency = 1,
+	}):Play()
+
+	-- Rare+ (order >= 3): tilted golden/secondary orbital ring + calmed PointLight
+	if order >= 3 then
+		local light: PointLight = create("PointLight", {
+			Name = "CalmGlow",
+			Color = ringColor,
+			Brightness = math.min(1.0 + order * 0.2, 2.2),
+			Range = 10 + order * 2,
+			Parent = burst,
+		})
+		TweenService:Create(light, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Brightness = 0,
+		}):Play()
+
+		task.delay(0.06, function()
+			if not container.Parent then
+				return
+			end
+			local secondDiameter = ringDiameter * 0.92
+			local ring2: Part = create("Part", {
+				Name = "RingSecondary",
+				Shape = Enum.PartType.Cylinder,
+				Anchored = true,
+				CanCollide = false,
+				CanQuery = false,
+				CanTouch = false,
+				CastShadow = false,
+				Material = Enum.Material.Neon,
+				Color = if isPerfect or streakTierUp then GOLD_CHAMPAGNE else secondaryColor,
+				Transparency = 0.4,
+				Size = Vector3.new(0.1, 0.75, 0.75),
+				CFrame = CFrame.new(worldPos) * CFrame.Angles(math.rad(28), math.rad(18), math.rad(108)),
+				Parent = container,
+			})
+			TweenService:Create(ring2, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Size = Vector3.new(0.03, secondDiameter, secondDiameter),
+				Transparency = 1,
+			}):Play()
+		end)
+	end
+end
+
 -- Other players' catches and expirations also get a little puff.
 StarDespawned.OnClientEvent:Connect(function(payload: Types.StarDespawnedPayload)
 	if type(payload) ~= "table" then
@@ -365,22 +535,114 @@ local function setControlsEnabled(enabled: boolean)
 end
 
 local savedFov: number? = nil
-local function zoomCamera(active: boolean)
+local activeCameraTween: Tween? = nil
+local cameraZoomToken = 0
+
+local function cancelCameraTween()
+	if activeCameraTween then
+		activeCameraTween:Cancel()
+		activeCameraTween = nil
+	end
+end
+
+local function beginCameraLockIn()
+	cameraZoomToken += 1
+	cancelCameraTween()
 	local camera = Workspace.CurrentCamera
-	if not camera then
+	if not camera or camera.CameraType == Enum.CameraType.Scriptable or Settings.reducedMotion() then
 		return
 	end
-	if active and Settings.reducedMotion() then
-		return
-	end
-	if active then
+	if savedFov == nil then
 		savedFov = camera.FieldOfView
-		TweenService:Create(camera, TweenInfo.new(0.6, Enum.EasingStyle.Sine), {
-			FieldOfView = (savedFov :: number) - FOV_ZOOM,
-		}):Play()
-	elseif savedFov then
-		TweenService:Create(camera, TweenInfo.new(0.8, Enum.EasingStyle.Sine), { FieldOfView = savedFov }):Play()
+	end
+	local baseFov = savedFov :: number
+	local targetFov = math.clamp(baseFov - FOV_LOCK_DELTA, 50, 75)
+	local tween = TweenService:Create(
+		camera,
+		TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ FieldOfView = targetFov }
+	)
+	activeCameraTween = tween
+	tween:Play()
+end
+
+local function restoreCameraFov(duration: number?)
+	cameraZoomToken += 1
+	local token = cameraZoomToken
+	cancelCameraTween()
+	local baseFov = savedFov
+	local camera = Workspace.CurrentCamera
+	if baseFov == nil or not camera or camera.CameraType == Enum.CameraType.Scriptable then
 		savedFov = nil
+		return
+	end
+	local tween = TweenService:Create(
+		camera,
+		TweenInfo.new(duration or 0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
+		{ FieldOfView = baseFov }
+	)
+	activeCameraTween = tween
+	tween.Completed:Once(function()
+		if cameraZoomToken == token then
+			savedFov = nil
+			activeCameraTween = nil
+		end
+	end)
+	tween:Play()
+end
+
+local function pulseCaptureCamera(usePunch: boolean)
+	cameraZoomToken += 1
+	local token = cameraZoomToken
+	cancelCameraTween()
+	local baseFov = savedFov
+	local camera = Workspace.CurrentCamera
+	if baseFov == nil or not camera or camera.CameraType == Enum.CameraType.Scriptable then
+		savedFov = nil
+		return
+	end
+
+	local function playReturn()
+		if cameraZoomToken ~= token then
+			return
+		end
+		local cam = Workspace.CurrentCamera
+		if not cam or cam.CameraType == Enum.CameraType.Scriptable then
+			savedFov = nil
+			activeCameraTween = nil
+			return
+		end
+		local returnTween = TweenService:Create(
+			cam,
+			TweenInfo.new(0.42, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
+			{ FieldOfView = baseFov }
+		)
+		activeCameraTween = returnTween
+		returnTween.Completed:Once(function()
+			if cameraZoomToken == token then
+				savedFov = nil
+				activeCameraTween = nil
+			end
+		end)
+		returnTween:Play()
+	end
+
+	if usePunch and not Settings.reducedMotion() then
+		local punchFov = math.clamp(baseFov - FOV_PUNCH_DELTA, 46, 75)
+		local punchTween = TweenService:Create(
+			camera,
+			TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ FieldOfView = punchFov }
+		)
+		activeCameraTween = punchTween
+		punchTween.Completed:Once(function()
+			if cameraZoomToken == token then
+				playReturn()
+			end
+		end)
+		punchTween:Play()
+	else
+		playReturn()
 	end
 end
 
@@ -431,6 +693,16 @@ local function showResultCard(result: Types.CatchResultData?, failedText: string
 	local mutation = result and result.mutationId and Config.MutationsById[result.mutationId]
 	local accent = if caught and rarity then rarity.Color else Colors.InkMuted
 
+	local resultAny: any = result
+	local streakVal = if caught and resultAny and type(resultAny.streak) == "number"
+		then math.max(0, math.floor(resultAny.streak))
+		else 0
+	local streakTierUp = caught and resultAny ~= nil and resultAny.streakTierUp == true
+	local streakLuckBonus = if caught and resultAny and type(resultAny.streakLuckBonus) == "number"
+		then math.clamp(resultAny.streakLuckBonus, 0, 0.20)
+		else math.min(streakVal * 0.02, 0.20)
+	local showStreakChip = caught and streakVal >= 1
+
 	local holder: TextButton = create("TextButton", {
 		Name = "CatchResult",
 		BackgroundTransparency = 1,
@@ -438,7 +710,7 @@ local function showResultCard(result: Types.CatchResultData?, failedText: string
 		AutoButtonColor = false,
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -120),
-		Size = UDim2.fromOffset(440, if caught then 150 else 70),
+		Size = UDim2.fromOffset(440, if caught then (if showStreakChip then 176 else 150) else 70),
 		ZIndex = 60,
 		Parent = canvas,
 	})
@@ -501,13 +773,45 @@ local function showResultCard(result: Types.CatchResultData?, failedText: string
 			chip(chips, "Parfait ×1,25", Colors.StardustGlow, 3)
 		end
 
+		if showStreakChip then
+			local bonusPct = math.floor(streakLuckBonus * 100 + 0.5)
+			local streakText = if streakTierUp
+				then string.format("Palier x%d ! +%d%% Chance", streakVal, bonusPct)
+				elseif bonusPct > 0 then string.format("Série x%d • +%d%% Chance", streakVal, bonusPct)
+				else string.format("Série x%d", streakVal)
+			local streakColor = if streakTierUp then GOLD_LIGHT else GOLD_CHAMPAGNE
+			local streakPill: TextLabel = create("TextLabel", {
+				Name = "StreakChip",
+				BackgroundColor3 = GOLD_CHAMPAGNE,
+				BackgroundTransparency = if streakTierUp then 0.68 else 0.78,
+				AutomaticSize = Enum.AutomaticSize.X,
+				AnchorPoint = Vector2.new(0.5, 0),
+				Position = UDim2.new(0.5, 0, 0, 98),
+				Size = UDim2.fromOffset(0, 22),
+				FontFace = Theme.DS.Fonts.BodyBold,
+				Text = streakText,
+				TextColor3 = streakColor,
+				TextSize = 12,
+				ZIndex = 63,
+				Parent = face,
+			}, {
+				UIUtil.corner(UDim.new(1, 0)),
+				UIUtil.padding(0, 11),
+				UIUtil.stroke(streakColor, if streakTierUp then 0.15 else 0.35),
+			})
+			if streakTierUp and not Settings.reducedMotion() then
+				local pillScale = create("UIScale", { Scale = 1.18, Parent = streakPill })
+				UIUtil.tween(pillScale, Theme.Motion.Pop, { Scale = 1 })
+			end
+		end
+
 		UIUtil.label({
 			Text = "+" .. UIUtil.formatNumber(if result then result.stardustEarned else 0) .. " Stardust",
 			FontFace = Theme.Fonts.Number,
 			TextSize = 24,
 			TextColor3 = Colors.Stardust,
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Position = UDim2.fromOffset(0, 102),
+			Position = UDim2.fromOffset(0, if showStreakChip then 128 else 102),
 			Size = UDim2.new(1, 0, 0, 32),
 			ZIndex = 62,
 			Parent = face,
@@ -546,11 +850,34 @@ local function celebrate(result: Types.CatchResultData, position: Vector3)
 	local star = Config.StarsById[result.starId]
 	local rarity = star and Config.RaritiesById[star.Rarity]
 	if not star then
+		restoreCameraFov(0.25)
 		return
 	end
 	local order = if rarity then rarity.Order else 1
-	burstAt(position, star.AuraColor, star.SecondaryColor, 30 + order * 15)
-	Audio.PlayUI("CatchSuccess")
+	local isPerfect = result.perfectBonusApplied == true
+
+	local resultAny: any = result
+	local streakAttr = localPlayer:GetAttribute("PerfectCatchStreak")
+	local streak = if type(resultAny.streak) == "number"
+		then resultAny.streak
+		elseif isPerfect and type(streakAttr) == "number" then streakAttr
+		else 0
+	local streakTierUp = resultAny.streakTierUp == true
+
+	-- 3D shockwave + central star burst scaled by rarity
+	spawnCaptureShockwave(position, star.Rarity, star.AuraColor, star.SecondaryColor, isPerfect, streakTierUp)
+
+	-- Ascending pitch feedback with Perfect streak (1.00 -> 1.35) + tier-up harmonic
+	local pitch = 1.0 + math.min(math.max(0, streak), 10) * 0.035
+	Audio.PlayUI("CatchSuccess", pitch)
+	if streakTierUp then
+		task.delay(0.09, function()
+			Audio.PlayUI("GachaReveal", math.min(pitch + 0.12, 1.48))
+		end)
+	end
+
+	-- Micro-punch on Perfect or Rare+ followed by smooth FOV return
+	pulseCaptureCamera(isPerfect or order >= 3)
 
 	if order >= 4 or result.mutationId ~= nil then
 		screenFlash(if rarity then rarity.GlowColor else Color3.new(1, 1, 1), if order >= 5 then 0.65 else 0.4)
@@ -609,38 +936,53 @@ startCatch = function(entry: TrackedStar)
 	UIBus.CloseAllPanels:Fire()
 	UIBus.SetFocus("Catch", true)
 	setControlsEnabled(false)
-	zoomCamera(true)
+	beginCameraLockIn()
 	faceTowards(entry.position)
 
-	local bar = CatchBar.new({
-		parent = canvas,
-		starName = if star then star.DisplayName else tostring(session.starId),
-		rarityName = if rarity then rarity.DisplayName else "",
-		rarityColor = if rarity then rarity.Color else Colors.Stroke,
-		starColor = if star then star.AuraColor else Colors.Stardust,
-		starSecondaryColor = if star then star.SecondaryColor else Colors.StardustGlow,
-		difficulty = session.difficulty,
-		catchBonus = session.effectiveCatchBonus,
-		serverStartTime = session.serverStartTime,
-		minDuration = session.minDuration,
-		maxDuration = session.maxDuration,
-		now = ClientState.Now,
-		timingZoneBonus = (session :: any).timingZoneBonus,
-		catchSpeedMultiplier = (session :: any).catchSpeedMultiplier,
-		toolLabel = (function(): string?
-			local data = session :: any
-			if data.timingZoneBonus == nil and data.catchSpeedMultiplier == nil then
-				return nil
-			end
-			local net = data.equippedNet and Config.EquipmentById[data.equippedNet]
-			return string.format(
-				"%sZone +%d %% · Vitesse ×%s",
-				if net then net.DisplayName .. " · " else "",
-				math.floor((data.timingZoneBonus or 0) * 100 + 0.5),
-				(string.format("%.2f", data.catchSpeedMultiplier or 1):gsub("%.?0+$", ""):gsub("%.", ","))
-			)
-		end)(),
-	})
+	local buildOk, barOrErr = pcall(function()
+		return CatchBar.new({
+			parent = canvas,
+			starName = if star then star.DisplayName else tostring(session.starId),
+			rarityName = if rarity then rarity.DisplayName else "",
+			rarityColor = if rarity then rarity.Color else Colors.Stroke,
+			starColor = if star then star.AuraColor else Colors.Stardust,
+			starSecondaryColor = if star then star.SecondaryColor else Colors.StardustGlow,
+			difficulty = session.difficulty,
+			catchBonus = session.effectiveCatchBonus,
+			serverStartTime = session.serverStartTime,
+			minDuration = session.minDuration,
+			maxDuration = session.maxDuration,
+			now = ClientState.Now,
+			timingZoneBonus = (session :: any).timingZoneBonus,
+			catchSpeedMultiplier = (session :: any).catchSpeedMultiplier,
+			toolLabel = (function(): string?
+				local data = session :: any
+				if data.timingZoneBonus == nil and data.catchSpeedMultiplier == nil then
+					return nil
+				end
+				local net = data.equippedNet and Config.EquipmentById[data.equippedNet]
+				return string.format(
+					"%sZone +%d %% · Vitesse ×%s",
+					if net then net.DisplayName .. " · " else "",
+					math.floor((data.timingZoneBonus or 0) * 100 + 0.5),
+					(string.format("%.2f", data.catchSpeedMultiplier or 1):gsub("%.?0+$", ""):gsub("%.", ","))
+				)
+			end)(),
+		})
+	end)
+	if not buildOk then
+		warn("[ASTREIA.CatchMinigame] CatchBar.new error: " .. tostring(barOrErr))
+		pcall(function()
+			CatchCancelled:FireServer({ sessionId = session.sessionId })
+		end)
+		restoreCameraFov(0.25)
+		setControlsEnabled(true)
+		UIBus.SetFocus("Catch", false)
+		busy = false
+		refreshAllPrompts()
+		return
+	end
+	local bar = barOrErr :: CatchBar.CatchBar
 
 	-- Abort conditions while the bar is open.
 	local cancelReason: string? = nil
@@ -690,7 +1032,7 @@ startCatch = function(entry: TrackedStar)
 		pcall(function()
 			bar:Destroy()
 		end)
-		zoomCamera(false)
+		restoreCameraFov(0.25)
 		setControlsEnabled(true)
 		UIBus.SetFocus("Catch", false)
 		busy = false
@@ -699,6 +1041,7 @@ startCatch = function(entry: TrackedStar)
 	end
 
 	local outcome = outcomeOrErr
+	local cameraHandled = false
 
 	if outcome.outcome == "Cancelled" then
 		pcall(function()
@@ -727,6 +1070,7 @@ startCatch = function(entry: TrackedStar)
 		if result and result.caught then
 			bar:Destroy(true)
 			UIBus.CatchFinished:Fire(true)
+			cameraHandled = true
 			celebrate(result, entry.position)
 			showResultCard(result)
 			-- Sparkles fly from the star into the Stardust counter (and Index if new).
@@ -760,7 +1104,9 @@ startCatch = function(entry: TrackedStar)
 	end
 
 	-- Leave focus
-	zoomCamera(false)
+	if not cameraHandled then
+		restoreCameraFov(0.25)
+	end
 	setControlsEnabled(true)
 	UIBus.SetFocus("Catch", false)
 	-- Server cooldown is 1 s; re-enable prompts just after it.
@@ -770,9 +1116,10 @@ startCatch = function(entry: TrackedStar)
 	end)
 end
 
--- Respawn safety: never leave controls disabled after a reset.
+-- Respawn safety: never leave controls disabled or camera zoomed after a reset.
 localPlayer.CharacterAdded:Connect(function()
 	if not busy then
+		restoreCameraFov(0.25)
 		setControlsEnabled(true)
 	end
 end)

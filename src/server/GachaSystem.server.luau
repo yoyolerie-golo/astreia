@@ -232,6 +232,14 @@ RequestGachaRollRemote.OnServerInvoke = function(
 				effectiveLuck *= ritualManager.GetActiveLuckMultiplier()
 			end
 
+			local catchValidator = Services.GetOptional("CatchValidator") :: ServerTypes.CatchValidatorApi?
+			if catchValidator then
+				local streakLuckBonus = catchValidator.GetPlayerStreakLuckBonus(player)
+				if streakLuckBonus > 0 then
+					effectiveLuck *= (1 + streakLuckBonus)
+				end
+			end
+
 			for _ = 1, count do
 				profile.PityCounter += 1
 				profile.HardPityCounter += 1

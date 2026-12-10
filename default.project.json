@@ -115,6 +115,9 @@
         "RequestAfkTeleport": {
           "$className": "RemoteFunction"
         },
+        "GetPlayerInspect": {
+          "$className": "RemoteFunction"
+        },
         "ProfileUpdated": {
           "$className": "RemoteEvent"
         },
@@ -185,6 +188,9 @@
           "$className": "RemoteEvent"
         },
         "PlayerEmoteChanged": {
+          "$className": "RemoteEvent"
+        },
+        "PodiumUpdated": {
           "$className": "RemoteEvent"
         }
       }

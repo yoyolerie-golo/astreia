@@ -25,9 +25,12 @@
 
 local ContextActionService = game:GetService("ContextActionService")
 local HapticService = game:GetService("HapticService")
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
+
+local localPlayer = Players.LocalPlayer
 
 local Theme = require(script.Parent.Theme)
 local UIUtil = require(script.Parent.UIUtil)
@@ -368,11 +371,38 @@ function CatchBar._build(self: CatchBar)
 		}),
 	})
 	ui.zone = zone
+	local zoneRimBaseColor = p.rarityColor:Lerp(Color3.new(1, 1, 1), 0.35)
+	ui.zoneRimBaseColor = zoneRimBaseColor
 	ui.zoneRim = create("UIStroke", {
-		Color = p.rarityColor:Lerp(Color3.new(1, 1, 1), 0.35),
+		Color = zoneRimBaseColor,
 		Thickness = Theme.STROKE,
 		Transparency = 0.05,
 		Parent = zone,
+	})
+
+	-- Subtle champagne-gold sheen flashed across the track on Perfect strikes
+	ui.perfectGlow = create("Frame", {
+		Name = "PerfectGoldGlow",
+		BackgroundColor3 = GOLD_CHAMPAGNE,
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Active = false,
+		ZIndex = 48,
+		Parent = track,
+	}, {
+		UIUtil.corner(UDim.new(0, 12)),
+		create("UIGradient", {
+			Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, GOLD_CHAMPAGNE),
+				ColorSequenceKeypoint.new(0.5, GOLD_LIGHT),
+				ColorSequenceKeypoint.new(1, GOLD_CHAMPAGNE),
+			}),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.45),
+				NumberSequenceKeypoint.new(0.5, 0),
+				NumberSequenceKeypoint.new(1, 0.45),
+			}),
+		}),
 	})
 
 	ui.core = create("Frame", {
@@ -634,9 +664,11 @@ function CatchBar._build(self: CatchBar)
 	ui.touchPromptStroke = touchPrompt:FindFirstChild("PromptStroke")
 
 	if isTouch and not Settings.reducedMotion() then
-		UIUtil.tween(touchPromptLabel, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
-			TextTransparency = 0.35,
-		})
+		ui.touchPromptTween = UIUtil.tween(
+			touchPromptLabel,
+			TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+			{ TextTransparency = 0.35 }
+		)
 	end
 
 	self:_applyLayout()
@@ -772,10 +804,11 @@ local function spawnTapRipple(root: Frame, screenPos: Vector2)
 	end)
 end
 
-function CatchBar._flashFeedback(self: CatchBar, text: string, color: Color3)
+function CatchBar._flashFeedback(self: CatchBar, text: string, color: Color3, strokeColor: Color3?)
 	local ui = self._ui
 	ui.feedback.Text = text
 	ui.feedback.TextColor3 = color
+	ui.feedback.TextStrokeColor3 = strokeColor or Colors.Shadow
 	ui.feedback.TextTransparency = 0
 	ui.feedback.TextStrokeTransparency = 0.4
 	ui.feedbackScale.Scale = 1.35
@@ -955,11 +988,49 @@ function CatchBar._strike(self: CatchBar)
 		self:_triggerHaptic(if perfect then "Perfect" else "Hit")
 
 		if perfect then
+			local streakAttr = if localPlayer then localPlayer:GetAttribute("PerfectCatchStreak") else nil
+			local globalStreak = if type(streakAttr) == "number" and streakAttr > 0 then math.floor(streakAttr) else 0
+			local reduced = Settings.reducedMotion()
+
 			self:_flashFeedback(
 				if s.perfectStreak >= 2 then string.format("Parfait x%d !", s.perfectStreak) else "Parfait !",
-				Colors.StardustGlow
+				if globalStreak > 0 then GOLD_LIGHT else Colors.StardustGlow,
+				if globalStreak > 0 then GOLD_CHAMPAGNE else Colors.Shadow
 			)
-			Audio.PlayUI("CatchPerfect", 1.25 + s.hits * 0.06 + math.min(s.perfectStreak, 4) * 0.04)
+
+			-- Subtle champagne-gold (#E6C27A) glow pulse on Perfect strikes
+			if ui.perfectGlow then
+				ui.perfectGlow.BackgroundTransparency = if reduced
+					then 0.84
+					elseif globalStreak > 0 then 0.62
+					else 0.72
+				UIUtil.tween(
+					ui.perfectGlow,
+					TweenInfo.new(0.34, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{ BackgroundTransparency = 1 }
+				)
+			end
+			if ui.zoneRim then
+				ui.zoneRim.Color = GOLD_CHAMPAGNE
+				UIUtil.tween(
+					ui.zoneRim,
+					TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{ Color = ui.zoneRimBaseColor }
+				)
+			end
+			if ui.panelStroke then
+				ui.panelStroke.Color = if globalStreak > 0 then GOLD_LIGHT else GOLD_CHAMPAGNE
+				UIUtil.tween(
+					ui.panelStroke,
+					TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{ Color = O.Gold }
+				)
+			end
+
+			local perfectPitch = if globalStreak > 0
+				then math.clamp(1.0 + math.min(globalStreak, 10) * 0.035 + math.min(s.perfectStreak - 1, 3) * 0.02, 1.0, 1.35)
+				else math.clamp(1.0 + (s.hits - 1) * 0.04 + math.min(s.perfectStreak - 1, 3) * 0.03, 1.0, 1.25)
+			Audio.PlayUI("CatchPerfect", perfectPitch)
 		else
 			self:_flashFeedback(if precision > 0.6 then "Joli !" else "Touché", self._params.starSecondaryColor)
 			Audio.PlayUI("CatchHit", 1 + s.hits * 0.06)
@@ -1025,6 +1096,10 @@ function CatchBar._beginSeal(self: CatchBar)
 	end
 	UIUtil.tween(ui.seal, TweenInfo.new(0.4), { TextTransparency = 0 })
 	UIUtil.tween(ui.hint, TweenInfo.new(0.3), { TextTransparency = 1 })
+	if ui.touchPromptTween then
+		(ui.touchPromptTween :: Tween):Cancel()
+		ui.touchPromptTween = nil
+	end
 	if ui.touchPrompt and (ui.touchPrompt :: Frame).Visible then
 		UIUtil.tween(ui.touchPrompt, TweenInfo.new(0.25), { BackgroundTransparency = 1 })
 		if ui.touchPromptLabel then
@@ -1078,6 +1153,10 @@ function CatchBar._finish(self: CatchBar, outcome: Outcome)
 	self._state.phase = "Done"
 
 	self:_stopHaptics()
+	if self._ui.touchPromptTween then
+		(self._ui.touchPromptTween :: Tween):Cancel()
+		self._ui.touchPromptTween = nil
+	end
 	if self._ui.touchTapZone then
 		local tapZone = self._ui.touchTapZone :: TextButton
 		tapZone.Active = false
@@ -1298,6 +1377,10 @@ end
 function CatchBar.Destroy(self: CatchBar, celebrate: boolean?)
 	self:_finish("Cancelled")
 	self:_stopHaptics()
+	if self._ui.touchPromptTween then
+		(self._ui.touchPromptTween :: Tween):Cancel()
+		self._ui.touchPromptTween = nil
+	end
 	if self._ui.touchTapZone then
 		local tapZone = self._ui.touchTapZone :: TextButton
 		tapZone.Active = false
