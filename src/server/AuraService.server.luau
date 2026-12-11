@@ -106,7 +106,8 @@ end
 -- Returns the grants actually applied (already owned or disabled auras are skipped).
 local function grantAuras(player: Player, grants: { Grant }): { Grant }
 	local applied: { Grant } = {}
-	if #grants == 0 then
+	-- A leaving player's profile is being saved: a late grant could miss that save.
+	if #grants == 0 or player.Parent ~= Players then
 		return applied
 	end
 
