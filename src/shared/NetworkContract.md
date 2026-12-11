@@ -51,6 +51,7 @@ ReplicatedStorage
     ├── [RemoteFunction] GetRitualState
     ├── [RemoteFunction] RequestAfkTeleport
     ├── [RemoteFunction] GetPlayerInspect
+    ├── [RemoteFunction] RequestEquipCelestialAura
     ├── [RemoteEvent]    ProfileUpdated
     ├── [RemoteEvent]    StarSpawned
     ├── [RemoteEvent]    StarDespawned
@@ -75,7 +76,8 @@ ReplicatedStorage
     ├── [RemoteEvent]    RequestMarkIntroSeen
     ├── [RemoteEvent]    RequestSetEmote
     ├── [RemoteEvent]    PlayerEmoteChanged
-    └── [RemoteEvent]    PodiumUpdated
+    ├── [RemoteEvent]    PodiumUpdated
+    └── [RemoteEvent]    AuraUnlocked
 
 Workspace
 ├── FloatingIslands                # Folder (modèles d'îles créés dans Studio)
@@ -1738,6 +1740,69 @@ end)
 
 ---
 
+### Domaine Q — Auras Célestes (7 auras sculptées, `feat/auras-server-core`)
+
+> **Ne pas confondre** avec les auras-étoiles du Domaine C (`profile.UnlockedAuras`, `profile.EquippedAura`, attribut `EquippedAura`, `RequestEquipAura`, `PlayerAuraChanged`), qui restent inchangées. Les Auras Célestes ont leurs propres données, leur propre remote d'équipement et leur propre attribut.
+
+**Source de vérité des définitions :** `ReplicatedStorage.Shared.AuraConfig` (lecture seule côté client) : `AuraConfig.Auras` (trié par `SortOrder`), `AuraConfig.AurasById[id]` → `{ Id, DisplayName, Rarity, Description, UnlockHint, UnlockAnyOf, PassiveBonus?, SortOrder, Enabled }`. Ids : `SilverMoth`, `BloodPetals`, `AuroraWhale`, `GreatCometWake`, `MidnightMantle`, `AstralClock`, `FirmamentWolf` (= `Id` des modules `Client.Modules.AuraShows`). V1 : aucune aura n'a de `PassiveBonus` (purement cosmétique).
+
+**État du joueur (pas de remote dédié, 0 doublon) :** lu dans le profil déjà fourni par `GetPlayerProfile` et poussé par `ProfileUpdated` après chaque mutation :
+```luau
+profile.CelestialAuras: { [string]: number }? -- auraId -> horodatage du déblocage (os.time), nil/{} si aucune
+profile.EquippedCelestialAura: string?          -- auraId équipée, nil si aucune
+```
+Une aura est **possédée** si `profile.CelestialAuras[id] ~= nil`. Un id absent d'`AuraConfig` peut figurer dans la table (conservé pour ne jamais perdre de données) : l'ignorer à l'affichage.
+
+**Réplication à tous les clients :** attribut `Player:GetAttribute("EquippedAuraId")` : `string`, `""` si aucune aura. Posé sur l'instance `Player` (survit au respawn), écrit uniquement par le serveur (`DataStoreManager.syncPlayerAttributes`). Le client affiche l'effet 3D de chaque joueur à partir de cet attribut (`GetAttributeChangedSignal("EquippedAuraId")`).
+
+**Priorité d'affichage recommandée (une seule aura par personnage) :** `AstreiaAuraPreview` (banc de test admin) > `EquippedAuraId` (Aura Céleste) > `EquippedAura` (aura-étoile).
+
+#### Q1. `RequestEquipCelestialAura`
+- **Type :** `RemoteFunction`
+- **Direction :** `Client -> Server -> Client`
+- **Entrée :** `Types.EquipCelestialAuraPayload`
+  ```luau
+  {
+      auraId: string, -- id AuraConfig, ou "" pour retirer l'aura équipée
+  }
+  ```
+- **Réponse :** `ApiResponse<Types.EquipCelestialAuraResultData>`
+  ```luau
+  {
+      equipped: string, -- id désormais équipé, "" si aucune
+  }
+  ```
+- **Erreurs :** `ERR_RATE_LIMITED` (plus de 16 appels par fenêtre), `ERR_COOLDOWN_ACTIVE` (moins de `0.5 s` depuis le dernier appel), `ERR_INVALID_PAYLOAD` (payload non table ou `auraId` non string), `ERR_INVALID_AURA` (id inconnu, plus de 64 caractères ou `Enabled = false`), `ERR_NOT_OWNED` (aura non débloquée), `ERR_PROFILE_NOT_LOADED`, `ERR_INTERNAL`.
+- **Validation serveur (`AuraService.server.luau`) :** tout est revérifié côté serveur ; la possession est contrôlée dans la mutation atomique `DataStoreManager.MutateProfile(player, "EquipCelestialAura", ...)`. Rééquiper l'aura déjà équipée est accepté. En cas de succès : `ProfileUpdated` (`reason = "EquipCelestialAura"`) au joueur et mise à jour de l'attribut `EquippedAuraId`, répliquée à tous.
+
+#### Q2. `AuraUnlocked`
+- **Type :** `RemoteEvent`
+- **Direction :** `Server -> Client` (uniquement le joueur concerné)
+- **Payload :** `Types.AuraUnlockedPayload`
+  ```luau
+  {
+      auraId: string, -- id AuraConfig
+      source: "Catch" | "Comet" | "Codex" | "Lore" | "Forge" | "DailyLogin" | "Mythic" | "Admin",
+  }
+  ```
+- **Garanties :** émis **une seule fois par aura et par compte**, après l'enregistrement dans le profil (déjà présent dans le `ProfileUpdated` `reason = "CelestialAuraUnlock"` envoyé juste avant). Plusieurs auras débloquées en même temps donnent un événement par aura.
+- **À la connexion :** les conditions déjà remplies par un ancien profil (Index, Lore, Forge, titre `DawnKeeper`, Mythique, étoiles secrètes possédées) débloquent l'aura dès le chargement ; l'événement peut alors partir avant que le client n'écoute. Le client doit donc aussi comparer `profile.CelestialAuras` à son dernier état connu plutôt que de dépendre uniquement de cet événement.
+
+#### Q3. Conditions de déblocage (autorité serveur uniquement)
+Une aura se débloque dès qu'**une** condition de `UnlockAnyOf` est remplie (OU). Le client peut afficher `UnlockHint` et une progression indicative, mais ne valide jamais rien.
+
+| Aura | Rareté | Conditions (OU) |
+| --- | --- | --- |
+| `SilverMoth` | Rare | possède `SanctuaryVeil` · Index ≥ 25 % (`AuraConfig.RequiredIndexStars(25)` = 4/14) |
+| `BloodPetals` | Epic | possède `CrimsonZenith` (n'apparaît qu'en `BloodMoon`) |
+| `AuroraWhale` | Epic | capture `BorealShard` pendant `AuroraBorealis` · possède `AtollPrism` |
+| `GreatCometWake` | Legendary | récolte une Comète · possède `SpireMeteorCore` |
+| `MidnightMantle` | Legendary | 10/10 fragments de Lore · `Stats.TotalForges` ≥ 10 |
+| `AstralClock` | Legendary | `DailyLogin.StreakDay` ≥ 7 · titre `DawnKeeper` · Index ≥ 50 % (7/14) |
+| `FirmamentWolf` | Mythic | `Stats.BestRarityOrder` ≥ 6 (Mythique, Gacha compris) · Index 100 % (14/14) |
+
+---
+
 ## 5. Codes d'erreur standardisés (`ERR_*`)
 
 | Code d'erreur | Signification | Action UI recommandée |
@@ -1814,6 +1879,7 @@ Pour faciliter la lecture visuelle côté client sans appels réseau supplément
   - `IsReserved: boolean`
 - Sur chaque instance `Player` :
   - `EquippedAura: string?` (`StarId` ou `nil`)
+  - `EquippedAuraId: string` (id `AuraConfig` ou `""`) — Aura Céleste équipée (Domaine Q), distincte de `EquippedAura`
   - `EquippedCompanion: string?` (`StarId` ou `nil`) — compagnon étoile orbital équipé (V2 Phase 5)
   - `EquippedNet: string` (`EquipmentId`)
   - `EquippedLantern: string` (`EquipmentId`)

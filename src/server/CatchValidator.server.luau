@@ -595,6 +595,11 @@ RequestCatchCompleteRemote.OnServerInvoke = function(
 		)
 	end
 
+	local auraService = Services.GetOptional("AuraService") :: ServerTypes.AuraServiceApi?
+	if auraService then
+		auraService.OnCatch(player, session.starId, weather.WeatherId)
+	end
+
 	perfectStreaks[userId] = nextStreak
 	if nextStreak > 0 then
 		streakLastCatchAt[userId] = nowClock

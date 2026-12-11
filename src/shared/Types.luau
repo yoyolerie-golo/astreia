@@ -513,6 +513,9 @@ export type PlayerProfile = {
 	UnlockedBadges: { [BadgeKey]: boolean }?,
 	IntroSeen: boolean?,
 	FoundLoreFragments: { [LoreFragmentId]: boolean }?,
+	-- Celestial Auras (AuraConfig ids, not StarIds): auraId -> unlock time (os.time)
+	CelestialAuras: { [string]: number }?,
+	EquippedCelestialAura: string?,
 }
 
 export type WeatherState = {
@@ -652,6 +655,20 @@ export type EquipAuraPayload = {
 
 export type EquipAuraResultData = {
 	equippedAura: StarId?,
+}
+
+-- Celestial Auras (AuraConfig ids). auraId "" unequips.
+export type EquipCelestialAuraPayload = {
+	auraId: string,
+}
+
+export type EquipCelestialAuraResultData = {
+	equipped: string,
+}
+
+export type AuraUnlockedPayload = {
+	auraId: string,
+	source: string,
 }
 
 export type SellStarsPayload = {

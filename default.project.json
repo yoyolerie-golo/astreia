@@ -121,6 +121,9 @@
         "RequestCollectLoreFragment": {
           "$className": "RemoteFunction"
         },
+        "RequestEquipCelestialAura": {
+          "$className": "RemoteFunction"
+        },
         "ProfileUpdated": {
           "$className": "RemoteEvent"
         },
@@ -194,6 +197,9 @@
           "$className": "RemoteEvent"
         },
         "PodiumUpdated": {
+          "$className": "RemoteEvent"
+        },
+        "AuraUnlocked": {
           "$className": "RemoteEvent"
         }
       }

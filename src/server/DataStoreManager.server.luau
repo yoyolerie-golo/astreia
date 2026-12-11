@@ -17,6 +17,12 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Types = require(Shared:WaitForChild("Types"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
+-- Isolated: a broken AuraConfig must never stop profiles from loading or saving.
+local auraConfigLoaded, AuraConfigOrError = pcall(require, Shared:WaitForChild("AuraConfig"))
+local celestialAurasById: { [string]: { Enabled: boolean } }? = if auraConfigLoaded then AuraConfigOrError.AurasById else nil
+if not auraConfigLoaded then
+	warn("[ASTREIA.DataStoreManager] AuraConfig indisponible : " .. tostring(AuraConfigOrError))
+end
 
 local ServerFolder = assert(script.Parent, "[ASTREIA.DataStoreManager] script.Parent est introuvable.")
 local Services = require(ServerFolder:WaitForChild("Services"))
@@ -253,6 +259,8 @@ local function createDefaultProfile(): Types.PlayerProfile
 		UnlockedBadges = {},
 		IntroSeen = false,
 		FoundLoreFragments = {},
+		CelestialAuras = {},
+		EquippedCelestialAura = nil,
 	}
 end
 
@@ -659,6 +667,35 @@ local function sanitizeProfile(rawData: any): Types.PlayerProfile
 		profile.UnlockedTitles.StarArchivist = true
 	end
 
+	-- Celestial Auras: auraId -> unlock time. Ids unknown to AuraConfig are kept (never lose an
+	-- unlock if an aura is renamed or removed later) but can never be equipped.
+	local celestialAuras: { [string]: number } = {}
+	local celestialCount = 0
+	if type(raw.CelestialAuras) == "table" then
+		for rawAuraId, rawUnlockedAt in pairs(raw.CelestialAuras :: { [any]: any }) do
+			if
+				type(rawAuraId) == "string"
+				and #rawAuraId > 0
+				and #rawAuraId <= 64
+				and celestialCount < 64
+				and ServerUtils.IsFiniteNumber(rawUnlockedAt)
+			then
+				celestialAuras[rawAuraId] = math.max(0, math.floor(rawUnlockedAt :: number))
+				celestialCount += 1
+			end
+		end
+	end
+	profile.CelestialAuras = celestialAuras
+
+	if type(raw.EquippedCelestialAura) == "string" then
+		local equippedId = raw.EquippedCelestialAura :: string
+		local auraCfg = if celestialAurasById then celestialAurasById[equippedId] else nil
+		local equippable = if celestialAurasById then (auraCfg ~= nil and auraCfg.Enabled) else true
+		if equippable and celestialAuras[equippedId] ~= nil then
+			profile.EquippedCelestialAura = equippedId
+		end
+	end
+
 	return profile
 end
 
@@ -791,6 +828,7 @@ local function syncPlayerAttributes(player: Player, profile: Types.PlayerProfile
 		return
 	end
 	player:SetAttribute("EquippedAura", profile.EquippedAura)
+	player:SetAttribute("EquippedAuraId", profile.EquippedCelestialAura or "")
 	player:SetAttribute("EquippedCompanion", profile.EquippedCompanion)
 	player:SetAttribute("EquippedNet", profile.Equipment.EquippedNet)
 	player:SetAttribute("EquippedLantern", profile.Equipment.EquippedLantern)
@@ -1275,6 +1313,12 @@ local function mutateProfile(
 			local badgeMgr = Services.GetOptional("BadgeManager") :: ServerTypes.BadgeManagerApi?
 			if badgeMgr then
 				task.defer(badgeMgr.EvaluatePlayer, player, reason)
+			end
+		end
+		if reason ~= "CelestialAuraUnlock" and reason ~= "EquipCelestialAura" then
+			local auraService = Services.GetOptional("AuraService") :: ServerTypes.AuraServiceApi?
+			if auraService then
+				task.defer(auraService.EvaluatePlayer, player, reason)
 			end
 		end
 		return true, nil, nil

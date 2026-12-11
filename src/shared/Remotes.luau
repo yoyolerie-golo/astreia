@@ -46,6 +46,7 @@ local FunctionNames = table.freeze({
 	RequestAfkTeleport = "RequestAfkTeleport",
 	GetPlayerInspect = "GetPlayerInspect",
 	RequestCollectLoreFragment = "RequestCollectLoreFragment",
+	RequestEquipCelestialAura = "RequestEquipCelestialAura",
 })
 
 local EventNames = table.freeze({
@@ -74,6 +75,7 @@ local EventNames = table.freeze({
 	RequestSetEmote = "RequestSetEmote",
 	PlayerEmoteChanged = "PlayerEmoteChanged",
 	PodiumUpdated = "PodiumUpdated",
+	AuraUnlocked = "AuraUnlocked",
 })
 
 export type FunctionName =
@@ -112,6 +114,7 @@ export type FunctionName =
 	| "RequestAfkTeleport"
 	| "GetPlayerInspect"
 	| "RequestCollectLoreFragment"
+	| "RequestEquipCelestialAura"
 
 export type EventName =
 	"ProfileUpdated"
@@ -139,6 +142,7 @@ export type EventName =
 	| "RequestSetEmote"
 	| "PlayerEmoteChanged"
 	| "PodiumUpdated"
+	| "AuraUnlocked"
 
 local function getRemotesFolder(timeoutSeconds: number?): Folder
 	local timeout = timeoutSeconds or DEFAULT_WAIT_TIMEOUT
@@ -206,6 +210,7 @@ local function getAllFunctions(timeoutSeconds: number?): { [FunctionName]: Remot
 		RequestAfkTeleport = getRemoteFunction("RequestAfkTeleport", timeoutSeconds),
 		GetPlayerInspect = getRemoteFunction("GetPlayerInspect", timeoutSeconds),
 		RequestCollectLoreFragment = getRemoteFunction("RequestCollectLoreFragment", timeoutSeconds),
+		RequestEquipCelestialAura = getRemoteFunction("RequestEquipCelestialAura", timeoutSeconds),
 	}
 	return table.freeze(result)
 end
@@ -237,6 +242,7 @@ local function getAllEvents(timeoutSeconds: number?): { [EventName]: RemoteEvent
 		RequestSetEmote = getRemoteEvent("RequestSetEmote", timeoutSeconds),
 		PlayerEmoteChanged = getRemoteEvent("PlayerEmoteChanged", timeoutSeconds),
 		PodiumUpdated = getRemoteEvent("PodiumUpdated", timeoutSeconds),
+		AuraUnlocked = getRemoteEvent("AuraUnlocked", timeoutSeconds),
 	}
 	return table.freeze(result)
 end

@@ -589,6 +589,11 @@ local function handleCometHarvest(player: Player, expectedGeneration: number)
 		return
 	end
 
+	local auraService = Services.GetOptional("AuraService") :: ServerTypes.AuraServiceApi?
+	if auraService then
+		auraService.OnCometHarvest(player)
+	end
+
 	local questManager = Services.GetOptional("QuestManager") :: ServerTypes.QuestManagerApi?
 	if questManager then
 		questManager.RecordProgress(player, "CometHarvest", 1)

@@ -241,4 +241,10 @@ export type LoreManagerApi = {
 	CollectAllForPlayer: (player: Player) -> number,
 }
 
+export type AuraServiceApi = {
+	EvaluatePlayer: (player: Player, reason: string?) -> (),
+	OnCatch: (player: Player, starId: string, weatherId: string) -> (),
+	OnCometHarvest: (player: Player) -> (),
+}
+
 return {}
