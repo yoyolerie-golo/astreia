@@ -239,6 +239,32 @@ end
 -- RemoteFunction: RequestEquipCelestialAura
 -- ============================================================================
 
+-- Equips an owned aura, or unequips with "". Shared by the remote and /testauras.
+local function equipAura(player: Player, auraId: string): (boolean, Types.ErrorCode?, string?, string)
+	local targetId: string? = nil
+	if auraId ~= "" then
+		local validId = SecurityGuard.ValidateString(auraId, 1, MAX_AURA_ID_LENGTH)
+		local aura = if validId then AuraConfig.AurasById[validId] else nil
+		if not aura or not aura.Enabled then
+			return false, "ERR_INVALID_AURA", "Cette aura n'existe pas.", ""
+		end
+		targetId = aura.Id
+	end
+
+	local ok, errCode, errMessage = DataStoreManager.MutateProfile(
+		player,
+		EQUIP_REASON,
+		function(profile: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
+			if targetId ~= nil and not ownsAura(profile, targetId) then
+				return false, "ERR_NOT_OWNED", "Tu n'as pas encore débloqué cette aura."
+			end
+			profile.EquippedCelestialAura = targetId
+			return true, nil, nil
+		end
+	)
+	return ok, errCode, errMessage, targetId or ""
+end
+
 RequestEquipCelestialAuraRemote.OnServerInvoke = function(
 	player: Player,
 	payload: any
@@ -256,35 +282,42 @@ RequestEquipCelestialAuraRemote.OnServerInvoke = function(
 		return ServerUtils.Err("ERR_INVALID_PAYLOAD", "Requête d'équipement d'aura invalide.")
 	end
 
-	local targetId: string? = nil
-	if payloadTbl.auraId ~= "" then
-		local auraId = SecurityGuard.ValidateString(payloadTbl.auraId, 1, MAX_AURA_ID_LENGTH)
-		local aura = if auraId then AuraConfig.AurasById[auraId] else nil
-		if not aura or not aura.Enabled then
-			return ServerUtils.Err("ERR_INVALID_AURA", "Cette aura n'existe pas.")
-		end
-		targetId = aura.Id
-	end
-
-	local ok, errCode, errMessage = DataStoreManager.MutateProfile(
-		player,
-		EQUIP_REASON,
-		function(profile: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
-			if targetId ~= nil and not ownsAura(profile, targetId) then
-				return false, "ERR_NOT_OWNED", "Tu n'as pas encore débloqué cette aura."
-			end
-			profile.EquippedCelestialAura = targetId
-			return true, nil, nil
-		end
-	)
-
+	local ok, errCode, errMessage, equipped = equipAura(player, payloadTbl.auraId)
 	if not ok then
 		return ServerUtils.Err(errCode or "ERR_INTERNAL", errMessage or "Impossible d'équiper cette aura.")
 	end
 
 	return ServerUtils.Ok({
-		equipped = targetId or "",
+		equipped = equipped,
 	})
+end
+
+-- ============================================================================
+-- QA helpers (only called by AdminCommands /testauras, which checks admin rights)
+-- ============================================================================
+
+-- Grants one aura with source "Admin". Returns false if unknown, disabled or already owned.
+local function grantAura(player: Player, auraId: string): boolean
+	local aura = AuraConfig.AurasById[auraId]
+	if not aura or not aura.Enabled then
+		return false
+	end
+	return #grantAuras(player, { { auraId = aura.Id, source = "Admin" } }) > 0
+end
+
+-- Clears the caller's Celestial Auras. The post-mutation evaluation then re-grants every aura
+-- the profile still earns from state clauses; only admin grants and event unlocks stay removed.
+local function resetForTest(player: Player): boolean
+	local ok = DataStoreManager.MutateProfile(
+		player,
+		"CelestialAuraTestReset",
+		function(profile: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
+			profile.CelestialAuras = {}
+			profile.EquippedCelestialAura = nil
+			return true, nil, nil
+		end
+	)
+	return ok
 end
 
 -- ============================================================================
@@ -317,6 +350,12 @@ local api: ServerTypes.AuraServiceApi = {
 	OnCatch = onCatch,
 	OnCometHarvest = onCometHarvest,
 	GetCatchStardustMultiplier = getCatchStardustMultiplier,
+	EquipAura = function(player: Player, auraId: string): (boolean, Types.ErrorCode?, string?)
+		local ok, errCode, errMessage = equipAura(player, auraId)
+		return ok, errCode, errMessage
+	end,
+	GrantAura = grantAura,
+	ResetForTest = resetForTest,
 }
 
 Services.Register("AuraService", api)

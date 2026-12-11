@@ -24,6 +24,7 @@
 	  /testv5 [all|forge|afk|ritual|badge] (Studio uniquement : test rapide V5)
 	  /testv65 [all|streak [0..25]|tease [weatherId] [5..180]|podiums] (Studio / admin autorisé : test rapide V6.5)
 	  /testv7 [all|telescope|constellation [id|all]|secret [starId]|lore|portal] (Studio / admin autorisé : test rapide V7)
+	  /testauras [etat|unlock <auraId|all>|equip <auraId>|unequip|eval|reset [confirmer]] (Studio / admin autorisé : Auras Célestes)
 	ServerScriptService.Server.AdminCommands
 ]]
 
@@ -37,6 +38,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Types = require(Shared:WaitForChild("Types"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
+local AuraConfig = require(Shared:WaitForChild("AuraConfig"))
 
 local ServerFolder = assert(script.Parent, "[ASTREIA.AdminCommands] script.Parent est introuvable.")
 local Services = require(ServerFolder:WaitForChild("Services"))
@@ -129,9 +131,10 @@ local ADMIN_COMMAND_NAMES: { [string]: boolean } = {
 	testv5 = true,
 	testv65 = true,
 	testv7 = true,
+	testauras = true,
 }
 
-local PRELAUNCH_EXPECTED_REMOTES = 60
+local PRELAUNCH_EXPECTED_REMOTES = 62
 local PRELAUNCH_KEY_SERVICES: { string } = {
 	"DataStoreManager",
 	"StarSpawner",
@@ -154,6 +157,7 @@ local PRELAUNCH_KEY_SERVICES: { string } = {
 	"LeaderboardBoard",
 	"LaunchBonuses",
 	"LoreManager",
+	"AuraService",
 }
 
 local hookedUsers: { [number]: boolean } = {}
@@ -1456,6 +1460,111 @@ local function handleTestV65(player: Player, rawMode: string?, rawArg2: string?,
 	))
 end
 
+-- ============================================================================
+-- /testauras : Celestial Auras QA (unlock, equip, unequip, evaluate, reset own data)
+-- ============================================================================
+
+local auraLookupByLower: { [string]: string } = {}
+for _, auraCfg in AuraConfig.Auras do
+	auraLookupByLower[string.lower(auraCfg.Id)] = auraCfg.Id
+end
+
+local function handleTestAuras(player: Player, rawMode: string?, rawArg: string?)
+	if not isAuthorizedAdmin(player) then
+		warn("[ASTREIA.AdminCommands] /testauras est réservé à Studio et aux administrateurs autorisés.")
+		return
+	end
+
+	local auraService = Services.GetOptional("AuraService") :: ServerTypes.AuraServiceApi?
+	if not auraService then
+		warn("[ASTREIA.TestAuras] AuraService indisponible.")
+		return
+	end
+
+	local mode = if rawMode and #rawMode > 0 then string.lower(rawMode) else "etat"
+	local arg = if rawArg and #rawArg > 0 then string.lower(rawArg) else ""
+	local tag = string.format("[ASTREIA.TestAuras] %s (%d)", player.Name, player.UserId)
+
+	local function printState()
+		local profile = DataStoreManager.GetProfile(player)
+		if not profile then
+			warn(tag .. " : profil non chargé.")
+			return
+		end
+		local owned = profile.CelestialAuras or {}
+		local lines: { string } = {}
+		for _, auraCfg in AuraConfig.Auras do
+			local status = if owned[auraCfg.Id] ~= nil then "possédée" else "verrouillée"
+			if profile.EquippedCelestialAura == auraCfg.Id then
+				status ..= ", équipée"
+			end
+			table.insert(lines, string.format("%s (%s)", auraCfg.Id, status))
+		end
+		print(string.format(
+			"%s : %s | profil EquippedCelestialAura=%s | attribut EquippedAuraId='%s'",
+			tag,
+			table.concat(lines, ", "),
+			tostring(profile.EquippedCelestialAura),
+			tostring(player:GetAttribute("EquippedAuraId"))
+		))
+	end
+
+	if mode == "etat" or mode == "status" then
+		printState()
+	elseif mode == "unlock" then
+		local targets: { string } = {}
+		if arg == "all" then
+			for _, auraCfg in AuraConfig.Auras do
+				table.insert(targets, auraCfg.Id)
+			end
+		elseif auraLookupByLower[arg] then
+			table.insert(targets, auraLookupByLower[arg])
+		else
+			warn(string.format("%s : aura inconnue '%s'. Usage : /testauras unlock <auraId|all>", tag, tostring(rawArg)))
+			return
+		end
+		local granted = 0
+		for _, auraId in targets do
+			if auraService.GrantAura(player, auraId) then
+				granted += 1
+			end
+		end
+		print(string.format("%s : %d aura(s) débloquée(s) sur %d demandée(s).", tag, granted, #targets))
+		printState()
+	elseif mode == "equip" or mode == "unequip" then
+		local auraId = if mode == "unequip" then "" else auraLookupByLower[arg]
+		if auraId == nil then
+			warn(string.format("%s : aura inconnue '%s'. Usage : /testauras equip <auraId>", tag, tostring(rawArg)))
+			return
+		end
+		local ok, errCode, errMessage = auraService.EquipAura(player, auraId)
+		if ok then
+			print(string.format("%s : %s OK.", tag, if auraId == "" then "retrait" else "équipement de " .. auraId))
+		else
+			warn(string.format("%s : refusé (%s) %s", tag, tostring(errCode), tostring(errMessage)))
+		end
+		printState()
+	elseif mode == "eval" then
+		auraService.EvaluatePlayer(player, "AdminTest")
+		printState()
+	elseif mode == "reset" then
+		-- Live servers touch real saved data: require an explicit confirmation word.
+		if not RunService:IsStudio() and arg ~= "confirmer" then
+			warn(tag .. " : reset efface TES Auras Célestes sauvegardées (les conditions d'état les redonnent aussitôt). Tape /testauras reset confirmer.")
+			return
+		end
+		local ok = auraService.ResetForTest(player)
+		print(string.format("%s : reset %s.", tag, if ok then "effectué (réévaluation en cours)" else "échoué"))
+		task.delay(0.5, printState)
+	else
+		warn(string.format(
+			"%s : sous-commande inconnue '%s'. Usage : /testauras [etat | unlock <auraId|all> | equip <auraId> | unequip | eval | reset [confirmer]]",
+			tag,
+			mode
+		))
+	end
+end
+
 local function handleTestV7(player: Player, rawMode: string?, rawArg2: string?)
 	if not isAuthorizedAdmin(player) then
 		warn("[ASTREIA.AdminCommands] /testv7 est réservé à Studio et aux administrateurs autorisés.")
@@ -1757,6 +1866,8 @@ local function onAdminMessage(player: Player, message: string)
 		handleTestV65(player, tokens[2], tokens[3], tokens[4])
 	elseif lowerCmd == "testv7" then
 		handleTestV7(player, tokens[2], tokens[3])
+	elseif lowerCmd == "testauras" then
+		handleTestAuras(player, tokens[2], tokens[3])
 	end
 end
 
@@ -1788,6 +1899,7 @@ local function registerTextChatCommands()
 		{ name = "AstreiaAdminTestV5", primary = "/testv5", secondary = "!testv5" },
 		{ name = "AstreiaAdminTestV65", primary = "/testv65", secondary = "!testv65" },
 		{ name = "AstreiaAdminTestV7", primary = "/testv7", secondary = "!testv7" },
+		{ name = "AstreiaAdminTestAuras", primary = "/testauras", secondary = "!testauras" },
 	}
 
 	for _, def in ipairs(defs) do
@@ -1838,4 +1950,4 @@ for _, existingPlayer in ipairs(Players:GetPlayers()) do
 	hookPlayer(existingPlayer)
 end
 
-print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /adminritual | /admingoldenhour | /adminaura | /adminauraquality | /prelaunch | /testv3 | /testv5 | /testv65 | /testv7")
+print("[ASTREIA.AdminCommands] Actif — Commandes (/ ou !) : /adminweather | /admindrop | /adminstardust | /admincomet | /adminburst | /adminboost | /admintp | /adminperf | /adminritual | /admingoldenhour | /adminaura | /adminauraquality | /prelaunch | /testv3 | /testv5 | /testv65 | /testv7 | /testauras")

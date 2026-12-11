@@ -66,3 +66,27 @@ gagné         = max(1, round(immédiat
 | Série 5 + lancement + heure dorée + constellations max | 71 x 1.20 x 1.50 x 2.00 x 1.05 | 268 | 276 |
 
 Si un bonus est activé plus tard, la recommandation est un `+3 %` identique pour toutes les auras : +2 à +8 Stardust par capture dans les cas ci-dessus, insignifiant face à l'heure dorée (x2) mais visible.
+
+## 4. QA : `/testauras` (Phase 5)
+
+Réservé à Studio, au créateur de la place et à `Config.AdminUserIds` (même contrôle `isAuthorizedAdmin` que les autres commandes, tentative non autorisée journalisée par `SecurityGuard`). Résultats dans la console développeur (F9).
+
+| Commande | Effet |
+|---|---|
+| `/testauras` ou `/testauras etat` | Liste les 7 auras (possédée, verrouillée, équipée), le champ du profil et l'attribut `EquippedAuraId` |
+| `/testauras unlock <auraId>` | Débloque une aura (source `Admin`, envoie `AuraUnlocked`) |
+| `/testauras unlock all` | Débloque les 7 |
+| `/testauras equip <auraId>` | Équipe via le même chemin que le remote (refusé si non possédée) |
+| `/testauras unequip` | Retire l'aura |
+| `/testauras eval` | Force la réévaluation des conditions d'état |
+| `/testauras reset` | Studio : efface les Auras Célestes **de l'admin uniquement** ; les conditions d'état les redonnent aussitôt. Serveur live : exige `/testauras reset confirmer` |
+
+Limite du reset : les auras obtenues par un événement (AuroraWhale via capture pendant l'aurore, GreatCometWake via comète) ne reviennent pas toutes seules.
+
+Scénarios de test conseillés :
+1. Profil neuf : `etat` (tout verrouillé, attribut `''`), `equip SilverMoth` (refus `ERR_NOT_OWNED`).
+2. `unlock SilverMoth`, `equip SilverMoth` : attribut `SilverMoth` visible par un 2e client ; respawn (réinitialiser le personnage) : attribut conservé ; quitter et revenir : toujours équipée.
+3. `unlock SilverMoth` deux fois : la 2e débloque 0 aura (pas de doublon, pas de 2e `AuraUnlocked`).
+4. `/testv7 secret CrimsonZenith` puis capture : BloodPetals se débloque (source `Catch`).
+5. `/adminweather AuroraBorealis`, `/admindrop BorealShard none Catch` ne compte pas (ce n'est pas une capture) ; une vraie capture d'Éclat Boréal pendant l'aurore débloque AuroraWhale.
+6. `/admincomet` puis récolte : GreatCometWake (source `Comet`).

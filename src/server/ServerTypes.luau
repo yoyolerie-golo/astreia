@@ -246,6 +246,9 @@ export type AuraServiceApi = {
 	OnCatch: (player: Player, starId: string, weatherId: string) -> (),
 	OnCometHarvest: (player: Player) -> (),
 	GetCatchStardustMultiplier: (player: Player) -> number,
+	EquipAura: (player: Player, auraId: string) -> (boolean, Types.ErrorCode?, string?),
+	GrantAura: (player: Player, auraId: string) -> boolean,
+	ResetForTest: (player: Player) -> boolean,
 }
 
 return {}
