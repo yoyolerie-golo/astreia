@@ -28,20 +28,20 @@ local STARLIGHT = rgb(255, 240, 196)
 -- The dive (show time 0 to UNDERWATER) is played over this many real seconds: time to rear, arch and salute.
 local PLUNGE = 3
 local GLIDE = TAU / 12
-local WAKE_TEXTURE = (Textures :: any).AuroraWhaleCurtain :: string?
-local VEIL_TEXTURE = (Textures :: any).AuroraWhaleVeil :: string?
+local WAKE_TEXTURE: string? = Textures.AuroraWhaleCurtain
+local VEIL_TEXTURE: string? = Textures.AuroraWhaleVeil
 
 type Shape = { id: string?, size: Vector3, center: Vector3 }
 -- The whale is ONE skinned mesh (assets/blender/auras/aurora_whale.py): no cut between its parts, so it can be
 -- glass. Native bounds and centres from AuroraWhaleRig_metrics.json, in body lengths, nose toward -Z.
-local RIG: Shape = { id = (AuraMeshes :: any).AuroraWhaleRig :: string?, size = V(.5497, .3059, 1.0739), center = V(0, -.0463, .0378) }
-local RIG_INLAY: Shape = { id = (AuraMeshes :: any).AuroraWhaleRigInlay :: string?, size = V(.5523, .3068, 1.0553), center = V(0, -.0456, .0392) }
+local RIG: Shape = { id = AuraMeshes.AuroraWhaleRig, size = V(.5497, .3059, 1.0739), center = V(0, -.0463, .0378) }
+local RIG_INLAY: Shape = { id = AuraMeshes.AuroraWhaleRigInlay, size = V(.5523, .3068, 1.0553), center = V(0, -.0456, .0392) }
 -- Her sea (assets/blender/auras/aurora_whale_water.py): rings of radius 1 in XZ, rising along +Y from the water.
-local SWELL: Shape = { id = (AuraMeshes :: any).AuroraWhaleSwell :: string?, size = V(2.211, .0878, 2.2049), center = V(.0163, .0399, .0053) }
-local SWELL_FOAM: Shape = { id = (AuraMeshes :: any).AuroraWhaleSwellFoam :: string?, size = V(2.0402, .0267, 1.9264), center = V(.0319, .0765, -.063) }
-local CROWN: Shape = { id = (AuraMeshes :: any).AuroraWhaleSplash :: string?, size = V(1.8404, 1.1013, 1.8574), center = V(.008, .5506, -.0095) }
-local CROWN_FOAM: Shape = { id = (AuraMeshes :: any).AuroraWhaleSplashFoam :: string?, size = V(2.4412, 1.1984, 2.471), center = V(.0174, .9226, -.0095) }
-local CAUSTICS = (Textures :: any).AuroraWhaleCaustics :: string?
+local SWELL: Shape = { id = AuraMeshes.AuroraWhaleSwell, size = V(2.211, .0878, 2.2049), center = V(.0163, .0399, .0053) }
+local SWELL_FOAM: Shape = { id = AuraMeshes.AuroraWhaleSwellFoam, size = V(2.0402, .0267, 1.9264), center = V(.0319, .0765, -.063) }
+local CROWN: Shape = { id = AuraMeshes.AuroraWhaleSplash, size = V(1.8404, 1.1013, 1.8574), center = V(.008, .5506, -.0095) }
+local CROWN_FOAM: Shape = { id = AuraMeshes.AuroraWhaleSplashFoam, size = V(2.4412, 1.1984, 2.471), center = V(.0174, .9226, -.0095) }
+local CAUSTICS: string? = Textures.AuroraWhaleCaustics
 
 -- The skeleton, parent first. Offsets are relative to the PARENT bone (the first one to the middle of the body).
 -- Every bone has the body's orientation: a pose is a plain rotation about the bone.
@@ -352,46 +352,150 @@ local function grandSaut(scene: AuraKit.Scene, ground: AuraKit.Ground, clock: Au
 end
 
 type Joint = { part: Part, parent: number, offset: Vector3, pose: CFrame, alpha: number }
-type Skin = { part: MeshPart, bones: { Bone }, rest: { Vector3 }, alpha: number }
+type Skin = {
+	part: MeshPart,
+	bones: { Bone },
+	restCFrames: { CFrame },
+	rootOffset: CFrame,
+	alpha: number,
+	lastTransparency: number,
+}
 
 -- The imported mesh looks toward +Z, the game's poses toward -Z.
 local TURN = CFrame.Angles(0, math.pi, 0)
+
+-- Shared skinned MeshPart template cache (deduplicates concurrent CreateMeshPartAsync calls across
+-- Mother, Calves, respawns, quality switches, podiums and remote players).
+local meshTemplates: { [string]: MeshPart } = {}
+local pendingTemplates: { [string]: { thread } } = {}
+
+local function fetchMeshTemplate(id: string): MeshPart?
+	local cached = meshTemplates[id]
+	if cached then
+		return cached
+	end
+
+	local waiters = pendingTemplates[id]
+	if waiters then
+		table.insert(waiters, coroutine.running())
+		return coroutine.yield() :: MeshPart?
+	end
+
+	local queue: { thread } = {}
+	pendingTemplates[id] = queue
+
+	local ok, made = pcall(function()
+		return AssetService:CreateMeshPartAsync(Content.fromUri(id))
+	end)
+
+	local template: MeshPart? = nil
+	if ok and made then
+		local meshPart = made :: MeshPart
+		meshPart.Archivable = true
+		meshPart.Anchored = true
+		meshPart.CanCollide = false
+		meshPart.CanTouch = false
+		meshPart.CanQuery = false
+		meshPart.CastShadow = false
+		meshPart.Massless = true
+		meshTemplates[id] = meshPart
+		template = meshPart
+	else
+		warn("AuroraWhale: no skinned mesh", made)
+	end
+
+	pendingTemplates[id] = nil
+	for _, thread in queue do
+		if coroutine.status(thread) == "suspended" then
+			task.spawn(thread, template)
+		end
+	end
+
+	return template
+end
 
 local function skin(scene: AuraKit.Scene, name: string, look: Look, size: number): Skin?
 	local id = look.shape.id
 	if not id or id == "" then
 		return nil
 	end
-	local ok, made = pcall(function()
-		return AssetService:CreateMeshPartAsync(Content.fromUri(id))
-	end)
-	if not ok then
-		warn("AuroraWhale: no skinned mesh", made)
+
+	local expectedContainer = scene.container
+	local template = fetchMeshTemplate(id)
+	if not template or scene.container ~= expectedContainer then
 		return nil
 	end
-	local part = made :: MeshPart
-	part.Name = name
-	part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery, part.CastShadow = true, false, false, false, false
-	part.Size = part.MeshSize * size
-	part.Material, part.Color, part.Transparency = look.material, look.color, 1
+
+	local part: MeshPart? = nil
+	local okClone, cloned = pcall(function()
+		return template:Clone()
+	end)
+	if okClone and cloned and cloned:IsA("MeshPart") then
+		part = cloned
+	end
+
+	-- Safe fallback if Clone() fails on an atypical engine runtime.
+	if not part then
+		local okFallback, made = pcall(function()
+			return AssetService:CreateMeshPartAsync(Content.fromUri(id))
+		end)
+		if not okFallback or not made then
+			warn("AuroraWhale: no skinned mesh", made)
+			return nil
+		end
+		local fallbackPart = made :: MeshPart
+		if scene.container ~= expectedContainer then
+			fallbackPart:Destroy()
+			return nil
+		end
+		part = fallbackPart
+	end
+
+	local meshPart = part :: MeshPart
+	meshPart.Name = name
+	meshPart.Anchored, meshPart.CanCollide, meshPart.CanTouch, meshPart.CanQuery = true, false, false, false
+	meshPart.CastShadow, meshPart.Massless = false, true
+	meshPart.Size = meshPart.MeshSize * size
+	meshPart.Material, meshPart.Color, meshPart.Transparency = look.material, look.color, 1
+
 	-- The mesh is bound to bones by name; they only have to exist, at their place in the rest pose.
-	local bones: { Bone } = {}
-	local rest: { Vector3 } = {}
+	local bones: { Bone } = table.create(#ANATOMY)
+	local restCFrames: { CFrame } = table.create(#ANATOMY)
+	local rootRest = Vector3.zero
 	for i, spec in ANATOMY do
 		local offset = if i == 1 then spec.offset - look.shape.center else spec.offset
-		rest[i] = V(-offset.X, offset.Y, -offset.Z)
+		local restVec = V(-offset.X, offset.Y, -offset.Z)
+		if i == 1 then
+			rootRest = restVec
+		end
+		local restCF = CFrame.new(restVec * size)
+		restCFrames[i] = restCF
 		local bone = Instance.new("Bone")
 		bone.Name = spec.name
-		bone.CFrame = CFrame.new(rest[i] * size)
-		bone.Parent = if i == 1 then part else bones[spec.parent]
+		bone.CFrame = restCF
+		bone.Parent = if i == 1 then meshPart else bones[spec.parent]
 		bones[i] = bone
 	end
-	part.Parent = scene.container
-	return { part = part, bones = bones, rest = rest, alpha = look.alpha }
+	meshPart.Parent = scene.container
+	return {
+		part = meshPart,
+		bones = bones,
+		restCFrames = restCFrames,
+		rootOffset = CFrame.new(-rootRest * size),
+		alpha = look.alpha,
+		lastTransparency = 1,
+	}
 end
 
 local function poseWhale(
-	joints: { Joint }, skins: { Skin }, root: CFrame, size: number, angles: { CFrame }, opacity: number, floor: CFrame?
+	joints: { Joint },
+	skins: { Skin },
+	root: CFrame,
+	size: number,
+	angles: { CFrame },
+	skinAngles: { CFrame },
+	opacity: number,
+	floor: CFrame?
 )
 	for i, joint in joints do
 		local parent = if joint.parent == 0 then root else joints[joint.parent].pose
@@ -407,12 +511,25 @@ local function poseWhale(
 	end
 	-- One skin cannot sink piece by piece: it stays while any of head, chest or flukes is above the water.
 	local alpha = math.max(joints[1].alpha, joints[2].alpha, joints[9].alpha)
+	local hasSkins = #skins > 0
+	if alpha > 0 and hasSkins then
+		for i = 2, #joints do
+			skinAngles[i] = TURN * angles[i] * TURN
+		end
+	end
+	local chestTurn = if alpha > 0 and hasSkins then joints[1].pose * TURN else CFrame.identity
 	for _, layer in skins do
-		layer.part.Transparency = 1 - alpha * layer.alpha
+		local transparency = 1 - alpha * layer.alpha
+		if transparency ~= layer.lastTransparency then
+			layer.lastTransparency = transparency
+			layer.part.Transparency = transparency
+		end
 		if alpha > 0 then
-			layer.part.CFrame = joints[1].pose * TURN * CFrame.new(-layer.rest[1] * size)
+			layer.part.CFrame = chestTurn * layer.rootOffset
+			local bones = layer.bones
+			local restCFrames = layer.restCFrames
 			for i = 2, #joints do
-				layer.bones[i].CFrame = CFrame.new(layer.rest[i] * size) * (TURN * angles[i] * TURN)
+				bones[i].CFrame = restCFrames[i] * skinAngles[i]
 			end
 		end
 	end
@@ -438,13 +555,16 @@ local BLOW_MIST: AuraKit.ParticleSpec = {
 
 type Light = { image: ImageHandleAdornment, joint: number, at: Vector3, span: number, tier: number, phase: number }
 
-local function whale(scene: AuraKit.Scene, motion: Motion, calf: number): Part?
+local function whale(scene: AuraKit.Scene, motion: Motion, calf: number, isRemoteLow: boolean): Part?
+	local quality = scene.quality or "high"
+	local isLow = quality == "low"
 	local mother = calf == 0
 	local size = BODY_LENGTH * (if mother then 1 else .35)
 	local name = if mother then "Mother" else "Calf" .. calf
 	local joints: { Joint } = {}
 	local skins: { Skin } = {}
 	local angles: { CFrame } = table.create(#ANATOMY, CFrame.identity)
+	local skinAngles: { CFrame } = table.create(#ANATOMY, CFrame.identity)
 	local facings: { CFrame } = table.create(#ANATOMY, CFrame.identity)
 	for _, spec in ANATOMY do
 		table.insert(joints, {
@@ -452,12 +572,20 @@ local function whale(scene: AuraKit.Scene, motion: Motion, calf: number): Part?
 			pose = CFrame.identity, alpha = 0,
 		})
 	end
-	-- Creating a skinned part waits for its mesh: the whale appears when it is there.
+	-- Creating a skinned part waits for its mesh on first load; cached templates clone synchronously.
+	local expectedContainer = scene.container
 	task.spawn(function()
 		for _, look in LOOKS do
+			if scene.container ~= expectedContainer then
+				return
+			end
 			if mother or look.calves then
 				local made = skin(scene, name .. look.name, look, size)
 				if made then
+					if scene.container ~= expectedContainer then
+						made.part:Destroy()
+						return
+					end
 					table.insert(skins, made)
 				end
 			end
@@ -473,7 +601,9 @@ local function whale(scene: AuraKit.Scene, motion: Motion, calf: number): Part?
 		if mother then
 			pins[i] = AuraKit.pin(part, "Star", at)
 		end
-		if star.tier > 0 and (mother or star.tier >= 3) then
+		local includeStar = star.tier > 0
+			and (if isRemoteLow then star.tier >= 3 else (mother or star.tier >= 3))
+		if includeStar then
 			local color = if star.tier == 4 then IVORY
 				else if star.joint <= 3 then STARLIGHT
 				else if star.joint <= 9 then MINT
@@ -504,39 +634,45 @@ local function whale(scene: AuraKit.Scene, motion: Motion, calf: number): Part?
 	local blow: AuraKit.Signature = { age = -1 }
 	local slap: AuraKit.Signature = { age = -1 }
 	if mother then
-		-- A sky inside the glass.
-		local random = Random.new(7)
-		local tints = { IVORY, IVORY, MINT, TEAL, ROSE }
-		for i = 1, SPECKS do
-			local box = SKY[1 + i % #SKY]
-			local spot = box.center + V((random:NextNumber() - .5) * box.size.X, (random:NextNumber() - .5) * box.size.Y,
-				(random:NextNumber() - .5) * box.size.Z)
-			local span = .2 + .3 * random:NextNumber()
-			table.insert(specks, {
-				image = AuraKit.image(joints[box.joint].part, "SkySpeck", Textures.Sparkle, Vector2.one * span, tints[1 + i % #tints]),
-				joint = box.joint, at = spot * size, phase = i * 2.4,
-			})
+		-- A sky inside the glass (non-essential micro-specks skipped on low-end mobile to save 30 adornments).
+		if not isLow then
+			local random = Random.new(7)
+			local tints = { IVORY, IVORY, MINT, TEAL, ROSE }
+			for i = 1, SPECKS do
+				local box = SKY[1 + i % #SKY]
+				local spot = box.center + V((random:NextNumber() - .5) * box.size.X, (random:NextNumber() - .5) * box.size.Y,
+					(random:NextNumber() - .5) * box.size.Z)
+				local span = .2 + .3 * random:NextNumber()
+				table.insert(specks, {
+					image = AuraKit.image(joints[box.joint].part, "SkySpeck", Textures.Sparkle, Vector2.one * span, tints[1 + i % #tints]),
+					joint = box.joint, at = spot * size, phase = i * 2.4,
+				})
+			end
 		end
-		local head = joints[2].part
-		for i = 1, 3 do
-			songs[i] = AuraKit.image(head, "Song", Textures.LibHalo, Vector2.one, MINT)
-		end
-		local spout = AuraKit.pin(head, "Blowhole", V(0, .08, -.07) * size)
-		for i = 0, 3 do
-			AuraKit.burst(scene, spout, BLOW, blow, .05 + i * .12, 5)
-		end
-		AuraKit.burst(scene, spout, BLOW_MIST, blow, .08, 4)
-		AuraKit.burst(scene, AuraKit.pin(joints[9].part, "Slap", V(0, 0, .05) * size), SPRAY, slap, .08, 16)
-		-- Through the dive and the leap she sheds stars from her flukes and her fin tips.
-		for joint, star in { [9] = 16, [13] = 20, [15] = 24 } do
-			AuraKit.sparkles(scene, AuraKit.pin(joints[joint].part, "Stardust", FIGURE[star].at * size), STARS, function()
-				return motion.event.age >= 0 and motion.event.age < FALL
-			end)
+		-- On remote low (lod == 2 forever, no signature), songs, blow/slap and stardust never render.
+		if not isRemoteLow then
+			local head = joints[2].part
+			for i = 1, 3 do
+				songs[i] = AuraKit.image(head, "Song", Textures.LibHalo, Vector2.one, MINT)
+			end
+			local spout = AuraKit.pin(head, "Blowhole", V(0, .08, -.07) * size)
+			for i = 0, 3 do
+				AuraKit.burst(scene, spout, BLOW, blow, .05 + i * .12, 5)
+			end
+			AuraKit.burst(scene, spout, BLOW_MIST, blow, .08, 4)
+			AuraKit.burst(scene, AuraKit.pin(joints[9].part, "Slap", V(0, 0, .05) * size), SPRAY, slap, .08, 16)
+			-- Through the dive and the leap she sheds stars from her flukes and her fin tips.
+			for joint, star in { [9] = 16, [13] = 20, [15] = 24 } do
+				AuraKit.sparkles(scene, AuraKit.pin(joints[joint].part, "Stardust", FIGURE[star].at * size), STARS, function()
+					return motion.event.age >= 0 and motion.event.age < FALL
+				end)
+			end
 		end
 	end
 
 	local lastLOD = -1
 	local lastClock, free = 0, 1
+	local specksVisible = false
 	table.insert(scene.layers, function(frame)
 		local lod = frame.lod
 		if lod == 2 and lastLOD == 2 and not mother then
@@ -578,9 +714,11 @@ local function whale(scene: AuraKit.Scene, motion: Motion, calf: number): Part?
 				local clear = math.max(ramp(V(p.X, 0, p.Z).Magnitude, 1.5, 4.5), ramp(p.Y, 4.1, 7.7))
 				opacity *= .45 + .55 * clear
 			end
-			local blowAge = t % 11
-			blow.age = if free > .5 and blowAge < 2 then blowAge else -1
-			slap.age = if free > .5 and beat >= 33.2 and beat < 34.7 then beat - 33.2 else -1
+			if not isRemoteLow then
+				local blowAge = t % 11
+				blow.age = if free > .5 and blowAge < 2 then blowAge else -1
+				slap.age = if free > .5 and beat >= 33.2 and beat < 34.7 then beat - 33.2 else -1
+			end
 		elseif calf == 1 then
 			-- Weaves under and behind the mother, sometimes tucking under a fin.
 			local w = t * TAU / 9
@@ -623,7 +761,7 @@ local function whale(scene: AuraKit.Scene, motion: Motion, calf: number): Part?
 				angles[joint] = angles[joint]:Lerp(motion.angles[joint], weight)
 			end
 		end
-		poseWhale(joints, skins, pose, size, angles, opacity, plane)
+		poseWhale(joints, skins, pose, size, angles, skinAngles, opacity, plane)
 
 		for i, joint in joints do
 			if joint.alpha > .05 then
@@ -646,7 +784,9 @@ local function whale(scene: AuraKit.Scene, motion: Motion, calf: number): Part?
 		for _, light in lights do
 			local alpha = joints[light.joint].alpha
 			local visible = alpha > .05 and (lod == 0 or light.tier >= 3 or (lod == 1 and light.tier >= 2))
-			light.image.Visible = visible
+			if light.image.Visible ~= visible then
+				light.image.Visible = visible
+			end
 			if visible then
 				local facing = facings[light.joint]
 				local twinkle = .5 + .5 * math.cos(t * 2.05 + light.phase)
@@ -657,20 +797,36 @@ local function whale(scene: AuraKit.Scene, motion: Motion, calf: number): Part?
 				light.image.Transparency = 1 - alpha * (if heart then .96 else .72 + .2 * twinkle)
 			end
 		end
-		for _, speck in specks do
-			local alpha = joints[speck.joint].alpha
-			local visible = alpha > .05 and lod == 0
-			speck.image.Visible = visible
-			if visible then
-				speck.image.CFrame = CFrame.new(speck.at) * facings[speck.joint]
-				speck.image.Transparency = 1 - alpha * (.3 + .5 * (.5 + .5 * math.sin(t * 1.3 + speck.phase)))
+		if #specks > 0 then
+			if lod == 0 then
+				specksVisible = true
+				for _, speck in specks do
+					local alpha = joints[speck.joint].alpha
+					local visible = alpha > .05
+					if speck.image.Visible ~= visible then
+						speck.image.Visible = visible
+					end
+					if visible then
+						speck.image.CFrame = CFrame.new(speck.at) * facings[speck.joint]
+						speck.image.Transparency = 1 - alpha * (.3 + .5 * (.5 + .5 * math.sin(t * 1.3 + speck.phase)))
+					end
+				end
+			elseif specksVisible then
+				specksVisible = false
+				for _, speck in specks do
+					if speck.image.Visible then
+						speck.image.Visible = false
+					end
+				end
 			end
 		end
 		-- The song: three rings of light leave the mouth one after another during the spy-hop.
 		for i, ring in songs do
 			local u = (beat - 25.4 - (i - 1) * .7) / 2.2
 			local visible = u > 0 and u < 1 and free > .5 and lod < 2 and joints[2].alpha > .05
-			ring.Visible = visible
+			if ring.Visible ~= visible then
+				ring.Visible = visible
+			end
 			if visible then
 				local facing = facings[2]
 				ring.CFrame = CFrame.new(V(0, -.01, -.27 - .30 * u) * size) * facing
@@ -683,21 +839,30 @@ local function whale(scene: AuraKit.Scene, motion: Motion, calf: number): Part?
 end
 
 local function wake(scene: AuraKit.Scene, tail: Part, motion: Motion)
+	local quality = scene.quality or "high"
+	-- On low-tier mobile, ARCS (fullOnly) and high-fill-rate Trail ribbons are skipped.
+	if quality == "low" then
+		return
+	end
 	local texture = WAKE_TEXTURE
+	local isHigh = quality == "high"
 	for i = -1, 1 do
 		local x = i * 4.35
-		local source = AuraKit.pin(tail, "WakeArc", V(x, 0, 2.91))
-		AuraKit.sparkles(scene, source, ARCS, function()
-			return motion.swimming and motion.opacity > .9
-		end)
+		local sourcePos = V(x, 0, 2.91)
+		if isHigh then
+			local source = AuraKit.pin(tail, "WakeArc", sourcePos)
+			AuraKit.sparkles(scene, source, ARCS, function()
+				return motion.swimming and motion.opacity > .9
+			end)
+		end
 		if not texture or texture == "" then
 			continue
 		end
 		local h = if i == 0 then 2.05 else 1.22
 		local trail = Instance.new("Trail")
 		trail.Name = "AuroraWake"
-		trail.Attachment0 = AuraKit.pin(tail, "WakeCrest", source.Position + UP * h * .37)
-		trail.Attachment1 = AuraKit.pin(tail, "WakeHem", source.Position - UP * h * .63)
+		trail.Attachment0 = AuraKit.pin(tail, "WakeCrest", sourcePos + UP * h * .37)
+		trail.Attachment1 = AuraKit.pin(tail, "WakeHem", sourcePos - UP * h * .63)
 		trail.FaceCamera = true
 		trail.Color = ColorSequence.new(if i == 0 then TEAL else if i < 0 then GREEN else ROSE, VIOLET)
 		trail.Texture, trail.TextureMode = texture, Enum.TextureMode.Stretch
@@ -749,7 +914,7 @@ local function roll(ring: Water, plane: CFrame, turn: number, radius: number, ta
 	lay(ring.foam, SWELL_FOAM, pose, scale, alpha)
 end
 
-local function sea(scene: AuraKit.Scene, ground: AuraKit.Ground, motion: Motion)
+local function sea(scene: AuraKit.Scene, ground: AuraKit.Ground, motion: Motion, isRemoteLow: boolean)
 	local plate = ground.anchor.Parent :: Part
 	local cards: { { part: Part, beam: Beam } } = {}
 	for _, spec in SEAS do
@@ -759,38 +924,61 @@ local function sea(scene: AuraKit.Scene, ground: AuraKit.Ground, motion: Motion)
 		table.insert(cards, { part = part, beam = beam })
 	end
 	local swells: { Water } = {}
-	for i = 1, 3 do
-		swells[i] = water(scene, "Swell" .. i, SWELL, SWELL_FOAM, rgb(126, 206, 255), .42, CAUSTICS)
+	local returnWave: Water? = nil
+	local whirlPart: Part? = nil
+	local whirl: Beam? = nil
+	if not isRemoteLow then
+		for i = 1, 3 do
+			swells[i] = water(scene, "Swell" .. i, SWELL, SWELL_FOAM, rgb(126, 206, 255), .42, CAUSTICS)
+		end
+		returnWave = water(scene, "FallingTide", SWELL, SWELL_FOAM, rgb(167, 229, 255), .6, CAUSTICS)
+		local wp = AuraKit.carrier(scene.container, "DiveWater")
+		local wb = AuraKit.additiveCard(wp, "DiveWater", Textures.LibEnergyWind, Vector2.one * 10.1, TEAL, CFrame.identity)
+		wb.Transparency = NumberSequence.new(.46)
+		whirlPart = wp
+		whirl = wb
 	end
-	local returnWave = water(scene, "FallingTide", SWELL, SWELL_FOAM, rgb(167, 229, 255), .6, CAUSTICS)
-	local whirlPart = AuraKit.carrier(scene.container, "DiveWater")
-	local whirl = AuraKit.additiveCard(whirlPart, "DiveWater", Textures.LibEnergyWind, Vector2.one * 10.1, TEAL, CFrame.identity)
-	whirl.Transparency = NumberSequence.new(.46)
+	local wasWet = false
 	table.insert(scene.layers, function(frame)
 		local t, age = motion.time, motion.event.age
 		local swell = envelope(age, .48, .98, 1.68)
 		local impact = age - FALL + .18
 		local fall = envelope(impact, .43, .61, 1.27)
 		for i, card in cards do
-			card.beam.Enabled = ground.visible
+			if card.beam.Enabled ~= ground.visible then
+				card.beam.Enabled = ground.visible
+			end
 			if ground.visible then
 				local spec = SEAS[i]
 				card.part.CFrame = plate.CFrame * CFrame.new(0, 0, -.019 * i) * CFrame.Angles(0, 0, t * spec.speed + .71 * i)
 				card.beam.Brightness = spec.light + .34 * swell + .19 * fall + .14 * motion.flare
 			end
 		end
-		local wet = ground.visible and frame.lod < 2 and not frame.calm
-		-- Low swells are born near the middle and roll out to the shore; a stronger one leaves when she falls back.
-		for i, ring in swells do
-			local cycle = (t / 6 + (i - 1) / #swells) % 1
-			local crest = math.sin(math.pi * cycle)
-			roll(ring, plate.CFrame, i * 2.1, 2.5 + 11 * cycle, .3 + .85 * crest, if wet then crest ^ .8 else 0)
+		if isRemoteLow then
+			return
 		end
-		roll(returnWave, plate.CFrame, 1, 3 + 12 * ramp(impact, 0, 1.4), .4 + 1.3 * fall, if wet then fall else 0)
-		whirl.Enabled = wet and swell > 0
-		if whirl.Enabled then
-			whirlPart.CFrame = motion.dive * CFrame.new(0, 0, -.14) * CFrame.Angles(0, 0, -t * .62)
-			whirl.Brightness = 1.36 * swell
+		local wet = ground.visible and frame.lod < 2 and not frame.calm
+		if wet or wasWet then
+			wasWet = wet
+			-- Low swells are born near the middle and roll out to the shore; a stronger one leaves when she falls back.
+			for i, ring in swells do
+				local cycle = (t / 6 + (i - 1) / #swells) % 1
+				local crest = math.sin(math.pi * cycle)
+				roll(ring, plate.CFrame, i * 2.1, 2.5 + 11 * cycle, .3 + .85 * crest, if wet then crest ^ .8 else 0)
+			end
+			if returnWave then
+				roll(returnWave, plate.CFrame, 1, 3 + 12 * ramp(impact, 0, 1.4), .4 + 1.3 * fall, if wet then fall else 0)
+			end
+		end
+		if whirl and whirlPart then
+			local whirlOn = wet and swell > 0
+			if whirl.Enabled ~= whirlOn then
+				whirl.Enabled = whirlOn
+			end
+			if whirlOn then
+				whirlPart.CFrame = motion.dive * CFrame.new(0, 0, -.14) * CFrame.Angles(0, 0, -t * .62)
+				whirl.Brightness = 1.36 * swell
+			end
 		end
 	end)
 end
@@ -805,17 +993,24 @@ local VEILS = {
 	{ angle = -2.14, radius = 12.6, height = 19.3, sweep = .70 },
 }
 
-local function veil(scene: AuraKit.Scene, ground: AuraKit.Ground, motion: Motion)
+local function veil(scene: AuraKit.Scene, ground: AuraKit.Ground, motion: Motion, isRemoteLow: boolean)
+	if isRemoteLow then
+		return
+	end
 	local texture = VEIL_TEXTURE
 	if not texture or texture == "" then
 		return
 	end
+	local isLow = (scene.quality or "high") == "low"
 	local bands: { { root: Attachment, tip: Attachment, beam: Beam, row: number, col: number } } = {}
 	local fadeAlong = fade(.995, .74, .82, .995)
 	local color = ColorSequence.new(SKY_COLOR)
 	local part = AuraKit.carrier(scene.container, "VeilFrame")
 	for row = 1, #VEILS do
 		for col = 1, 7 do
+			if isLow and col % 2 ~= 0 then
+				continue
+			end
 			local root = AuraKit.pin(part, "VeilFoot", Vector3.zero)
 			local tip = AuraKit.pin(part, "VeilCrown", Vector3.zero)
 			local cloth = AuraKit.beam(part, root, tip, color, 3.12, 4.15, fadeAlong)
@@ -835,7 +1030,7 @@ local function veil(scene: AuraKit.Scene, ground: AuraKit.Ground, motion: Motion
 		if lod ~= lastLOD then
 			for _, strand in bands do
 				strand.beam.Enabled = lod == 0 or (lod == 1 and strand.col % 2 == 0)
-				strand.beam.Segments = if lod == 0 then 12 else 7
+				strand.beam.Segments = if lod == 0 and not isLow then 12 else 7
 			end
 			lastLOD = lod
 		end
@@ -859,7 +1054,7 @@ local function veil(scene: AuraKit.Scene, ground: AuraKit.Ground, motion: Motion
 			local lean = polar(a + math.pi * .5, 1, 0) * math.sign(a)
 			strand.root.CFrame = CFrame.fromMatrix(p0, (UP + lean * .3).Unit, radial)
 			strand.tip.CFrame = CFrame.fromMatrix(p1, (UP - lean * .68).Unit, radial)
-			local width = (if lod == 0 then 1 else 1.64) * (1 + .26 * flare)
+			local width = (if lod == 0 and not isLow then 1 else 1.64) * (1 + .26 * flare)
 			strand.beam.Width0, strand.beam.Width1 = 3.12 * width, 4.15 * width
 			strand.beam.Brightness = (.84 - .26 * math.abs(u) + .11 * fold) * (.6 + 1.0 * flare)
 		end
@@ -886,18 +1081,27 @@ local function splash(scene: AuraKit.Scene, motion: Motion)
 		shafts[#shafts + 1] = shaft
 	end
 	local foamRise = 0
+	local wasActive = false
 	table.insert(scene.layers, function()
 		local age = event.age
+		local active = age >= 0
+		if not active and not wasActive then
+			return
+		end
+		wasActive = active
 		local dive, breach = age - DIVE + .37, age - SPLASH + .29
 		local alpha0, alpha1 = envelope(dive, .42, .61, 1.02), envelope(breach, .43, .62, 1.23)
 		local spout = envelope(age - SPLASH + .19, .45, .70, 1.28)
 		foamRise = spout
-		if age >= 0 then
+		if active then
 			bases[1].CFrame, bases[2].CFrame = motion.dive * FLAT_MESH, motion.breach
 		end
+		local spoutOn = spout > 0
 		for _, shaft in shafts do
-			shaft.Enabled = spout > 0
-			if spout > 0 then
+			if shaft.Enabled ~= spoutOn then
+				shaft.Enabled = spoutOn
+			end
+			if spoutOn then
 				shaft.Brightness = 1.32 * spout
 			end
 		end
@@ -922,10 +1126,12 @@ local function splash(scene: AuraKit.Scene, motion: Motion)
 		return pin
 	end
 	AuraKit.burst(scene, foamPin("BreachDrops", 0, .24), SPRAY, event, SPLASH + .15, 22)
-	for i = -1, 1 do
-		AuraKit.sparkles(scene, foamPin("RisingFoam", i * 1.25, .48 + math.abs(i) * 1.4), FOAM, function()
-			return foamRise > .16
-		end)
+	if (scene.quality or "high") == "high" then
+		for i = -1, 1 do
+			AuraKit.sparkles(scene, foamPin("RisingFoam", i * 1.25, .48 + math.abs(i) * 1.4), FOAM, function()
+				return foamRise > .16
+			end)
+		end
 	end
 	local cloud = AuraKit.carrier(scene.container, "SeaRain")
 	table.insert(scene.layers, function(frame)
@@ -940,17 +1146,28 @@ local function splash(scene: AuraKit.Scene, motion: Motion)
 	end
 end
 
-local function plankton(scene: AuraKit.Scene, motion: Motion)
+local function plankton(scene: AuraKit.Scene, motion: Motion, isRemoteLow: boolean)
+	if isRemoteLow then
+		return
+	end
+	local isLow = (scene.quality or "high") == "low"
 	local part = scene.body
 	local anchors: { Attachment } = {}
-	local pearls: { ImageHandleAdornment } = {}
-	for i = 1, 8 do
+	local pearls: { { image: ImageHandleAdornment, slot: number } } = {}
+	local anchorCount = if isLow then 4 else 8
+	for i = 1, anchorCount do
 		anchors[i] = AuraKit.pin(part, "Plankton", Vector3.zero)
 		AuraKit.sparkles(scene, anchors[i], if i % 2 == 0 then DROPS else STARS)
 	end
 	for i = 1, 12 do
+		if isLow and i % 3 ~= 1 then
+			continue
+		end
 		local color = if i % 3 == 0 then MINT else if i % 3 == 1 then TEAL else VIOLET
-		pearls[i] = AuraKit.image(part, "TideGlint", Textures.LibStar11, Vector2.one * (.43 + (i % 4) * .16), color)
+		table.insert(pearls, {
+			image = AuraKit.image(part, "TideGlint", Textures.LibStar11, Vector2.one * (.43 + (i % 4) * .16), color),
+			slot = i,
+		})
 	end
 	table.insert(scene.layers, function(frame)
 		local t = motion.time
@@ -961,14 +1178,17 @@ local function plankton(scene: AuraKit.Scene, motion: Motion)
 			end
 		end
 		local facing = if frame.lod < 2 then AuraKit.cameraSpace(part, frame) else CFrame.identity
-		for i, pearl in pearls do
+		for _, pearl in pearls do
+			local i = pearl.slot
 			local show = frame.lod == 0 or (frame.lod == 1 and i % 3 == 1)
-			pearl.Visible = show
+			if pearl.image.Visible ~= show then
+				pearl.image.Visible = show
+			end
 			if show then
-				local a = i * TAU / #pearls + t * .25
+				local a = i * TAU / 12 + t * .25
 				local p = polar(a, 8.72 + .68 * math.sin(2 * a), -1.9 + .66 * math.cos(2 * a + i * .36))
-				pearl.CFrame = CFrame.new(p) * facing
-				pearl.Transparency = .20 + .29 * (1 + math.sin(t * 1.01 + i * .83))
+				pearl.image.CFrame = CFrame.new(p) * facing
+				pearl.image.Transparency = .20 + .29 * (1 + math.sin(t * 1.01 + i * .83))
 			end
 		end
 	end)
@@ -976,19 +1196,24 @@ end
 
 local function build(character: Model, ctx: AuraKit.Context): AuraKit.Handle
 	local scene = AuraKit.new(ID)
+	local isRemoteLow = (scene.quality or "high") == "low" and not ctx.isLocal
 	local ground = AuraKit.ground(scene, character, 15)
 	local clock = AuraKit.signature(scene, NumberRange.new(13, 16), FINISH + PLUNGE - UNDERWATER)
 	local motion = grandSaut(scene, ground, clock)
-	sea(scene, ground, motion)
-	local tail = whale(scene, motion, 0)
-	whale(scene, motion, 1)
-	whale(scene, motion, 2)
+	sea(scene, ground, motion, isRemoteLow)
+	local tail = whale(scene, motion, 0, isRemoteLow)
+	if not isRemoteLow then
+		whale(scene, motion, 1, false)
+		whale(scene, motion, 2, false)
+	end
 	if tail then
 		wake(scene, tail, motion)
 	end
-	veil(scene, ground, motion)
-	splash(scene, motion)
-	plankton(scene, motion)
+	veil(scene, ground, motion, isRemoteLow)
+	if not isRemoteLow then
+		splash(scene, motion)
+	end
+	plankton(scene, motion, isRemoteLow)
 	return AuraKit.mount(scene, character, ctx)
 end
 

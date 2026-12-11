@@ -7,11 +7,11 @@
 	                (+ Settings gear aligned neatly right of Stardust)
 	  - Top-Center: Single sleek Weather pill (Height 34 px) + minimalist Compass (Height 20 px)
 	                (Zone entry & weather transitions route through the single Toast queue)
-	  - Right Edge: Single unified vertical Dock (60x426, centered Y = 0.50) with 46x46 circular
+	  - Right Edge: Single unified vertical Dock (58x460, centered Y = 0.50) with 44x44 circular
 	                buttons preserving 100% of Icons.luau illustrated art.
 
 	Hotkeys: V = Inventaire, C = Constellations (Index), G = Vœux (Gacha),
-	         B = Atelier, F = Forge, L = Rangs, M = musique on/off.
+	         B = Atelier, F = Forge, K = Auras Célestes, L = Rangs, M = musique on/off.
 ]]
 
 local GuiService = game:GetService("GuiService")
@@ -35,6 +35,7 @@ local Audio = require(Modules:WaitForChild("Audio"))
 local Toast = require(Modules:WaitForChild("Toast"))
 local Icons = require(Modules:WaitForChild("Icons"))
 local Settings = require(Modules:WaitForChild("Settings"))
+local CelestialAuraClient = require(Modules:WaitForChild("CelestialAuraClient"))
 
 local create = UIUtil.create
 local Colors = Theme.Colors
@@ -1220,23 +1221,23 @@ task.spawn(function()
 end)
 
 -- ============================================================================
--- 4. Right Edge: Single unified vertical Dock (60x426, centered Y = 0.50)
+-- 4. Right Edge: Single unified vertical Dock (58x460, centered Y = 0.50)
 -- ============================================================================
 
-local DOCK_BTN_SIZE = 46
+local DOCK_BTN_SIZE = 44
 local DOCK_GAP = 6
 local DOCK_PAD_Y = 8
 local DOCK_PAD_X = 7
-local DOCK_COUNT = 8
-local DOCK_W = DOCK_BTN_SIZE + DOCK_PAD_X * 2 -- 60
-local DOCK_H = DOCK_BTN_SIZE * DOCK_COUNT + DOCK_GAP * (DOCK_COUNT - 1) + DOCK_PAD_Y * 2 -- 426
+local DOCK_COUNT = 9
+local DOCK_W = DOCK_BTN_SIZE + DOCK_PAD_X * 2 -- 58
+local DOCK_H = DOCK_BTN_SIZE * DOCK_COUNT + DOCK_GAP * (DOCK_COUNT - 1) + DOCK_PAD_Y * 2 -- 460
 
-local DOCK_COMPACT_BTN_SIZE = 40
+local DOCK_COMPACT_BTN_SIZE = 36
 local DOCK_COMPACT_GAP = 4
-local DOCK_COMPACT_PAD_Y = 8
+local DOCK_COMPACT_PAD_Y = 6
 local DOCK_COMPACT_PAD_X = 6
-local DOCK_COMPACT_W = DOCK_COMPACT_BTN_SIZE + DOCK_COMPACT_PAD_X * 2 -- 52
-local DOCK_COMPACT_H = DOCK_COMPACT_BTN_SIZE * DOCK_COUNT + DOCK_COMPACT_GAP * (DOCK_COUNT - 1) + DOCK_COMPACT_PAD_Y * 2 -- 364
+local DOCK_COMPACT_W = DOCK_COMPACT_BTN_SIZE + DOCK_COMPACT_PAD_X * 2 -- 48
+local DOCK_COMPACT_H = DOCK_COMPACT_BTN_SIZE * DOCK_COUNT + DOCK_COMPACT_GAP * (DOCK_COUNT - 1) + DOCK_COMPACT_PAD_Y * 2 -- 368
 
 local sideMenuPadding: UIPadding = create("UIPadding", {
 	PaddingTop = UDim.new(0, DOCK_PAD_Y),
@@ -1311,7 +1312,7 @@ local function makeSideButton(name: string, caption: string, order: number, key:
 		Name = "Icon",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(28, 28),
+		Size = UDim2.fromOffset(26, 26),
 		ZIndex = 14,
 	})
 
@@ -1414,8 +1415,9 @@ local indexButton = makeSideButton("IndexButton", "Index", 2, "C", "Codex")
 local gachaButton = makeSideButton("GachaButton", "Vœux", 3, "G", "Wish")
 local shopButton = makeSideButton("ShopButton", "Atelier", 4, "B", "Workshop")
 local forgeButton = makeSideButton("ForgeButton", "Forge", 5, "F", "WishOrb")
-local rankButton = makeSideButton("RankButton", "Rangs", 6, "L", "Ranks")
-local musicButton = makeSideButton("MusicButton", "Musique", 7, "M", "Music")
+local aurasButton = makeSideButton("AurasButton", "Auras Célestes", 6, "K", "Aurora")
+local rankButton = makeSideButton("RankButton", "Rangs", 7, "L", "Ranks")
+local musicButton = makeSideButton("MusicButton", "Musique", 8, "M", "Music")
 
 local function setButtonActive(entry: SideButton, active: boolean)
 	local idleColor = entry.defaultStrokeColor or GOLD_BORDER
@@ -1441,6 +1443,9 @@ UIUtil.bindButton(shopButton.button, function()
 end)
 UIUtil.bindButton(forgeButton.button, function()
 	toggleMenuPanel("Forge")
+end)
+UIUtil.bindButton(aurasButton.button, function()
+	toggleMenuPanel("Auras")
 end)
 UIUtil.bindButton(rankButton.button, function()
 	toggleMenuPanel("Leaderboards")
@@ -1482,6 +1487,8 @@ UIBus.PanelStateChanged:Connect(function(panel: UIBus.PanelName, isOpen: boolean
 		setButtonActive(shopButton, isOpen)
 	elseif panel == "Forge" then
 		setButtonActive(forgeButton, isOpen)
+	elseif panel == "Auras" then
+		setButtonActive(aurasButton, isOpen)
 	elseif panel == "Leaderboards" then
 		setButtonActive(rankButton, isOpen)
 	elseif panel == "RobuxShop" then
@@ -1516,6 +1523,9 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 	elseif input.KeyCode == Enum.KeyCode.F then
 		Audio.PlayUI("Click")
 		toggleMenuPanel("Forge")
+	elseif input.KeyCode == Enum.KeyCode.K then
+		Audio.PlayUI("Click")
+		toggleMenuPanel("Auras")
 	elseif input.KeyCode == Enum.KeyCode.L then
 		Audio.PlayUI("Click")
 		toggleMenuPanel("Leaderboards")
@@ -1577,6 +1587,42 @@ local function applyProfile(profile: Types.PlayerProfile, reason: string)
 end
 
 ClientState.ProfileChanged:Connect(applyProfile)
+
+local lastUnlockedAuras: number? = nil
+
+local function pulseAurasButton()
+	bumpBadge(aurasButton.badge)
+	setButtonActive(aurasButton, true)
+	task.delay(1.4, function()
+		if activePanel ~= "Auras" then
+			setButtonActive(aurasButton, false)
+		end
+	end)
+end
+
+local function refreshAurasBadge(animate: boolean, forcePulse: boolean?)
+	local unlocked, total = CelestialAuraClient.GetUnlockedCount()
+	local badge = aurasButton.badge
+	badge.Visible = true
+	badge.Text = string.format("%d/%d", unlocked, total)
+	badge.TextColor3 = if total > 0 and unlocked >= total then D.GoldBright else IVORY_TEXT
+
+	local profileLoaded = ClientState.GetProfile() ~= nil
+	if animate and (forcePulse == true or (profileLoaded and lastUnlockedAuras ~= nil and unlocked > lastUnlockedAuras)) then
+		pulseAurasButton()
+	end
+	if profileLoaded then
+		lastUnlockedAuras = unlocked
+	end
+end
+
+CelestialAuraClient.StateChanged:Connect(function()
+	refreshAurasBadge(true, false)
+end)
+
+CelestialAuraClient.AuraUnlocked:Connect(function()
+	refreshAurasBadge(true, true)
+end)
 
 ClientState.HydrationFailed:Connect(function(what: string, errorCode: string)
 	if what == "Profile" then
@@ -1659,10 +1705,10 @@ local function applyResponsiveLayout()
 	local scale = math.max(hudScale.Scale, 0.01)
 	local virtualW = viewport.X / scale
 
-	-- Right Dock: lift anchor to Y = 0.42 and tighten to 52x364 (40x40 buttons, gap 4)
+	-- Right Dock: lift anchor to Y = 0.42 and tighten to 48x368 (36x36 buttons, gap 4)
 	-- so bottom stays strictly above the tactile Jump button and top stays clear of TopBar.
 	local btnSize = if compact then DOCK_COMPACT_BTN_SIZE else DOCK_BTN_SIZE
-	local iconSize = if compact then 24 else 28
+	local iconSize = if compact then 22 else 26
 	local gap = if compact then DOCK_COMPACT_GAP else DOCK_GAP
 	local padX = if compact then DOCK_COMPACT_PAD_X else DOCK_PAD_X
 	local padY = if compact then DOCK_COMPACT_PAD_Y else DOCK_PAD_Y
@@ -1786,3 +1832,5 @@ if existingWeather then
 end
 updateWeatherTeasePill()
 ClientState.Start()
+CelestialAuraClient.Start()
+refreshAurasBadge(false, false)

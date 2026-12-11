@@ -5,8 +5,9 @@
 	SocialHubBuilder on SanctuaryIsle, hydrates Top 3 rankings via
 	GetLeaderboards + PodiumUpdated, renders cached client-side R15 avatars
 	(with twilight celestial mannequin fallback), golden plaques, ProximityPrompt
-	inspection via UIBus.InspectPlayer, and #1 floating companion star + golden
-	sparkle particles.
+	inspection via UIBus.InspectPlayer, #1 floating companion star + golden
+	sparkle particles, and live 3D Celestial Auras (Domain Q) via
+	AuraReplicationController.AttachShowToModel.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -19,33 +20,43 @@ local Shared = ReplicatedStorage:WaitForChild("Shared", 15)
 if not Shared then
 	return
 end
-local ConfigModule = Shared:WaitForChild("Config", 15)
-local RemotesModule = Shared:WaitForChild("Remotes", 15)
-if not ConfigModule or not RemotesModule then
+if
+	not Shared:WaitForChild("Config", 15)
+	or not Shared:WaitForChild("Remotes", 15)
+	or not Shared:WaitForChild("AuraConfig", 15)
+then
 	return
 end
-local Config = require(ConfigModule) :: any
-local Remotes = require(RemotesModule)
+local Config = require(Shared:WaitForChild("Config")) :: any
+local Remotes = require(Shared:WaitForChild("Remotes"))
+local AuraConfig = require(Shared:WaitForChild("AuraConfig"))
 
 local ScriptParent = script.Parent
 local Modules = if ScriptParent then ScriptParent:WaitForChild("Modules", 15) else nil
 if not Modules then
 	return
 end
-local NetModule = Modules:WaitForChild("Net", 15)
-local SettingsModule = Modules:WaitForChild("Settings", 15)
-local UIBusModule = Modules:WaitForChild("UIBus", 15)
-local WorldAssetsModule = Modules:WaitForChild("WorldAssets", 15)
-local ClientStateModule = Modules:WaitForChild("ClientState", 15)
-if not NetModule or not SettingsModule or not UIBusModule or not WorldAssetsModule or not ClientStateModule then
+if
+	not Modules:WaitForChild("Net", 15)
+	or not Modules:WaitForChild("Settings", 15)
+	or not Modules:WaitForChild("UIBus", 15)
+	or not Modules:WaitForChild("WorldAssets", 15)
+	or not Modules:WaitForChild("ClientState", 15)
+	or not Modules:WaitForChild("AuraKit", 15)
+	or not Modules:WaitForChild("CelestialAuraClient", 15)
+	or not Modules:WaitForChild("AuraReplicationController", 15)
+then
 	return
 end
 
-local Net = require(NetModule)
-local Settings = require(SettingsModule)
-local UIBus = require(UIBusModule)
-local WorldAssets = require(WorldAssetsModule)
-local ClientState = require(ClientStateModule)
+local Net = require(script.Parent.Modules.Net)
+local Settings = require(script.Parent.Modules.Settings)
+local UIBus = require(script.Parent.Modules.UIBus)
+local WorldAssets = require(script.Parent.Modules.WorldAssets)
+local ClientState = require(script.Parent.Modules.ClientState)
+local AuraKit = require(script.Parent.Modules.AuraKit)
+local CelestialAuraClient = require(script.Parent.Modules.CelestialAuraClient)
+local AuraReplicationController = require(script.Parent.Modules.AuraReplicationController)
 
 -- Kick off non-blocking resolution of AssetModels immediately
 WorldAssets.peek()
@@ -62,6 +73,15 @@ local SPARKLE_TEXTURE = "rbxassetid://117030931093084"
 local ANIMATE_MAX_DISTANCE = 110
 local ANIMATE_MAX_DISTANCE_SQ = ANIMATE_MAX_DISTANCE * ANIMATE_MAX_DISTANCE
 local DESCRIPTION_FAIL_RETRY_SECONDS = 60
+local MAX_DESCRIPTION_CACHE = 24
+
+local EQUIPPED_AURA_ATTR = "EquippedAuraId"
+local QUALITY_ATTRIBUTE = "AstreiaAuraQuality"
+local AURA_MOUNT_DIST = 105
+local AURA_UNMOUNT_DIST = 120
+local AURA_MOUNT_DIST_MEDIUM = 95
+local AURA_UNMOUNT_DIST_MEDIUM = 110
+local AURA_SYNC_INTERVAL = 0.35
 
 local RANK_COLORS: { [number]: Color3 } = {
 	[1] = Color3.fromRGB(230, 194, 122), -- #E6C27A Or
@@ -122,6 +142,7 @@ type PodiumSlot = {
 	prompt: ProximityPrompt?,
 	promptConn: RBXScriptConnection?,
 	rig: Model?,
+	rigUserId: number?,
 	championVfxPart: BasePart?,
 	championEmitter: ParticleEmitter?,
 	companionModel: Model?,
@@ -131,8 +152,17 @@ type PodiumSlot = {
 	companionGeneration: number,
 	avatarUserId: number?,
 	fullSignature: string,
+	baseStatLabel: string,
 	generation: number,
 	currentUserId: number?,
+	auraHandle: AuraKit.Handle?,
+	mountedAuraId: string?,
+	mountedAuraQuality: string?,
+	desiredAuraId: string?,
+	auraAttrConn: RBXScriptConnection?,
+	auraWatchedPlayer: Player?,
+	auraBuildingRig: Model?,
+	auraGeneration: number,
 }
 
 type PodiumGroup = {
@@ -140,6 +170,10 @@ type PodiumGroup = {
 	slots: { [number]: PodiumSlot },
 	connections: { RBXScriptConnection },
 	centerPos: Vector3,
+}
+
+type SignalDisconnectable = {
+	Disconnect: (self: any) -> (),
 }
 
 local displayFolder = Instance.new("Folder")
@@ -150,6 +184,10 @@ local podiumGroups: { [Model]: PodiumGroup } = {}
 local descriptionCache: { [number]: DescriptionCacheEntry } = {}
 local currentEntries: { [number]: PodiumEntry } = {}
 local hasAuthoritativeData = false
+local scriptDestroyed = false
+local nextAuraSyncAt = 0
+local globalConnections: { RBXScriptConnection } = {}
+local signalConnections: { SignalDisconnectable } = {}
 
 -- ============================================================================
 -- Helpers
@@ -515,6 +553,26 @@ local function sanitizeAndPlaceRig(rig: Model, slot: PodiumSlot, gen: number): b
 	return true
 end
 
+local function pruneDescriptionCache()
+	local count = 0
+	local oldestKey: number? = nil
+	local oldestAt = math.huge
+	for userId, entry in pairs(descriptionCache) do
+		count += 1
+		if entry.cachedAt < oldestAt then
+			oldestAt = entry.cachedAt
+			oldestKey = userId
+		end
+	end
+	if count > MAX_DESCRIPTION_CACHE and oldestKey ~= nil then
+		local evicted = descriptionCache[oldestKey]
+		descriptionCache[oldestKey] = nil
+		if evicted then
+			destroySafe(evicted.description)
+		end
+	end
+end
+
 local function fetchAvatarRig(userId: number, rank: number): Model
 	if userId <= 0 then
 		return buildCelestialMannequin(rank)
@@ -546,11 +604,16 @@ local function fetchAvatarRig(userId: number, rank: number): Model
 				return fetched:Clone()
 			end)
 			if okStore and typeof(stored) == "Instance" and stored:IsA("HumanoidDescription") then
+				local previous = descriptionCache[userId]
+				if previous and previous.description then
+					destroySafe(previous.description)
+				end
 				descriptionCache[userId] = {
 					ok = true,
 					description = stored,
 					cachedAt = now,
 				}
+				pruneDescriptionCache()
 			end
 			descToUse = fetched
 		else
@@ -640,6 +703,24 @@ local function buildCompanionStar(starId: string, assetModels: any): (Model, boo
 	return buildFallbackCompanionStar(starId), false
 end
 
+local function updateChampionSparklesState(slot: PodiumSlot)
+	if slot.rank ~= 1 then
+		return
+	end
+	local emitter = slot.championEmitter
+	if not emitter or not emitter.Parent then
+		return
+	end
+	if slot.auraHandle ~= nil then
+		emitter.Enabled = false
+		emitter.Rate = 0
+		emitter:Clear()
+	else
+		emitter.Enabled = true
+		emitter.Rate = if Settings.reducedMotion() then 3 else 8
+	end
+end
+
 local function ensureChampionSparkles(slot: PodiumSlot)
 	if slot.rank ~= 1 then
 		return
@@ -648,9 +729,7 @@ local function ensureChampionSparkles(slot: PodiumSlot)
 	local vfxCf = surfaceCf * CFrame.new(0, 2.7, 0)
 	if slot.championVfxPart and slot.championVfxPart.Parent then
 		slot.championVfxPart.CFrame = vfxCf
-		if slot.championEmitter then
-			slot.championEmitter.Rate = if Settings.reducedMotion() then 3 else 8
-		end
+		updateChampionSparklesState(slot)
 		return
 	end
 
@@ -689,6 +768,7 @@ local function ensureChampionSparkles(slot: PodiumSlot)
 
 	slot.championVfxPart = vfxPart
 	slot.championEmitter = emitter
+	updateChampionSparklesState(slot)
 end
 
 local function clearChampionEffects(slot: PodiumSlot)
@@ -812,13 +892,265 @@ local function updateSlotPrompt(slot: PodiumSlot, entry: PodiumEntry?)
 end
 
 -- ============================================================================
+-- Celestial Auras on Podium Avatars (Domain Q, Quality & Distance Managed)
+-- ============================================================================
+
+local function getViewerPosition(): Vector3?
+	local character = localPlayer.Character
+	if character then
+		local root = character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			return root.Position
+		end
+	end
+	local cam = Workspace.CurrentCamera
+	return if cam then cam.CFrame.Position else nil
+end
+
+local function getAuraCameraPosition(): Vector3?
+	local cam = Workspace.CurrentCamera
+	if cam then
+		return cam.CFrame.Position
+	end
+	return getViewerPosition()
+end
+
+local function resolveOnlinePlayerAuraId(onlinePlayer: Player?): string?
+	if not onlinePlayer then
+		return nil
+	end
+	local auraId = CelestialAuraClient.GetPlayerEquippedId(onlinePlayer)
+	if auraId and CelestialAuraClient.GetById(auraId) ~= nil then
+		return auraId
+	end
+	return nil
+end
+
+local function updateSlotPlaqueStat(slot: PodiumSlot)
+	local statLabel = slot.statLabel
+	if not statLabel then
+		return
+	end
+	local baseText = slot.baseStatLabel
+	local auraId = slot.desiredAuraId
+	if auraId and auraId ~= "" then
+		local auraCfg = AuraConfig.AurasById[auraId]
+		if auraCfg and auraCfg.Enabled then
+			statLabel.Text = string.format("%s  •  %s", baseText, auraCfg.DisplayName)
+			return
+		end
+	end
+	statLabel.Text = baseText
+end
+
+local function disconnectSlotAuraWatcher(slot: PodiumSlot)
+	if slot.auraAttrConn then
+		slot.auraAttrConn:Disconnect()
+		slot.auraAttrConn = nil
+	end
+	slot.auraWatchedPlayer = nil
+end
+
+local function clearSlotAura(slot: PodiumSlot)
+	slot.auraGeneration += 1
+	local handle = slot.auraHandle
+	slot.auraHandle = nil
+	slot.mountedAuraId = nil
+	slot.mountedAuraQuality = nil
+	if handle then
+		pcall(handle.Destroy)
+	end
+	updateChampionSparklesState(slot)
+end
+
+local function isSlotAuraEligible(
+	group: PodiumGroup,
+	slot: PodiumSlot,
+	quality: AuraKit.Quality,
+	cameraPos: Vector3?
+): boolean
+	if quality == "low" then
+		return false
+	end
+	if quality == "medium" and slot.rank ~= 1 then
+		return false
+	end
+	if not cameraPos then
+		return false
+	end
+
+	local isCurrentlyActive = slot.mountedAuraId ~= nil
+	local maxDist: number
+	if quality == "medium" then
+		maxDist = if isCurrentlyActive then AURA_UNMOUNT_DIST_MEDIUM else AURA_MOUNT_DIST_MEDIUM
+	else
+		maxDist = if isCurrentlyActive then AURA_UNMOUNT_DIST else AURA_MOUNT_DIST
+	end
+
+	local delta = group.centerPos - cameraPos
+	local distSq = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
+	return distSq <= maxDist * maxDist
+end
+
+local function syncSlotAura(
+	group: PodiumGroup,
+	slot: PodiumSlot,
+	qualityOverride: AuraKit.Quality?,
+	cameraPosOverride: Vector3?
+)
+	if scriptDestroyed then
+		return
+	end
+
+	local desiredAuraId = slot.desiredAuraId
+	local rig = slot.rig
+	if
+		not desiredAuraId
+		or desiredAuraId == ""
+		or not rig
+		or rig.Parent == nil
+		or slot.model.Parent == nil
+		or slot.currentUserId == nil
+		or slot.rigUserId ~= slot.currentUserId
+		or not AuraReplicationController.HasShow(desiredAuraId)
+	then
+		if slot.auraHandle ~= nil or slot.mountedAuraId ~= nil then
+			clearSlotAura(slot)
+		end
+		return
+	end
+
+	local quality: AuraKit.Quality = qualityOverride or AuraKit.quality()
+	local cameraPos = cameraPosOverride or getAuraCameraPosition()
+	if not isSlotAuraEligible(group, slot, quality, cameraPos) then
+		if slot.auraHandle ~= nil or slot.mountedAuraId ~= nil then
+			clearSlotAura(slot)
+		end
+		return
+	end
+
+	if slot.mountedAuraId == desiredAuraId and slot.mountedAuraQuality == quality then
+		return
+	end
+
+	clearSlotAura(slot)
+
+	-- Serialize async AttachShowToModel builds per rig so stale cleanup cannot purge a newer show.
+	if slot.auraBuildingRig == rig then
+		return
+	end
+
+	local auraGen = slot.auraGeneration
+	slot.mountedAuraId = desiredAuraId
+	slot.mountedAuraQuality = quality
+	slot.auraBuildingRig = rig
+
+	task.spawn(function()
+		local handle = AuraReplicationController.AttachShowToModel(rig, desiredAuraId, false)
+		local isStale = scriptDestroyed
+			or slot.auraGeneration ~= auraGen
+			or slot.rig ~= rig
+			or rig.Parent == nil
+			or slot.model.Parent == nil
+			or slot.desiredAuraId ~= desiredAuraId
+			or AuraKit.quality() ~= quality
+
+		if isStale then
+			if handle then
+				pcall(handle.Destroy)
+			end
+			if slot.auraGeneration == auraGen then
+				slot.mountedAuraId = nil
+				slot.mountedAuraQuality = nil
+			end
+		elseif handle then
+			slot.auraHandle = handle
+			updateChampionSparklesState(slot)
+		end
+
+		if slot.auraBuildingRig == rig then
+			slot.auraBuildingRig = nil
+		end
+
+		if not scriptDestroyed and slot.model.Parent ~= nil and isStale then
+			syncSlotAura(group, slot)
+		end
+	end)
+end
+
+local function syncAllPodiumAuras()
+	if scriptDestroyed or next(podiumGroups) == nil then
+		return
+	end
+	local quality = AuraKit.quality()
+	local cameraPos = getAuraCameraPosition()
+	for _, group in pairs(podiumGroups) do
+		for rank = 1, 3 do
+			local slot = group.slots[rank]
+			if slot then
+				syncSlotAura(group, slot, quality, cameraPos)
+			end
+		end
+	end
+end
+
+local function refreshSlotAuraState(group: PodiumGroup, slot: PodiumSlot, leavingPlayer: Player?)
+	local userId = slot.currentUserId
+	if userId == nil or userId == 0 then
+		disconnectSlotAuraWatcher(slot)
+		slot.desiredAuraId = nil
+		clearSlotAura(slot)
+		return
+	end
+
+	local onlinePlayer = Players:GetPlayerByUserId(userId)
+	if onlinePlayer == leavingPlayer then
+		onlinePlayer = nil
+	end
+
+	if onlinePlayer then
+		if slot.auraWatchedPlayer ~= onlinePlayer then
+			disconnectSlotAuraWatcher(slot)
+			slot.auraWatchedPlayer = onlinePlayer
+			slot.auraAttrConn = onlinePlayer:GetAttributeChangedSignal(EQUIPPED_AURA_ATTR):Connect(function()
+				if
+					scriptDestroyed
+					or slot.model.Parent == nil
+					or slot.auraWatchedPlayer ~= onlinePlayer
+					or slot.currentUserId ~= onlinePlayer.UserId
+				then
+					return
+				end
+				slot.desiredAuraId = resolveOnlinePlayerAuraId(onlinePlayer)
+				updateSlotPlaqueStat(slot)
+				syncSlotAura(group, slot)
+			end)
+		end
+		slot.desiredAuraId = resolveOnlinePlayerAuraId(onlinePlayer)
+	else
+		disconnectSlotAuraWatcher(slot)
+		slot.desiredAuraId = nil
+	end
+
+	updateSlotPlaqueStat(slot)
+	syncSlotAura(group, slot)
+end
+
+-- ============================================================================
 -- Slot Rendering & Cleanup
 -- ============================================================================
 
 local function clearSlot(slot: PodiumSlot)
 	slot.generation += 1
+	disconnectSlotAuraWatcher(slot)
+	slot.desiredAuraId = nil
+	slot.auraBuildingRig = nil
+	clearSlotAura(slot)
+
 	slot.fullSignature = ""
+	slot.baseStatLabel = ""
 	slot.avatarUserId = nil
+	slot.rigUserId = nil
 	slot.currentUserId = nil
 
 	destroySafe(slot.rig)
@@ -835,14 +1167,21 @@ local function clearSlot(slot: PodiumSlot)
 	slot.promptAnchor = nil
 end
 
-local function applyEntryToSlot(slot: PodiumSlot, entry: PodiumEntry?)
+local function applyEntryToSlot(group: PodiumGroup, slot: PodiumSlot, entry: PodiumEntry?)
 	if not entry then
 		if slot.fullSignature == "__EMPTY__" then
 			return
 		end
 		slot.generation += 1
 		slot.fullSignature = "__EMPTY__"
+		slot.baseStatLabel = "0 capture"
 		slot.avatarUserId = nil
+		slot.rigUserId = nil
+
+		disconnectSlotAuraWatcher(slot)
+		slot.desiredAuraId = nil
+		slot.auraBuildingRig = nil
+		clearSlotAura(slot)
 
 		if slot.nameLabel then
 			slot.nameLabel.Text = "En attente..."
@@ -872,12 +1211,15 @@ local function applyEntryToSlot(slot: PodiumSlot, entry: PodiumEntry?)
 		return
 	end
 	slot.fullSignature = nextSignature
+	slot.baseStatLabel = entry.statLabel
 
 	if slot.nameLabel then
 		slot.nameLabel.Text = entry.displayName
 	end
-	if slot.statLabel then
-		slot.statLabel.Text = entry.statLabel
+
+	local playerChanged = slot.avatarUserId ~= entry.userId
+	if playerChanged then
+		clearSlotAura(slot)
 	end
 
 	updateSlotPrompt(slot, entry)
@@ -886,8 +1228,10 @@ local function applyEntryToSlot(slot: PodiumSlot, entry: PodiumEntry?)
 		updateChampionCompanion(slot, resolvedStarId)
 	end
 
+	refreshSlotAuraState(group, slot)
+
 	-- Avoid rebuilding the 3D avatar if the same player remains on this rank
-	if slot.avatarUserId == entry.userId and slot.rig ~= nil and slot.rig.Parent ~= nil then
+	if not playerChanged and slot.rig ~= nil and slot.rig.Parent ~= nil then
 		return
 	end
 
@@ -899,21 +1243,25 @@ local function applyEntryToSlot(slot: PodiumSlot, entry: PodiumEntry?)
 
 	task.spawn(function()
 		local rig = fetchAvatarRig(targetUserId, rank)
-		if slot.generation ~= gen or slot.model.Parent == nil or slot.standAnchor.Parent == nil then
+		if scriptDestroyed or slot.generation ~= gen or slot.model.Parent == nil or slot.standAnchor.Parent == nil then
 			destroySafe(rig)
 			return
 		end
+		clearSlotAura(slot)
+		slot.rigUserId = nil
 		destroySafe(slot.rig)
 		slot.rig = nil
 		local mounted = sanitizeAndPlaceRig(rig, slot, gen)
 		if not mounted then
 			return
 		end
-		if slot.generation ~= gen or slot.model.Parent == nil or slot.standAnchor.Parent == nil then
+		if scriptDestroyed or slot.generation ~= gen or slot.model.Parent == nil or slot.standAnchor.Parent == nil then
 			destroySafe(rig)
 			return
 		end
 		slot.rig = rig
+		slot.rigUserId = targetUserId
+		syncSlotAura(group, slot)
 	end)
 end
 
@@ -922,7 +1270,7 @@ local function renderAllGroups()
 		for rank = 1, 3 do
 			local slot = group.slots[rank]
 			if slot then
-				applyEntryToSlot(slot, currentEntries[rank])
+				applyEntryToSlot(group, slot, currentEntries[rank])
 			end
 		end
 	end
@@ -956,7 +1304,7 @@ local function tryRegisterSlot(group: PodiumGroup, child: Instance)
 	if not standAnchor then
 		standAnchor = child:WaitForChild("StandAnchor", 5)
 	end
-	if not standAnchor or not standAnchor:IsA("BasePart") then
+	if scriptDestroyed or podiumGroups[group.root] ~= group or not standAnchor or not standAnchor:IsA("BasePart") then
 		return
 	end
 
@@ -974,6 +1322,7 @@ local function tryRegisterSlot(group: PodiumGroup, child: Instance)
 		prompt = nil,
 		promptConn = nil,
 		rig = nil,
+		rigUserId = nil,
 		championVfxPart = nil,
 		championEmitter = nil,
 		companionModel = nil,
@@ -983,8 +1332,17 @@ local function tryRegisterSlot(group: PodiumGroup, child: Instance)
 		companionGeneration = 0,
 		avatarUserId = nil,
 		fullSignature = "",
+		baseStatLabel = "",
 		generation = 0,
 		currentUserId = nil,
+		auraHandle = nil,
+		mountedAuraId = nil,
+		mountedAuraQuality = nil,
+		desiredAuraId = nil,
+		auraAttrConn = nil,
+		auraWatchedPlayer = nil,
+		auraBuildingRig = nil,
+		auraGeneration = 0,
 	}
 
 	group.slots[rank] = slot
@@ -992,7 +1350,7 @@ local function tryRegisterSlot(group: PodiumGroup, child: Instance)
 		group.centerPos = standAnchor.Position
 	end
 
-	applyEntryToSlot(slot, currentEntries[rank])
+	applyEntryToSlot(group, slot, currentEntries[rank])
 end
 
 local function unregisterGroup(root: Model)
@@ -1040,12 +1398,15 @@ end
 for _, tagged in ipairs(CollectionService:GetTagged(PODIUM_TAG)) do
 	registerGroup(tagged)
 end
-CollectionService:GetInstanceAddedSignal(PODIUM_TAG):Connect(registerGroup)
-CollectionService:GetInstanceRemovedSignal(PODIUM_TAG):Connect(function(inst: Instance)
-	if inst:IsA("Model") then
-		unregisterGroup(inst)
-	end
-end)
+table.insert(globalConnections, CollectionService:GetInstanceAddedSignal(PODIUM_TAG):Connect(registerGroup))
+table.insert(
+	globalConnections,
+	CollectionService:GetInstanceRemovedSignal(PODIUM_TAG):Connect(function(inst: Instance)
+		if inst:IsA("Model") then
+			unregisterGroup(inst)
+		end
+	end)
+)
 
 -- ============================================================================
 -- Data Normalization, Hydration & PodiumUpdated Listener
@@ -1204,22 +1565,31 @@ task.spawn(function()
 	local ok, ev = pcall(function()
 		return Remotes.GetEvent("PodiumUpdated", 15)
 	end)
+	if scriptDestroyed then
+		return
+	end
 	if ok and typeof(ev) == "Instance" and ev:IsA("RemoteEvent") then
-		ev.OnClientEvent:Connect(handlePodiumUpdated)
+		table.insert(globalConnections, ev.OnClientEvent:Connect(handlePodiumUpdated))
 		return
 	end
 
 	local okFolder, folder = pcall(Remotes.GetFolder, 10)
+	if scriptDestroyed then
+		return
+	end
 	if okFolder and folder then
 		local existing = folder:FindFirstChild("PodiumUpdated")
 		if existing and existing:IsA("RemoteEvent") then
-			existing.OnClientEvent:Connect(handlePodiumUpdated)
+			table.insert(globalConnections, existing.OnClientEvent:Connect(handlePodiumUpdated))
 		else
-			folder.ChildAdded:Connect(function(child: Instance)
-				if child.Name == "PodiumUpdated" and child:IsA("RemoteEvent") then
-					child.OnClientEvent:Connect(handlePodiumUpdated)
-				end
-			end)
+			table.insert(
+				globalConnections,
+				folder.ChildAdded:Connect(function(child: Instance)
+					if not scriptDestroyed and child.Name == "PodiumUpdated" and child:IsA("RemoteEvent") then
+						table.insert(globalConnections, child.OnClientEvent:Connect(handlePodiumUpdated))
+					end
+				end)
+			)
 		end
 	end
 end)
@@ -1231,10 +1601,13 @@ task.spawn(function()
 
 	local retryDelays = { 2.5, 4.5, 7.0 }
 	for attempt = 1, #retryDelays + 1 do
-		if hasAuthoritativeData then
+		if scriptDestroyed or hasAuthoritativeData then
 			break
 		end
 		local response = Net.invoke("GetLeaderboards", nil, 10)
+		if scriptDestroyed then
+			break
+		end
 		if response.ok and response.data then
 			applyLeaderboardSnapshot(response.data)
 			break
@@ -1250,84 +1623,165 @@ task.spawn(function()
 	end
 end)
 
--- Keep Studio / offline fallback fresh if players join before authoritative leaderboard data exists
-Players.PlayerAdded:Connect(function()
-	if not hasAuthoritativeData then
+-- Refresh displayed podium slots when ranked players join/leave, and keep offline fallback fresh
+table.insert(
+	globalConnections,
+	Players.PlayerAdded:Connect(function(joiningPlayer: Player)
+		if scriptDestroyed then
+			return
+		end
+		if not hasAuthoritativeData then
+			task.defer(function()
+				if not scriptDestroyed and not hasAuthoritativeData then
+					currentEntries = buildPlayersFallback()
+					renderAllGroups()
+				end
+			end)
+		end
+		for _, group in pairs(podiumGroups) do
+			for rank = 1, 3 do
+				local slot = group.slots[rank]
+				if slot and slot.currentUserId == joiningPlayer.UserId then
+					refreshSlotAuraState(group, slot)
+				end
+			end
+		end
+	end)
+)
+
+table.insert(
+	globalConnections,
+	Players.PlayerRemoving:Connect(function(leavingPlayer: Player)
+		if scriptDestroyed then
+			return
+		end
+		for _, group in pairs(podiumGroups) do
+			for rank = 1, 3 do
+				local slot = group.slots[rank]
+				if slot and (slot.currentUserId == leavingPlayer.UserId or slot.auraWatchedPlayer == leavingPlayer) then
+					refreshSlotAuraState(group, slot, leavingPlayer)
+				end
+			end
+		end
+	end)
+)
+
+-- Immediately re-evaluate podium 3D auras when the local player's aura quality tier override changes
+table.insert(
+	globalConnections,
+	localPlayer:GetAttributeChangedSignal(QUALITY_ATTRIBUTE):Connect(function()
 		task.defer(function()
-			if not hasAuthoritativeData then
-				currentEntries = buildPlayersFallback()
-				renderAllGroups()
+			if not scriptDestroyed then
+				nextAuraSyncAt = os.clock() + AURA_SYNC_INTERVAL
+				syncAllPodiumAuras()
 			end
 		end)
-	end
-end)
+	end)
+)
 
-UIBus.FocusModeChanged:Connect(function(focused: boolean)
-	for _, group in pairs(podiumGroups) do
-		for _, slot in pairs(group.slots) do
-			if slot.prompt and slot.prompt.Parent then
-				slot.prompt.Enabled = (not focused) and (slot.currentUserId ~= nil)
-			end
-		end
-	end
-end)
-
-Settings.Changed:Connect(function(key)
-	if key == "ReducedMotion" then
-		local reduced = Settings.reducedMotion()
+table.insert(
+	signalConnections,
+	UIBus.FocusModeChanged:Connect(function(focused: boolean)
 		for _, group in pairs(podiumGroups) do
-			local first = group.slots[1]
-			if first then
-				if first.championEmitter then
-					first.championEmitter.Rate = if reduced then 3 else 8
-				end
-				if reduced and first.companionModel and first.companionBaseCf then
-					first.companionModel:PivotTo(first.companionBaseCf)
+			for _, slot in pairs(group.slots) do
+				if slot.prompt and slot.prompt.Parent then
+					slot.prompt.Enabled = (not focused) and (slot.currentUserId ~= nil)
 				end
 			end
 		end
-	end
-end)
+	end)
+)
 
--- ============================================================================
--- Single Micro-Loop for #1 Floating Companion Star (only within 110 studs)
--- ============================================================================
-
-local function getViewerPosition(): Vector3?
-	local character = localPlayer.Character
-	if character then
-		local root = character:FindFirstChild("HumanoidRootPart")
-		if root and root:IsA("BasePart") then
-			return root.Position
-		end
-	end
-	local cam = Workspace.CurrentCamera
-	return if cam then cam.CFrame.Position else nil
-end
-
-RunService.Heartbeat:Connect(function()
-	if next(podiumGroups) == nil or Settings.reducedMotion() then
-		return
-	end
-	local viewerPos = getViewerPosition()
-	if not viewerPos then
-		return
-	end
-
-	local t = os.clock()
-	local bobY = math.sin(t * 2.0) * 0.24
-	local swayX = math.cos(t * 1.15) * 0.22
-	local swayZ = math.sin(t * 1.15) * 0.16
-	local spin = CFrame.Angles(0, t * 0.9, 0)
-
-	for _, group in pairs(podiumGroups) do
-		local delta = group.centerPos - viewerPos
-		if delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z < ANIMATE_MAX_DISTANCE_SQ then
-			local first = group.slots[1]
-			if first and first.companionModel and first.companionModel.Parent and first.companionBaseCf then
-				local targetCf = first.companionBaseCf * CFrame.new(swayX, bobY, swayZ) * spin
-				first.companionModel:PivotTo(targetCf)
+table.insert(
+	signalConnections,
+	Settings.Changed:Connect(function(key)
+		if key == "ReducedMotion" then
+			local reduced = Settings.reducedMotion()
+			for _, group in pairs(podiumGroups) do
+				local first = group.slots[1]
+				if first then
+					updateChampionSparklesState(first)
+					if reduced and first.companionModel and first.companionBaseCf then
+						first.companionModel:PivotTo(first.companionBaseCf)
+					end
+				end
 			end
 		end
+	end)
+)
+
+-- ============================================================================
+-- Single Micro-Loop for #1 Companion Star (<= 110 studs) & Throttled Aura Culling
+-- ============================================================================
+
+table.insert(
+	globalConnections,
+	RunService.Heartbeat:Connect(function()
+		if scriptDestroyed or next(podiumGroups) == nil then
+			return
+		end
+
+		local t = os.clock()
+		if t >= nextAuraSyncAt then
+			nextAuraSyncAt = t + AURA_SYNC_INTERVAL
+			syncAllPodiumAuras()
+		end
+
+		if Settings.reducedMotion() then
+			return
+		end
+
+		local viewerPos = getViewerPosition()
+		if not viewerPos then
+			return
+		end
+
+		local bobY = math.sin(t * 2.0) * 0.24
+		local swayX = math.cos(t * 1.15) * 0.22
+		local swayZ = math.sin(t * 1.15) * 0.16
+		local spin = CFrame.Angles(0, t * 0.9, 0)
+
+		for _, group in pairs(podiumGroups) do
+			local delta = group.centerPos - viewerPos
+			if delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z < ANIMATE_MAX_DISTANCE_SQ then
+				local first = group.slots[1]
+				if first and first.companionModel and first.companionModel.Parent and first.companionBaseCf then
+					local targetCf = first.companionBaseCf * CFrame.new(swayX, bobY, swayZ) * spin
+					first.companionModel:PivotTo(targetCf)
+				end
+			end
+		end
+	end)
+)
+
+script.Destroying:Connect(function()
+	if scriptDestroyed then
+		return
 	end
+	scriptDestroyed = true
+
+	for _, conn in ipairs(globalConnections) do
+		conn:Disconnect()
+	end
+	table.clear(globalConnections)
+
+	for _, conn in ipairs(signalConnections) do
+		conn:Disconnect()
+	end
+	table.clear(signalConnections)
+
+	local rootsToClear: { Model } = {}
+	for root in pairs(podiumGroups) do
+		table.insert(rootsToClear, root)
+	end
+	for _, root in ipairs(rootsToClear) do
+		unregisterGroup(root)
+	end
+
+	for userId, entry in pairs(descriptionCache) do
+		destroySafe(entry.description)
+		descriptionCache[userId] = nil
+	end
+
+	destroySafe(displayFolder)
 end)

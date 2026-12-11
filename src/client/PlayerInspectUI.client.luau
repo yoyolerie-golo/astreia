@@ -1,9 +1,10 @@
 --!strict
 --[[
-	ASTREIA - Player Inspection UI (V6.5 Phase 3)
+	ASTREIA - Player Inspection UI (V6.5 Phase 3 + Celestial Auras)
 	Floating ornate player profile card displaying avatar, equipped title,
-	3D companion & rarest star showcases (via StarViewport), total catches,
-	Codex progress, and quick Trade invite action.
+	3D companion & rarest star showcases (via StarViewport), live equipped
+	Celestial Aura banner (via AuraEmblems), total catches, Codex progress,
+	and quick Trade invite action.
 
 	Triggers:
 	  1. UIBus.InspectPlayer:Fire(userId) (Leaderboards, HubPodiums)
@@ -33,6 +34,8 @@ local Net = require(Modules:WaitForChild("Net"))
 local Settings = require(Modules:WaitForChild("Settings"))
 local Ornate = require(Modules:WaitForChild("Ornate"))
 local Widgets = require(Modules:WaitForChild("Widgets"))
+local CelestialAuraClient = require(Modules:WaitForChild("CelestialAuraClient"))
+local AuraEmblems = require(Modules:WaitForChild("AuraEmblems"))
 local StarViewport = require(script.Parent:WaitForChild("StarViewport"))
 
 local create = UIUtil.create
@@ -44,19 +47,21 @@ local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
 
 ClientState.Start()
+CelestialAuraClient.Start()
 
 -- ============================================================================
 -- Constants & types
 -- ============================================================================
 
 local CARD_W = 420
-local CARD_H = 454
+local CARD_H = 524
 local FIT_MARGIN = 16
 local RAYCAST_MAX_DISTANCE = 65
 local CLICK_DEBOUNCE_SECONDS = 0.25
 local PROMPT_NAME = "AstreiaInspectPrompt"
 local INSPECT_BLUR_OWNER = "PlayerInspect"
 local INSPECT_BLUR_SIZE = 6
+local EQUIPPED_AURA_ATTR = "EquippedAuraId"
 
 local OPEN_TWEEN = TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local CLOSE_TWEEN = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
@@ -159,6 +164,56 @@ local function makeEmptyOrb(parent: Instance, tint: Color3, z: number)
 	})
 	local s = Ornate.star(ring, 28, tint, 0, z + 1)
 	s.Position = UDim2.fromScale(0.5, 0.5)
+end
+
+local function makeEmptyAuraOrb(parent: Instance, z: number)
+	local ring: Frame = create("Frame", {
+		Name = "EmptyAuraOrb",
+		BackgroundColor3 = D.WindowBottom,
+		BackgroundTransparency = 0.35,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(40, 40),
+		ZIndex = z,
+		Parent = parent,
+	}, {
+		UIUtil.corner(UDim.new(1, 0)),
+		create("UIStroke", {
+			Color = D.CardStroke,
+			Thickness = 1.2,
+			Transparency = 0.45,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
+	})
+	local s = Ornate.star(ring, 18, D.Muted, 0, z + 1)
+	s.Position = UDim2.fromScale(0.5, 0.5)
+end
+
+local function makeAuraRarityChip(parent: Instance, text: string, color: Color3, z: number): TextLabel
+	local readable = color:Lerp(Color3.new(1, 1, 1), 0.22)
+	return create("TextLabel", {
+		Name = "AuraRarityChip",
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.8,
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 18),
+		FontFace = DSF.BodyBold,
+		Text = text,
+		TextColor3 = readable,
+		TextSize = 10,
+		LayoutOrder = 1,
+		ZIndex = z,
+		Parent = parent,
+	}, {
+		UIUtil.corner(UDim.new(0, 5)),
+		UIUtil.padding(0, 7),
+		create("UIStroke", {
+			Color = color,
+			Thickness = 1,
+			Transparency = 0.32,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
+	})
 end
 
 local function resolveTradeErrorMessage(response: Net.Response): (string, UIBus.ToastKind)
@@ -469,12 +524,161 @@ local _, companionStroke, companionViewportHost, companionNameLabel, companionCh
 local _, rarestStroke, rarestViewportHost, rarestNameLabel, rarestChipsRow =
 	buildShowcaseCard("RarestStarCard", "ÉTOILE LA PLUS RARE", UDim2.fromScale(1, 0), 1)
 
+-- Celestial Aura banner (compact 68 px band between showcases and stats) -----
+
+local auraBanner, auraBannerStroke = Ornate.card({
+	Name = "AuraBanner",
+	Position = UDim2.fromOffset(20, 304),
+	Size = UDim2.new(1, -40, 0, 68),
+	ZIndex = 5,
+	Parent = window,
+}, false)
+
+local auraInnerHairline: Frame = create("Frame", {
+	Name = "InnerHairline",
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.new(1, -6, 1, -6),
+	Visible = false,
+	ZIndex = 6,
+	Parent = auraBanner,
+}, {
+	UIUtil.corner(UDim.new(0, 6)),
+	create("UIStroke", {
+		Color = D.Gold,
+		Thickness = 1,
+		Transparency = 0.55,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}),
+})
+
+local auraTintClip: Frame = create("Frame", {
+	Name = "TintClip",
+	BackgroundTransparency = 1,
+	ClipsDescendants = true,
+	Size = UDim2.fromScale(1, 1),
+	ZIndex = 5,
+	Parent = auraBanner,
+}, {
+	UIUtil.corner(DS.CardCorner),
+})
+
+local auraTint: Frame = create("Frame", {
+	Name = "AuraTint",
+	BackgroundColor3 = D.Gold,
+	BackgroundTransparency = 0.88,
+	BorderSizePixel = 0,
+	Size = UDim2.fromScale(1, 1),
+	Visible = false,
+	ZIndex = 5,
+	Parent = auraTintClip,
+}, {
+	create("UIGradient", {
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.2),
+			NumberSequenceKeypoint.new(0.55, 0.82),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	}),
+})
+
+local auraSlot: Frame = create("Frame", {
+	Name = "AuraSlot",
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0, 12, 0.5, 0),
+	Size = UDim2.fromOffset(46, 46),
+	ZIndex = 7,
+	Parent = auraBanner,
+})
+
+local auraInfoBlock: Frame = create("Frame", {
+	Name = "AuraInfo",
+	BackgroundTransparency = 1,
+	Position = UDim2.fromOffset(68, 7),
+	Size = UDim2.new(1, -80, 1, -14),
+	ZIndex = 7,
+	Parent = auraBanner,
+})
+
+local auraTopRow: Frame = create("Frame", {
+	Name = "TopRow",
+	BackgroundTransparency = 1,
+	Position = UDim2.fromOffset(0, 0),
+	Size = UDim2.new(1, 0, 0, 18),
+	ZIndex = 7,
+	Parent = auraInfoBlock,
+})
+
+local auraCaptionLabel: TextLabel = create("TextLabel", {
+	Name = "Caption",
+	BackgroundTransparency = 1,
+	Position = UDim2.fromOffset(0, 0),
+	Size = UDim2.new(1, -108, 1, 0),
+	FontFace = DSF.BodyBold,
+	Text = "AURA CÉLESTE",
+	TextColor3 = D.Gold,
+	TextSize = 10,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	ZIndex = 8,
+	Parent = auraTopRow,
+})
+
+local auraRarityHost: Frame = create("Frame", {
+	Name = "RarityHost",
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.new(1, 0, 0.5, 0),
+	Size = UDim2.fromOffset(108, 18),
+	ZIndex = 8,
+	Parent = auraTopRow,
+}, {
+	create("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		HorizontalAlignment = Enum.HorizontalAlignment.Right,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}),
+})
+
+local auraNameLabel: TextLabel = create("TextLabel", {
+	Name = "AuraName",
+	BackgroundTransparency = 1,
+	Position = UDim2.fromOffset(0, 18),
+	Size = UDim2.new(1, 0, 0, 18),
+	FontFace = DSF.BodyBold,
+	Text = "",
+	TextColor3 = Theme.Colors.Ink,
+	TextSize = 14,
+	TextTruncate = Enum.TextTruncate.AtEnd,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	ZIndex = 8,
+	Parent = auraInfoBlock,
+})
+
+local auraDescLabel: TextLabel = create("TextLabel", {
+	Name = "AuraDescription",
+	BackgroundTransparency = 1,
+	Position = UDim2.fromOffset(0, 37),
+	Size = UDim2.new(1, 0, 0, 16),
+	FontFace = DSF.Body,
+	Text = "",
+	TextColor3 = D.Secondary,
+	TextSize = 11,
+	TextTruncate = Enum.TextTruncate.AtEnd,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Visible = false,
+	ZIndex = 8,
+	Parent = auraInfoBlock,
+})
+
 -- Twilight stats bar (2 compact tiles) ---------------------------------------
 
 local statsRow: Frame = create("Frame", {
 	Name = "StatsRow",
 	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(20, 306),
+	Position = UDim2.fromOffset(20, 382),
 	Size = UDim2.new(1, -40, 0, 60),
 	ZIndex = 5,
 	Parent = window,
@@ -527,7 +731,7 @@ local indexValueLabel = buildStatTile("IndexTile", "INDEX STELLAIRE", D.Title, U
 local footer: Frame = create("Frame", {
 	Name = "Footer",
 	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(20, 382),
+	Position = UDim2.fromOffset(20, 456),
 	Size = UDim2.new(1, -40, 0, 46),
 	ZIndex = 6,
 	Parent = window,
@@ -567,7 +771,147 @@ local currentData: InspectData? = nil
 local tradeBusy = false
 local lastClickInspectAt = 0
 
+local watchedAuraPlayer: Player? = nil
+local equippedAuraConn: RBXScriptConnection? = nil
+local activeAuraRing: Frame? = nil
+local auraSpinConn: RBXScriptConnection? = nil
+
 local inspectPrompts: { [Player]: ProximityPrompt } = {}
+
+local function syncAuraSpinLoop()
+	local shouldSpin = isOpen and activeAuraRing ~= nil and not Settings.reducedMotion()
+	if shouldSpin then
+		if auraSpinConn == nil then
+			auraSpinConn = RunService.RenderStepped:Connect(function(dt: number)
+				local ring = activeAuraRing
+				if not isOpen or ring == nil or ring.Parent == nil or Settings.reducedMotion() then
+					if auraSpinConn then
+						auraSpinConn:Disconnect()
+						auraSpinConn = nil
+					end
+					return
+				end
+				ring.Rotation = (ring.Rotation + dt * 11) % 360
+			end)
+		end
+	elseif auraSpinConn ~= nil then
+		auraSpinConn:Disconnect()
+		auraSpinConn = nil
+	end
+end
+
+local function clearAuraSlot()
+	activeAuraRing = nil
+	syncAuraSpinLoop()
+	clearContainer(auraSlot)
+	clearContainer(auraRarityHost)
+end
+
+local function unbindAuraWatcher()
+	if equippedAuraConn then
+		equippedAuraConn:Disconnect()
+		equippedAuraConn = nil
+	end
+	watchedAuraPlayer = nil
+end
+
+local function renderAuraSection(onlinePlayer: Player?)
+	clearAuraSlot()
+
+	if onlinePlayer == nil then
+		auraBannerStroke.Color = D.CardStroke
+		auraBannerStroke.Thickness = DS.CardStroke
+		auraBannerStroke.Transparency = 0.3
+		auraInnerHairline.Visible = false
+		auraTint.Visible = false
+		auraCaptionLabel.TextTransparency = 0.3
+		makeEmptyAuraOrb(auraSlot, 7)
+
+		auraNameLabel.FontFace = DSF.Body
+		auraNameLabel.TextSize = 11
+		auraNameLabel.TextColor3 = Theme.Colors.InkMuted
+		auraNameLabel.TextWrapped = true
+		auraNameLabel.Position = UDim2.fromOffset(0, 20)
+		auraNameLabel.Size = UDim2.new(1, 0, 0, 30)
+		auraNameLabel.TextYAlignment = Enum.TextYAlignment.Top
+		auraNameLabel.Text = "Aura céleste visible en jeu (joueur hors-ligne)"
+		auraDescLabel.Visible = false
+		return
+	end
+
+	local auraId = CelestialAuraClient.GetPlayerEquippedId(onlinePlayer)
+	local aura = if auraId then CelestialAuraClient.GetById(auraId) else nil
+	if aura then
+		local rarityCfg = if Config.RaritiesById then Config.RaritiesById[aura.Rarity] else nil
+		local rarityColor = if rarityCfg and typeof(rarityCfg.Color) == "Color3"
+			then rarityCfg.Color :: Color3
+			else D.Gold
+		local rarityName = if rarityCfg and type(rarityCfg.DisplayName) == "string"
+			then rarityCfg.DisplayName :: string
+			else aura.Rarity
+		local palette = AuraEmblems.getPalette(aura.Id)
+
+		local _, ring = AuraEmblems.build(auraSlot, aura.Id, 46, false, 7)
+		activeAuraRing = ring
+		syncAuraSpinLoop()
+
+		auraBannerStroke.Color = rarityColor
+		auraBannerStroke.Thickness = 1.6
+		auraBannerStroke.Transparency = 0.12
+		auraInnerHairline.Visible = true
+		auraTint.BackgroundColor3 = palette.primary
+		auraTint.Visible = true
+		auraCaptionLabel.TextTransparency = 0
+
+		makeAuraRarityChip(auraRarityHost, rarityName, rarityColor, 8)
+
+		auraNameLabel.FontFace = DSF.BodyBold
+		auraNameLabel.TextSize = 14
+		auraNameLabel.TextColor3 = Theme.Colors.Ink
+		auraNameLabel.TextWrapped = false
+		auraNameLabel.Position = UDim2.fromOffset(0, 18)
+		auraNameLabel.Size = UDim2.new(1, 0, 0, 18)
+		auraNameLabel.TextYAlignment = Enum.TextYAlignment.Center
+		auraNameLabel.Text = aura.DisplayName
+
+		auraDescLabel.Text = aura.Description
+		auraDescLabel.Visible = true
+	else
+		auraBannerStroke.Color = D.CardStroke
+		auraBannerStroke.Thickness = DS.CardStroke
+		auraBannerStroke.Transparency = 0.25
+		auraInnerHairline.Visible = false
+		auraTint.Visible = false
+		auraCaptionLabel.TextTransparency = 0.25
+		makeEmptyAuraOrb(auraSlot, 7)
+
+		auraNameLabel.FontFace = DSF.Body
+		auraNameLabel.TextSize = 12
+		auraNameLabel.TextColor3 = Theme.Colors.InkMuted
+		auraNameLabel.TextWrapped = false
+		auraNameLabel.Position = UDim2.fromOffset(0, 22)
+		auraNameLabel.Size = UDim2.new(1, 0, 0, 22)
+		auraNameLabel.TextYAlignment = Enum.TextYAlignment.Center
+		auraNameLabel.Text = "Aucune aura céleste équipée"
+		auraDescLabel.Visible = false
+	end
+end
+
+local function bindAuraWatcher(targetUserId: number)
+	unbindAuraWatcher()
+	local onlinePlayer = Players:GetPlayerByUserId(targetUserId)
+	renderAuraSection(onlinePlayer)
+
+	if onlinePlayer then
+		watchedAuraPlayer = onlinePlayer
+		equippedAuraConn = onlinePlayer:GetAttributeChangedSignal(EQUIPPED_AURA_ATTR):Connect(function()
+			if not isOpen or currentData == nil or currentData.userId ~= targetUserId then
+				return
+			end
+			renderAuraSection(onlinePlayer)
+		end)
+	end
+end
 
 local function syncPromptsEnabled()
 	local enabled = not UIBus.IsFocused() and not isOpen
@@ -589,7 +933,7 @@ local function computeFitScale(): number
 	local fitX = (available.X - 2 * FIT_MARGIN) / CARD_W
 	local fitY = safeHeight / CARD_H
 	cardRoot.Position = UDim2.new(0.5, 0, 0.5, math.round(topInsetVirtual * 0.5))
-	return math.clamp(math.min(1, fitX, fitY), 0.55, 1)
+	return math.clamp(math.min(1, fitX, fitY), 0.48, 1)
 end
 
 local function setTradeButtonState(enabled: boolean, label: string)
@@ -626,6 +970,8 @@ end
 
 local function renderLoadingState(targetUserId: number, requestGen: number)
 	currentData = nil
+	unbindAuraWatcher()
+	clearAuraSlot()
 	clearContainer(companionViewportHost)
 	clearContainer(companionChipsRow)
 	clearContainer(rarestViewportHost)
@@ -648,6 +994,23 @@ local function renderLoadingState(targetUserId: number, requestGen: number)
 	companionNameLabel.Text = "..."
 	makeEmptyOrb(rarestViewportHost, D.Gold, 7)
 	rarestNameLabel.Text = "..."
+
+	auraBannerStroke.Color = D.CardStroke
+	auraBannerStroke.Thickness = DS.CardStroke
+	auraBannerStroke.Transparency = 0.25
+	auraInnerHairline.Visible = false
+	auraTint.Visible = false
+	auraCaptionLabel.TextTransparency = 0.25
+	makeEmptyAuraOrb(auraSlot, 7)
+	auraNameLabel.FontFace = DSF.Body
+	auraNameLabel.TextSize = 12
+	auraNameLabel.TextColor3 = Theme.Colors.InkMuted
+	auraNameLabel.TextWrapped = false
+	auraNameLabel.Position = UDim2.fromOffset(0, 22)
+	auraNameLabel.Size = UDim2.new(1, 0, 0, 22)
+	auraNameLabel.TextYAlignment = Enum.TextYAlignment.Center
+	auraNameLabel.Text = "..."
+	auraDescLabel.Visible = false
 
 	caughtValueLabel.Text = "-"
 	indexValueLabel.Text = string.format("- / %d", getTotalStarsCount())
@@ -779,6 +1142,9 @@ local function renderInspectData(data: InspectData, requestGen: number)
 		})
 	end
 
+	-- Live Celestial Aura band (authoritative replicated EquippedAuraId attribute)
+	bindAuraWatcher(data.userId)
+
 	-- Stats tiles
 	local totalCaught = if type(data.totalCaught) == "number" then math.max(0, math.floor(data.totalCaught)) else 0
 	local discovered = if type(data.discoveredCount) == "number" then math.max(0, math.floor(data.discoveredCount)) else 0
@@ -811,6 +1177,9 @@ local function closeInspect(silent: boolean?)
 	openGen += 1
 	currentData = nil
 	tradeBusy = false
+	unbindAuraWatcher()
+	activeAuraRing = nil
+	syncAuraSpinLoop()
 	UIBus.SetModalBlur(INSPECT_BLUR_OWNER, false)
 	syncPromptsEnabled()
 
@@ -822,6 +1191,7 @@ local function closeInspect(silent: boolean?)
 	if silent or Settings.reducedMotion() then
 		screenGui.Enabled = false
 		backdrop.BackgroundTransparency = 1
+		clearAuraSlot()
 		clearContainer(companionViewportHost)
 		clearContainer(rarestViewportHost)
 		return
@@ -833,6 +1203,7 @@ local function closeInspect(silent: boolean?)
 	tween.Completed:Once(function()
 		if closeGen == openGen and not isOpen then
 			screenGui.Enabled = false
+			clearAuraSlot()
 			clearContainer(companionViewportHost)
 			clearContainer(rarestViewportHost)
 		end
@@ -900,6 +1271,7 @@ local function refitIfOpen()
 end
 screenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(refitIfOpen)
 canvasScale:GetPropertyChangedSignal("Scale"):Connect(refitIfOpen)
+local topbarConn = GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(refitIfOpen)
 
 -- ============================================================================
 -- Button & modal event bindings
@@ -933,11 +1305,15 @@ UIUtil.bindButton(tradeButton, function()
 		tradeBusy = false
 		if response.ok then
 			Toast.show("Invitation d'échange envoyée à " .. tostring(data.displayName or "ce veilleur") .. " (30 s).", "Success", 3)
-			closeInspect(true)
+			if currentData == data then
+				closeInspect(true)
+			end
 		else
 			local msg, kind = resolveTradeErrorMessage(response)
 			Toast.show(msg, kind, 3)
-			closeInspect(true)
+			if currentData == data then
+				closeInspect(true)
+			end
 		end
 	end)
 end, { silent = true })
@@ -1133,6 +1509,12 @@ for _, other in Players:GetPlayers() do
 end
 Players.PlayerAdded:Connect(attachInspectPrompt)
 Players.PlayerRemoving:Connect(function(other: Player)
+	if watchedAuraPlayer == other then
+		unbindAuraWatcher()
+		if isOpen and currentData and currentData.userId == other.UserId then
+			renderAuraSection(nil)
+		end
+	end
 	local addConn = charAddedConns[other]
 	if addConn then
 		addConn:Disconnect()
@@ -1144,4 +1526,29 @@ Players.PlayerRemoving:Connect(function(other: Player)
 		charRemovingConns[other] = nil
 	end
 	destroyPromptFor(other)
+end)
+
+-- React immediately if the player toggles ReducedMotion while inspecting an aura
+local settingsConn = Settings.Changed:Connect(function(key)
+	if key == "ReducedMotion" then
+		syncAuraSpinLoop()
+	end
+end)
+
+script.Destroying:Connect(function()
+	unbindAuraWatcher()
+	clearAuraSlot()
+	topbarConn:Disconnect()
+	settingsConn:Disconnect()
+	for other, conn in charAddedConns do
+		conn:Disconnect()
+		charAddedConns[other] = nil
+	end
+	for other, conn in charRemovingConns do
+		conn:Disconnect()
+		charRemovingConns[other] = nil
+	end
+	for other in inspectPrompts do
+		destroyPromptFor(other)
+	end
 end)

@@ -18,7 +18,7 @@ local TweenService = game:GetService("TweenService")
 local Signal = require(script.Parent.Signal)
 local Settings = require(script.Parent.Settings)
 
-export type PanelName = "Inventory" | "Index" | "Gacha" | "Settings" | "Shop" | "Photo" | "Quests" | "Leaderboards" | "DailyLogin" | "RobuxShop" | "TradeHistory" | "Forge"
+export type PanelName = "Inventory" | "Index" | "Gacha" | "Settings" | "Shop" | "Photo" | "Quests" | "Leaderboards" | "DailyLogin" | "RobuxShop" | "TradeHistory" | "Forge" | "Auras"
 export type ToastKind = "Info" | "Success" | "Warning" | "Error" | "Rare"
 
 local UIBus = {}
