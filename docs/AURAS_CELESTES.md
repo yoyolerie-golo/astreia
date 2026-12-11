@@ -78,6 +78,8 @@ Réservé à Studio, au créateur de la place et à `Config.AdminUserIds` (même
 | `/testauras unlock all` | Débloque les 7 |
 | `/testauras equip <auraId>` | Équipe via le même chemin que le remote (refusé si non possédée) |
 | `/testauras unequip` | Retire l'aura |
+| `/testauras simulate catch <starId> [weatherId]` | Rejoue seulement la vérification des conditions de capture (météo actuelle si omise) ; ne donne ni étoile ni Stardust |
+| `/testauras simulate comet` | Rejoue seulement la vérification d'une récolte de comète |
 | `/testauras eval` | Force la réévaluation des conditions d'état |
 | `/testauras reset` | Studio : efface les Auras Célestes **de l'admin uniquement** ; les conditions d'état les redonnent aussitôt. Serveur live : exige `/testauras reset confirmer` |
 
@@ -90,3 +92,4 @@ Scénarios de test conseillés :
 4. `/testv7 secret CrimsonZenith` puis capture : BloodPetals se débloque (source `Catch`).
 5. `/adminweather AuroraBorealis`, `/admindrop BorealShard none Catch` ne compte pas (ce n'est pas une capture) ; une vraie capture d'Éclat Boréal pendant l'aurore débloque AuroraWhale.
 6. `/admincomet` puis récolte : GreatCometWake (source `Comet`).
+7. Sans attendre la météo : `/testauras simulate catch BorealShard AuroraBorealis` débloque AuroraWhale ; `simulate catch BorealShard BloodMoon` ne débloque rien ; `simulate comet` débloque GreatCometWake.

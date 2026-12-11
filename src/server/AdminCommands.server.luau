@@ -24,7 +24,7 @@
 	  /testv5 [all|forge|afk|ritual|badge] (Studio uniquement : test rapide V5)
 	  /testv65 [all|streak [0..25]|tease [weatherId] [5..180]|podiums] (Studio / admin autorisé : test rapide V6.5)
 	  /testv7 [all|telescope|constellation [id|all]|secret [starId]|lore|portal] (Studio / admin autorisé : test rapide V7)
-	  /testauras [etat|unlock <auraId|all>|equip <auraId>|unequip|eval|reset [confirmer]] (Studio / admin autorisé : Auras Célestes)
+	  /testauras [etat|unlock <auraId|all>|equip <auraId>|unequip|simulate catch <starId> [weatherId]|simulate comet|eval|reset [confirmer]] (Studio / admin autorisé : Auras Célestes)
 	ServerScriptService.Server.AdminCommands
 ]]
 
@@ -1469,7 +1469,7 @@ for _, auraCfg in AuraConfig.Auras do
 	auraLookupByLower[string.lower(auraCfg.Id)] = auraCfg.Id
 end
 
-local function handleTestAuras(player: Player, rawMode: string?, rawArg: string?)
+local function handleTestAuras(player: Player, rawMode: string?, rawArg: string?, rawArg3: string?, rawArg4: string?)
 	if not isAuthorizedAdmin(player) then
 		warn("[ASTREIA.AdminCommands] /testauras est réservé à Studio et aux administrateurs autorisés.")
 		return
@@ -1544,6 +1544,30 @@ local function handleTestAuras(player: Player, rawMode: string?, rawArg: string?
 			warn(string.format("%s : refusé (%s) %s", tag, tostring(errCode), tostring(errMessage)))
 		end
 		printState()
+	elseif mode == "simulate" then
+		-- Runs only the aura event hooks: no star, Stardust or comet is granted.
+		if arg == "comet" then
+			auraService.OnCometHarvest(player)
+			print(tag .. " : récolte de comète simulée.")
+		elseif arg == "catch" then
+			local starId = if rawArg3 then starLookupByLower[string.lower(rawArg3)] else nil
+			local weatherId = if rawArg4 then weatherLookupByLower[string.lower(rawArg4)] else WeatherSystem.GetCurrentWeatherState().WeatherId
+			if not starId or not weatherId then
+				warn(string.format(
+					"%s : étoile '%s' ou météo '%s' inconnue. Usage : /testauras simulate catch <starId> [weatherId]",
+					tag,
+					tostring(rawArg3),
+					tostring(rawArg4)
+				))
+				return
+			end
+			auraService.OnCatch(player, starId, weatherId)
+			print(string.format("%s : capture simulée de %s pendant %s.", tag, starId, weatherId))
+		else
+			warn(tag .. " : usage : /testauras simulate catch <starId> [weatherId] | /testauras simulate comet")
+			return
+		end
+		printState()
 	elseif mode == "eval" then
 		auraService.EvaluatePlayer(player, "AdminTest")
 		printState()
@@ -1558,7 +1582,7 @@ local function handleTestAuras(player: Player, rawMode: string?, rawArg: string?
 		task.delay(0.5, printState)
 	else
 		warn(string.format(
-			"%s : sous-commande inconnue '%s'. Usage : /testauras [etat | unlock <auraId|all> | equip <auraId> | unequip | eval | reset [confirmer]]",
+			"%s : sous-commande inconnue '%s'. Usage : /testauras [etat | unlock <auraId|all> | equip <auraId> | unequip | simulate catch <starId> [weatherId] | simulate comet | eval | reset [confirmer]]",
 			tag,
 			mode
 		))
@@ -1867,7 +1891,7 @@ local function onAdminMessage(player: Player, message: string)
 	elseif lowerCmd == "testv7" then
 		handleTestV7(player, tokens[2], tokens[3])
 	elseif lowerCmd == "testauras" then
-		handleTestAuras(player, tokens[2], tokens[3])
+		handleTestAuras(player, tokens[2], tokens[3], tokens[4], tokens[5])
 	end
 end
 
