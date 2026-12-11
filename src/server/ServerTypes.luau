@@ -245,6 +245,7 @@ export type AuraServiceApi = {
 	EvaluatePlayer: (player: Player, reason: string?) -> (),
 	OnCatch: (player: Player, starId: string, weatherId: string) -> (),
 	OnCometHarvest: (player: Player) -> (),
+	GetCatchStardustMultiplier: (player: Player) -> number,
 }
 
 return {}

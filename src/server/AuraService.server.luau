@@ -220,6 +220,22 @@ local function onCometHarvest(player: Player)
 end
 
 -- ============================================================================
+-- Passive Bonus (read by CatchValidator, the only place it applies)
+-- ============================================================================
+
+-- Multiplier of the equipped aura's PassiveBonus on catch Stardust; 1.0 when none (V1: all auras).
+local function getCatchStardustMultiplier(player: Player): number
+	local profile = DataStoreManager.GetProfile(player)
+	local equippedId = if profile then profile.EquippedCelestialAura else nil
+	local aura = if equippedId then AuraConfig.AurasById[equippedId] else nil
+	if not aura or not aura.Enabled or not aura.PassiveBonus or not ownsAura(profile :: Types.PlayerProfile, aura.Id) then
+		return 1.0
+	end
+	-- Same bounds as AuraConfig validation: a bad value can never exceed +10 %.
+	return math.clamp(aura.PassiveBonus.CatchStardustMultiplier, 1.0, 1.1)
+end
+
+-- ============================================================================
 -- RemoteFunction: RequestEquipCelestialAura
 -- ============================================================================
 
@@ -300,6 +316,7 @@ local api: ServerTypes.AuraServiceApi = {
 	EvaluatePlayer = evaluatePlayer,
 	OnCatch = onCatch,
 	OnCometHarvest = onCometHarvest,
+	GetCatchStardustMultiplier = getCatchStardustMultiplier,
 }
 
 Services.Register("AuraService", api)
