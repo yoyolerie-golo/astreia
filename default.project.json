@@ -124,6 +124,9 @@
         "RequestEquipCelestialAura": {
           "$className": "RemoteFunction"
         },
+        "RequestAdminAction": {
+          "$className": "RemoteFunction"
+        },
         "ProfileUpdated": {
           "$className": "RemoteEvent"
         },

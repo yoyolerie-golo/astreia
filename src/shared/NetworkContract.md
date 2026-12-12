@@ -52,6 +52,7 @@ ReplicatedStorage
     ├── [RemoteFunction] RequestAfkTeleport
     ├── [RemoteFunction] GetPlayerInspect
     ├── [RemoteFunction] RequestEquipCelestialAura
+    ├── [RemoteFunction] RequestAdminAction
     ├── [RemoteEvent]    ProfileUpdated
     ├── [RemoteEvent]    StarSpawned
     ├── [RemoteEvent]    StarDespawned
@@ -1974,4 +1975,9 @@ Ces 4 tags garantissent le découplage entre la construction du monde (`src/worl
 | `AstreiaTelescope` | Télescope de l'Observatoire | Remplace le télescope procédural dans `MapBuilder.luau` (tagué `AstreiaTelescope` ; ajoute une lumière sur la pièce `Lens*` si présente). |
 | `AstreiaForgeAnvil` | Enclume de la Forge Stellaire *(optionnel)* | Remplace le socle/enclume dans `SocialHubBuilder.luau` (tagué `AstreiaForgeAnvil` ; conserve ou réattache `AstreiaForgePrompt`, `ForgePrism` et le billboard). |
 | `AstreiaRitualAltar` | Autel du Rituel Coopératif *(optionnel)* | Remplace le podium dans `SocialHubBuilder.luau` (tagué `AstreiaRitualAltar` ; conserve ou réattache `RitualCrystal`, `RitualRing1`, `RitualRing2` et `StatusLabel`). |
+
+### 6.5 Console Admin In-Game (`RequestAdminAction` & `Player.AstreiaIsAdmin`)
+
+- **Attribut `Player.AstreiaIsAdmin: boolean`** : posé exclusivement côté serveur dans `AdminCommands.server.luau` (`RunService:IsStudio()`, créateur de la place `game.CreatorId`, ou `Config.AdminUserIds`). Permet au client (`AdminPanelUI.client.luau`) de n'afficher le bouton/panneau `ADMIN` qu'aux administrateurs autorisés.
+- **RemoteFunction `RequestAdminAction`** (`Types.AdminActionPayload` → `Types.ApiResponse<Types.AdminActionResultData>`) : vérifie systématiquement `isAuthorizedAdmin(player)` + rate-limit serveur avant toute exécution (rejette tout joueur non autorisé avec `ERR_NOT_AUTHORIZED` + `SecurityGuard.RecordSuspiciousActivity`). Actions supportées : `boost_luck`, `add_stardust`, `golden_hour`, `trigger_ritual`, `set_streak`, `unlock_all_auras`, `equip_aura`, `drop_star`, `unlock_all_codex`, `unlock_all_lore`, `star_burst`, `set_weather`, `spawn_comet`, `teleport`, `refresh_podiums`.
 

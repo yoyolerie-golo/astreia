@@ -56,6 +56,7 @@ local StarSpawner: ServerTypes.StarSpawnerApi = Services.WaitFor("StarSpawner")
 local WeatherSystem: ServerTypes.WeatherSystemApi = Services.WaitFor("WeatherSystem")
 
 local RareDiscoveryAnnouncedRemote = Remotes.GetEvent("RareDiscoveryAnnounced")
+local RequestAdminActionRemote = Remotes.GetFunction("RequestAdminAction")
 
 -- ============================================================================
 -- Constants & Lookup Tables
@@ -134,7 +135,7 @@ local ADMIN_COMMAND_NAMES: { [string]: boolean } = {
 	testauras = true,
 }
 
-local PRELAUNCH_EXPECTED_REMOTES = 62
+local PRELAUNCH_EXPECTED_REMOTES = 63
 local PRELAUNCH_KEY_SERVICES: { string } = {
 	"DataStoreManager",
 	"StarSpawner",
@@ -1952,8 +1953,242 @@ task.spawn(function()
 	pcall(registerTextChatCommands)
 end)
 
+-- ============================================================================
+-- RemoteFunction: RequestAdminAction (Server-Locked In-Game Admin Panel)
+-- ============================================================================
+
+local function handleAdminPanelAction(
+	player: Player,
+	payload: any
+): Types.ApiResponse<Types.AdminActionResultData>
+	if not isAuthorizedAdmin(player) then
+		SecurityGuard.RecordSuspiciousActivity(player, "UnauthorizedAdminPanel")
+		return ServerUtils.Err("ERR_NOT_AUTHORIZED", "Accès réservé aux administrateurs.")
+	end
+
+	if not SecurityGuard.CheckRateLimit(player, "AdminCommand", 25) then
+		return SecurityGuard.RateLimitedError()
+	end
+
+	local payloadTbl = SecurityGuard.ValidateTable(payload)
+	if not payloadTbl or type(payloadTbl.action) ~= "string" then
+		return ServerUtils.Err("ERR_INVALID_PAYLOAD", "Action admin invalide.")
+	end
+
+	local action = string.lower(payloadTbl.action :: string)
+	local args: { [string]: any } = if type(payloadTbl.args) == "table" then payloadTbl.args :: { [string]: any } else {}
+
+	if action == "boost_luck" then
+		local rawMult = tonumber(args.mult) or 5.0
+		local rawDur = tonumber(args.duration) or 600
+		local mult = math.clamp(rawMult, MIN_BOOST_LUCK, MAX_BOOST_LUCK)
+		local dur = math.clamp(math.floor(rawDur), MIN_BOOST_DURATION, MAX_BOOST_DURATION)
+		local dailyLogin = Services.GetOptional("DailyLoginManager") :: ServerTypes.DailyLoginManagerApi?
+		if not dailyLogin then
+			return ServerUtils.Err("ERR_INTERNAL", "DailyLoginManager indisponible.")
+		end
+		local label = string.format("Boost Admin (Chance x%.0f)", mult)
+		local granted = dailyLogin.GrantTemporaryBoost(player, "AdminBoost", label, mult, 0, dur)
+		if not granted then
+			return ServerUtils.Err("ERR_INTERNAL", "Impossible d'appliquer le boost.")
+		end
+		return ServerUtils.Ok({
+			message = string.format("Boost Luck x%.0f activé (%d min) !", mult, math.max(1, math.floor(dur / 60))),
+		})
+	elseif action == "add_stardust" then
+		local rawAmt = tonumber(args.amount) or 100_000
+		local amount = math.clamp(math.floor(rawAmt), MIN_STARDUST_GRANT, MAX_STARDUST_GRANT)
+		local newTotal = 0
+		local ok, errCode, errMsg = DataStoreManager.MutateProfile(
+			player,
+			"AdminGrant",
+			function(profile: Types.PlayerProfile): (boolean, Types.ErrorCode?, string?)
+				profile.Stardust += amount
+				profile.Stats.TotalStardustEarned += amount
+				newTotal = profile.Stardust
+				return true, nil, nil
+			end
+		)
+		if not ok then
+			return ServerUtils.Err(errCode or "ERR_INTERNAL", errMsg or "Échec ajout Stardust.")
+		end
+		return ServerUtils.Ok({
+			message = string.format("+%d Stardust ajoutés (Total: %d)", amount, newTotal),
+		})
+	elseif action == "golden_hour" then
+		local dur = math.clamp(math.floor(tonumber(args.duration) or 900), 30, 3600)
+		local goldenHour = Services.GetOptional("GoldenHourManager") :: ServerTypes.GoldenHourManagerApi?
+		if not goldenHour then
+			return ServerUtils.Err("ERR_INTERNAL", "GoldenHourManager indisponible.")
+		end
+		goldenHour.TriggerForAdmin(player, dur)
+		return ServerUtils.Ok({
+			message = string.format("Heure Dorée activée (x2 Stardust + Météores, %d min) !", math.max(1, math.floor(dur / 60))),
+		})
+	elseif action == "trigger_ritual" then
+		local ritualManager = Services.GetOptional("RitualEventManager") :: ServerTypes.RitualEventManagerApi?
+		if not ritualManager then
+			return ServerUtils.Err("ERR_INTERNAL", "RitualEventManager indisponible.")
+		end
+		ritualManager.TriggerBlessingForAdmin(player)
+		return ServerUtils.Ok({
+			message = "Bénédiction Cosmique (Rituel x4 Luck) activée !",
+		})
+	elseif action == "set_streak" then
+		local targetStreak = math.clamp(math.floor(tonumber(args.streak) or 10), 0, 25)
+		local catchValidator = Services.GetOptional("CatchValidator") :: ServerTypes.CatchValidatorApi?
+		if not catchValidator then
+			return ServerUtils.Err("ERR_INTERNAL", "CatchValidator indisponible.")
+		end
+		local appliedStreak, luckBonus = catchValidator.SetAdminStreak(player, targetStreak)
+		return ServerUtils.Ok({
+			message = string.format("Série Perfect x%d activée (+%d%% Luck) !", appliedStreak, math.floor(luckBonus * 100 + 0.5)),
+		})
+	elseif action == "unlock_all_auras" then
+		local auraService = Services.GetOptional("AuraService") :: ServerTypes.AuraServiceApi?
+		if not auraService then
+			return ServerUtils.Err("ERR_INTERNAL", "AuraService indisponible.")
+		end
+		local newlyGranted = 0
+		for _, auraCfg in AuraConfig.Auras do
+			if auraService.GrantAura(player, auraCfg.Id) then
+				newlyGranted += 1
+			end
+		end
+		return ServerUtils.Ok({
+			message = if newlyGranted > 0
+				then string.format("%d nouvelle(s) Aura(s) Céleste(s) débloquée(s) (7/7 disponibles) !", newlyGranted)
+				else "Les 7 Auras Célestes sont déjà débloquées dans ta garde-robe !",
+		})
+	elseif action == "equip_aura" then
+		local auraService = Services.GetOptional("AuraService") :: ServerTypes.AuraServiceApi?
+		if not auraService then
+			return ServerUtils.Err("ERR_INTERNAL", "AuraService indisponible.")
+		end
+		local rawAuraId = if type(args.auraId) == "string" then args.auraId :: string else ""
+		-- Clear any /adminaura test preview so the real equipped aura shows immediately.
+		player:SetAttribute(AURA_PREVIEW_ATTRIBUTE, nil)
+		if rawAuraId == "" then
+			local ok, errCode, errMsg = auraService.EquipAura(player, "")
+			if not ok then
+				return ServerUtils.Err(errCode or "ERR_INTERNAL", errMsg or "Impossible de retirer l'aura.")
+			end
+			return ServerUtils.Ok({ message = "Aura retirée." })
+		end
+		local matchedAuraId = auraLookupByLower[string.lower(rawAuraId)]
+		if not matchedAuraId then
+			return ServerUtils.Err("ERR_INVALID_AURA", "Aura inconnue : " .. rawAuraId)
+		end
+		auraService.GrantAura(player, matchedAuraId)
+		local ok, errCode, errMsg = auraService.EquipAura(player, matchedAuraId)
+		if not ok then
+			return ServerUtils.Err(errCode or "ERR_INTERNAL", errMsg or "Impossible d'équiper l'aura.")
+		end
+		local auraCfg = AuraConfig.AurasById[matchedAuraId]
+		return ServerUtils.Ok({
+			message = "Aura équipée : " .. (if auraCfg then auraCfg.DisplayName else matchedAuraId),
+		})
+	elseif action == "drop_star" then
+		local rawStarId = if type(args.starId) == "string" then args.starId :: string else "AstreiaHeart"
+		local rawMutId = if type(args.mutationId) == "string" then args.mutationId :: string else "Celestial"
+		local matchedStar = starLookupByLower[string.lower(rawStarId)]
+		if not matchedStar then
+			return ServerUtils.Err("ERR_STAR_NOT_FOUND", "Étoile inconnue : " .. rawStarId)
+		end
+		handleAdminDrop(player, matchedStar, rawMutId, "Gacha")
+		local starCfg = Config.StarsById[matchedStar]
+		return ServerUtils.Ok({
+			message = string.format(
+				"Étoile reçue : %s (%s)",
+				if starCfg then starCfg.DisplayName else matchedStar,
+				if string.lower(rawMutId) == "none" then "Sans mutation" else rawMutId
+			),
+		})
+	elseif action == "unlock_all_codex" then
+		handleTestV7(player, "constellation", "all")
+		return ServerUtils.Ok({
+			message = "Codex complet (14/14 étoiles) + 5 Constellations allumées !",
+		})
+	elseif action == "unlock_all_lore" then
+		local loreManager = Services.GetOptional("LoreManager") :: ServerTypes.LoreManagerApi?
+		if not loreManager then
+			return ServerUtils.Err("ERR_INTERNAL", "LoreManager indisponible.")
+		end
+		local newlyCollected = loreManager.CollectAllForPlayer(player)
+		return ServerUtils.Ok({
+			message = string.format("Carnet Lore complet (%d/10, +%d nouveau(x)) !", #Config.LoreFragments, newlyCollected),
+		})
+	elseif action == "star_burst" then
+		local count = math.clamp(math.floor(tonumber(args.count) or 10), MIN_BURST_COUNT, MAX_BURST_COUNT)
+		local playerPos = SecurityGuard.GetAlivePlayerPosition(player)
+		if not playerPos then
+			return ServerUtils.Err("ERR_INTERNAL", "Position personnage introuvable.")
+		end
+		local spawned = StarSpawner.SpawnAdminBurst(playerPos, count)
+		return ServerUtils.Ok({
+			message = string.format("Pluie de %d étoile(s) invoquée autour de toi !", spawned),
+		})
+	elseif action == "set_weather" then
+		local rawWeather = if type(args.weatherId) == "string" then args.weatherId :: string else "AuroraBorealis"
+		local weatherId = weatherLookupByLower[string.lower(rawWeather)]
+		if not weatherId then
+			return ServerUtils.Err("ERR_INVALID_PAYLOAD", "Météo inconnue : " .. rawWeather)
+		end
+		local dur = math.clamp(math.floor(tonumber(args.duration) or 300), MIN_WEATHER_DURATION, MAX_WEATHER_DURATION)
+		local ok = WeatherSystem.ForceWeather(weatherId, dur)
+		if not ok then
+			return ServerUtils.Err("ERR_INTERNAL", "Impossible de changer la météo.")
+		end
+		local weatherCfg = Config.WeathersById[weatherId]
+		return ServerUtils.Ok({
+			message = "Météo activée : " .. (if weatherCfg then weatherCfg.DisplayName else weatherId),
+		})
+	elseif action == "spawn_comet" then
+		local cometEvent = Services.GetOptional("CometEvent") :: ServerTypes.CometEventApi?
+		if not cometEvent then
+			return ServerUtils.Err("ERR_INTERNAL", "CometEvent indisponible.")
+		end
+		local spawned = cometEvent.SpawnComet(nil)
+		if not spawned then
+			return ServerUtils.Err("ERR_COOLDOWN_ACTIVE", "Une Comète d'Astreia est déjà active !")
+		end
+		return ServerUtils.Ok({ message = "Comète d'Astreia invoquée !" })
+	elseif action == "teleport" then
+		local target = if type(args.target) == "string" then string.lower(args.target :: string) else "sanctuaryisle"
+		if target == "telescope" then
+			handleTestV7(player, "telescope")
+			return ServerUtils.Ok({ message = "Téléporté au Télescope de l'Observatoire." })
+		elseif target == "portal" then
+			handleTestV7(player, "portal")
+			return ServerUtils.Ok({ message = "Téléporté au Portail Céleste." })
+		else
+			local matchedIsland = islandLookupByLower[target]
+			if not matchedIsland then
+				return ServerUtils.Err("ERR_INVALID_PAYLOAD", "Destination inconnue : " .. target)
+			end
+			handleAdminTp(player, matchedIsland)
+			local islandCfg = Config.IslandsById[matchedIsland]
+			return ServerUtils.Ok({
+				message = "Téléporté vers " .. (if islandCfg then islandCfg.DisplayName else matchedIsland),
+			})
+		end
+	elseif action == "refresh_podiums" then
+		local leaderboardBoard = Services.GetOptional("LeaderboardBoard") :: ServerTypes.LeaderboardBoardApi?
+		if not leaderboardBoard then
+			return ServerUtils.Err("ERR_INTERNAL", "LeaderboardBoard indisponible.")
+		end
+		leaderboardBoard.RefreshPodiums()
+		return ServerUtils.Ok({ message = "Podiums Top 3 rafraîchis !" })
+	end
+
+	return ServerUtils.Err("ERR_INVALID_PAYLOAD", "Action admin inconnue : " .. action)
+end
+
+RequestAdminActionRemote.OnServerInvoke = handleAdminPanelAction
+
 local function hookPlayer(player: Player)
 	local userId = player.UserId
+	player:SetAttribute("AstreiaIsAdmin", isAuthorizedAdmin(player))
 	if hookedUsers[userId] then
 		return
 	end

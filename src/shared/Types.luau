@@ -198,6 +198,7 @@ export type ErrorCode =
 	| "ERR_INVALID_STAR_RARITY"
 	| "ERR_FRAGMENT_NOT_FOUND"
 	| "ERR_FRAGMENT_ALREADY_FOUND"
+	| "ERR_NOT_AUTHORIZED"
 	| "ERR_INTERNAL"
 
 -- ============================================================================
@@ -1201,6 +1202,19 @@ export type CollectLoreFragmentResult = {
 	stardustGranted: number,
 	completedAll: boolean,
 	unlockedTitleId: TitleId?,
+}
+
+-- ============================================================================
+-- Admin Panel Types (Server-Locked Creator & Admin Tools)
+-- ============================================================================
+
+export type AdminActionPayload = {
+	action: string,
+	args: { [string]: any }?,
+}
+
+export type AdminActionResultData = {
+	message: string,
 }
 
 return {}
